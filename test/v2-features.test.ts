@@ -226,4 +226,16 @@ describe("UI HTTP server security and static clause evaluation", () => {
     expect(res["core-structure"]?.["biome-clean"]).toBe(true);
     expect(res["core-structure"]?.["oxlint-clean"]).toBeUndefined();
   });
+
+  test("CLI exits non-zero on unknown model ID and UI bundle exists", async () => {
+    const proc = Bun.spawn(
+      ["bun", "run", "src/cli/index.ts", "audit", ".", "--scorer-a", "definitely-unknown-model-xyz"],
+      { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" },
+    );
+    const code = await proc.exited;
+    const stderr = await new Response(proc.stderr).text();
+    expect(code).not.toBe(0);
+    expect(stderr.length).toBeGreaterThan(0);
+    expect(await Bun.file(join(process.cwd(), "ui/vite.config.ts")).exists()).toBe(true);
+  });
 });

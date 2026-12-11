@@ -285,7 +285,7 @@ export function LiveRunView({
                     <td class="py-2.5 pr-4 text-sm font-medium">{area}</td>
                     {angles.map((angle) => {
                       const cell = cellList.find((c) => c.area === area && c.angle === angle);
-                      if (!cell) return <td key={angle} class="py-2 px-2 text-center text-stone-300 dark:text-stone-700">·</td>;
+                      if (!cell) return <td key={angle} class="py-2 px-2 text-center text-stone-500 dark:text-stone-500">·</td>;
                       const displayGrade = cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}*` : cell.state);
                       return (
                         <td key={angle} class="py-2 px-2 text-center">

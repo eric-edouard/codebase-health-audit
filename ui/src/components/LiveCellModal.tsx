@@ -77,7 +77,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
                   class="rounded-xl bg-stone-100/80 dark:bg-stone-800/60 px-4 py-2.5 flex items-center justify-between text-xs font-mono"
                 >
                   <span>
-                    <span class="text-stone-400 mr-2">[{cl.tier}]</span>
+                    <span class="text-stone-600 dark:text-stone-400 mr-2">[{cl.tier}]</span>
                     {cl.id}
                   </span>
                   <span
@@ -88,7 +88,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
                           ? "text-rose-600 dark:text-rose-400"
                           : cl.status === "disputed"
                             ? "text-amber-600 dark:text-amber-400"
-                            : "text-stone-400"
+                            : "text-stone-600 dark:text-stone-400"
                     }
                   >
                     {cl.status}

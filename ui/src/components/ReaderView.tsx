@@ -182,7 +182,7 @@ export function ReaderView({
                     <td class="py-3 pr-4 text-sm font-medium">{area}</td>
                     {angles.map((angle) => {
                       const c = criteria.find((item) => item.area === area && item.angle === angle);
-                      if (!c) return <td key={angle} class="py-2 px-2 text-center text-stone-300 dark:text-stone-700">·</td>;
+                      if (!c) return <td key={angle} class="py-2 px-2 text-center text-stone-500 dark:text-stone-500">·</td>;
                       const style = c.grade
                         ? (GRADE_STYLE[c.grade] ?? "bg-stone-200 text-stone-700")
                         : "bg-stone-200/60 text-stone-500 dark:bg-stone-800 dark:text-stone-400";

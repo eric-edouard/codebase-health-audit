@@ -45,7 +45,7 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
               {criterion.area} · {criterion.angle}
             </div>
             <h2 class="text-xl font-medium tracking-tight">{criterion.question}</h2>
-            <div class="text-xs font-mono text-stone-400">{criterion.id}</div>
+            <div class="text-xs font-mono text-stone-600 dark:text-stone-400">{criterion.id}</div>
           </div>
           <div class="flex items-center gap-3">
             <span class={`px-3 py-1 rounded-full text-sm font-semibold ${gradeClass}`}>

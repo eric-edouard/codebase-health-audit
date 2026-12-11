@@ -225,7 +225,18 @@ export async function runCrossCheckers(opts: {
   events: EventLog;
 }): Promise<Record<string, boolean>> {
   if (opts.claims.length === 0) return {};
-  if (opts.scorerA.model.cli === opts.scorerB.model.cli) return {};
+  if (
+    opts.scorerA.model.provider === opts.scorerB.model.provider ||
+    opts.scorerA.model.cli === opts.scorerB.model.cli
+  ) {
+    opts.events.emit({
+      type: "phase.changed",
+      at: new Date().toISOString(),
+      phase: "checking",
+      detail: `Skipped cross-check for ${opts.claims.length} disputed clause(s): scorers share provider/CLI (${opts.scorerA.model.cli})`,
+    });
+    return {};
+  }
   const enriched = await resolveQuoteLines(opts.claims, opts.srcDir);
 
   const jobs: { key: string; model: SelectedModel; batch: DisputedClaim[] }[] = [];
