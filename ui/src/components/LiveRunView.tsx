@@ -53,6 +53,7 @@ function LiveMatrixSection({
             <button
               type="button"
               onClick={() => onSelectCell(cell.criterionId)}
+              aria-label={`${cell.area} ${cell.angle}: ${displayGrade}`}
               class="inline-flex flex-col items-center gap-1 group cursor-pointer"
               title={
                 cell.provisionalGrade && !cell.grade

@@ -168,6 +168,7 @@ export async function runStaticEngine(
     const failed =
       res.timedOut ||
       parseError !== null ||
+      (res.exitCode !== 0 && !res.stdout.trim()) ||
       (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
     const reason = parseError ?? (res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}`);
     const summary: StaticToolRun = {

@@ -55,6 +55,7 @@ export const BroadReadSchema = z
   .transform((raw) => {
     const byLinesDesc = <
       T extends {
+        tag: string;
         estimatedLines: number;
         what: string;
         paths: string[];
@@ -67,6 +68,7 @@ export const BroadReadSchema = z
     ) =>
       b.estimatedLines - a.estimatedLines ||
       a.what.localeCompare(b.what) ||
+      a.tag.localeCompare(b.tag) ||
       a.paths.join(",").localeCompare(b.paths.join(",")) ||
       a.replacement.localeCompare(b.replacement) ||
       a.estimatedDeps - b.estimatedDeps;

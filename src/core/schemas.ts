@@ -55,6 +55,9 @@ const CriterionSchema = z
       .optional(),
     from: z.array(z.string().min(1)).optional(),
   })
+  .refine((c) => Boolean(c.checks || c.measured), {
+    message: "Every criterion must define checks or measured evaluation",
+  })
   .refine(
     (c) => !c.checks || (c.checks.some((ch) => ch.grade === "A") && c.checks.some((ch) => ch.grade === "B")),
     { message: "Every check-based criterion must define at least one A check and one B check" },
@@ -89,7 +92,14 @@ export const MapSchema = z
   })
   .refine((m) => new Set(m.criteria.map((c) => c.id)).size === m.criteria.length, {
     message: "Criterion ids must be unique",
-  });
+  })
+  .refine(
+    (m) => {
+      const areaKeys = new Set(m.areas.map((a) => a.key));
+      return m.criteria.every((c) => areaKeys.has(c.area));
+    },
+    { message: "Every criterion area must reference a declared area key" },
+  );
 export type HealthMap = z.infer<typeof MapSchema>;
 
 const StaticFindingSchema = z.object({
