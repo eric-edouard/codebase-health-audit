@@ -155,8 +155,8 @@ function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: numb
                   {j.usage.cachedInputTokens > 0
                     ? ` · ${formatTokens(j.usage.cachedInputTokens)} cached`
                     : ""}
-                  {" ·"}
-                  {formatTokens(j.usage.outputTokens)} out ·{""}
+                  {" · "}
+                  {formatTokens(j.usage.outputTokens)} out ·{" "}
                   {formatCostUsd(j.usage.costUsd, j.usage.estimated)}
                 </div>
               )}

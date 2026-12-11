@@ -239,8 +239,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
       {markers.length > 0 && (
         <div class="space-y-2">
           <h2 class="section-label">
-            Ponytail Debt Markers ({markers.length} · {markers.filter((m) => !m.hasTrigger).length}
-            {""}
+            Ponytail Debt Markers ({markers.length} · {markers.filter((m) => !m.hasTrigger).length}{" "}
             no-trigger)
           </h2>
           <div class="space-y-1.5">

@@ -134,8 +134,7 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
                 >
                   <span class="font-mono text-[var(--fg-muted)]">
                     [{f.tool}/{f.rule}] {f.file}:{f.line}
-                  </span>
-                  {""}
+                  </span>{" "}
                   <span class="text-stone-800 dark:text-stone-200">{f.message}</span>
                 </div>
               ))}

@@ -19,7 +19,7 @@
   --color-stone-900: #181b20;
   --color-stone-950: #0f1114;
 
-  /* Semantic hues map onto Tailwind's vivid scales: good = emerald, warn = amber, bad = rose, live = indigo. */
+  /* Semantic hues map onto Tailwind's vivid scales: good = emerald, warn = amber, bad = rose, live = ink (black, white in dark mode). */
   --color-good-50: var(--color-emerald-50);
   --color-good-100: var(--color-emerald-100);
   --color-good-200: var(--color-emerald-200);
@@ -53,17 +53,11 @@
   --color-bad-800: var(--color-rose-800);
   --color-bad-900: var(--color-rose-900);
   --color-bad-950: var(--color-rose-950);
-  --color-live-50: var(--color-indigo-50);
-  --color-live-100: var(--color-indigo-100);
-  --color-live-200: var(--color-indigo-200);
-  --color-live-300: var(--color-indigo-300);
-  --color-live-400: var(--color-indigo-400);
-  --color-live-500: var(--color-indigo-500);
-  --color-live-600: var(--color-indigo-600);
-  --color-live-700: var(--color-indigo-700);
-  --color-live-800: var(--color-indigo-800);
-  --color-live-900: var(--color-indigo-900);
-  --color-live-950: var(--color-indigo-950);
+  --color-live-300: var(--live-300);
+  --color-live-400: var(--live-400);
+  --color-live-500: var(--live-500);
+  --color-live-600: var(--live-600);
+  --color-live-700: var(--live-700);
 }
 
 :root {
@@ -73,6 +67,11 @@
   --fg: var(--color-stone-900);
   --fg-muted: var(--color-stone-500);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --live-300: #9aa1ad;
+  --live-400: #6e7582;
+  --live-500: #181b20;
+  --live-600: #0f1114;
+  --live-700: #000000;
 }
 
 .dark {
@@ -81,6 +80,11 @@
   --surface-raised: #1c2026;
   --fg: #e8ebef;
   --fg-muted: #8b93a0;
+  --live-300: #c9ced7;
+  --live-400: #8b93a0;
+  --live-500: #e8ebef;
+  --live-600: #f3f5f7;
+  --live-700: #ffffff;
 }
 
 @layer base {

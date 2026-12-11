@@ -88,7 +88,7 @@ function ScopeChips({
               onClick={() => onToggle(item)}
               class={`px-3 py-1.5 text-[13px] transition duration-200 active:scale-95 ${
                 active
-                  ? "bg-live-500 text-white"
+                  ? "bg-live-500 text-[var(--surface)]"
                   : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400"
               }`}
             >
@@ -282,7 +282,9 @@ function ModelSection({
                     style={{ "--i": i }}
                     class="animate-enter inline-flex items-center gap-1.5 bg-live-500/10 text-live-700 dark:text-live-300 pl-1 pr-3 py-1 text-xs font-medium"
                   >
-                    <span class="bg-live-500 text-white px-1.5 py-px text-[10px] font-semibold">{slot}</span>
+                    <span class="bg-live-500 text-[var(--surface)] px-1.5 py-px text-[10px] font-semibold">
+                      {slot}
+                    </span>
                     {m.split("::").pop()}
                   </span>
                 ))}
@@ -473,7 +475,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
           Configure Audit
         </h1>
         <p class="text-sm text-[var(--fg-muted)]">
-          {discovery.models.length} local model(s) detected across{""}
+          {discovery.models.length} local model(s) detected across{" "}
           {discovery.providers.filter((p) => p.installed).length} installed harness(es).
         </p>
       </div>
@@ -499,7 +501,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
               class=""
             />
             <span>
-              Include Global Broad Read{""}
+              Include Global Broad Read{" "}
               <span class="text-xs text-[var(--fg-muted)]">
                 ({f.isPartial ? "recommended off for targeted runs" : "recommended for full runs"})
               </span>
@@ -549,7 +551,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
         disabled={launching}
         onClick={() => void startAudit()}
         style={{ "--i": 2 }}
-        class="animate-enter group w-full bg-live-600 hover:bg-live-700 text-white py-5 text-base font-semibold flex items-center justify-center gap-3 hover: active:translate-y-0 active:scale-[0.99] disabled:opacity-60 transition duration-300"
+        class="animate-enter group w-full bg-live-600 hover:bg-live-700 text-[var(--surface)] py-5 text-base font-semibold flex items-center justify-center gap-3 hover: active:translate-y-0 active:scale-[0.99] disabled:opacity-60 transition duration-300"
       >
         <svg
           viewBox="0 0 16 16"

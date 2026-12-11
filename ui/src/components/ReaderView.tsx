@@ -131,7 +131,7 @@ function StaticSummarySection({ dossier }: { dossier: NonNullable<RunDetail["sta
             key={t.tool}
             class="bg-stone-100 dark:bg-stone-900 px-3 py-1 text-xs text-stone-600 dark:text-stone-400"
           >
-            {t.tool}:{""}
+            {t.tool}:{" "}
             {t.status === "skipped" ? "skipped" : `${t.findingCount} (${(t.durationMs / 1000).toFixed(1)}s)`}
           </span>
         ))}
@@ -341,7 +341,7 @@ function ReaderHeader({
                 <span
                   title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
                 >
-                  {formatTokens(usage.inputTokens + usage.cachedInputTokens)} in ·{""}
+                  {formatTokens(usage.inputTokens + usage.cachedInputTokens)} in ·{" "}
                   {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
                 </span>
               )}
@@ -362,7 +362,7 @@ function ReaderHeader({
           <button
             type="button"
             onClick={onStartNewRun}
-            class="bg-live-600 hover:bg-live-700 text-white px-4 py-2 text-sm font-medium active:scale-[0.98] transition"
+            class="bg-live-600 hover:bg-live-700 text-[var(--surface)] px-4 py-2 text-sm font-medium active:scale-[0.98] transition"
           >
             New Audit
           </button>
