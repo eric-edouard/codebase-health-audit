@@ -220,6 +220,46 @@ export function parseFallowFindings(stdout: string): StaticFinding[] {
   return out;
 }
 
+const FallowDupesSchema = z.object({
+  clone_groups: z
+    .array(
+      z.object({
+        instances: z
+          .array(
+            z.object({
+              file: z.string(),
+              start_line: z.number().optional(),
+              end_line: z.number().optional(),
+            }),
+          )
+          .default([]),
+      }),
+    )
+    .default([]),
+});
+
+export function parseFallowDupesFindings(stdout: string): StaticFinding[] {
+  const parsed = FallowDupesSchema.safeParse(parseJsonSafe(stdout));
+  if (!parsed.success) return [];
+  const out: StaticFinding[] = [];
+  for (const group of parsed.data.clone_groups) {
+    if (group.instances.length < 2) continue;
+    const locations = group.instances.map((i) => `${i.file}:${i.start_line ?? 1}`).join(", ");
+    for (const inst of group.instances) {
+      out.push({
+        tool: "fallow-dupes",
+        rule: "duplicate",
+        angle: "reuse",
+        file: inst.file,
+        line: Math.max(1, inst.start_line ?? 1),
+        severity: "warning",
+        message: `Duplicated code block across ${locations}`,
+      });
+    }
+  }
+  return out;
+}
+
 export function parseRuffFindings(stdout: string): StaticFinding[] {
   const parsed = RuffReportSchema.safeParse(parseJsonSafe(stdout));
   if (!parsed.success) return [];

@@ -6,7 +6,7 @@ One brief for the mapper and the scorers. `health.py check` enforces the shape.
 
 An area is a subsystem you would give its own owner. Its scope must fit one scorer's context: split it when it is
 too big to read well. Areas follow today's code so scorers can read it; they are never a verdict that today's split
-is right (the repo row grades that). One more area, `repo`, is the repo-wide row. Kinds (an area can have several): `server`,
+is right (the workspace row grades that). One more area, `workspace`, is the repo-wide row, injected automatically. Kinds (an area can have several): `server`,
 `frontend`, `pipeline`, `agent`, `library`, `infra`, `scripts`, `native`. Mark `grows` only for data that grows
 forever or hot paths.
 
@@ -20,8 +20,7 @@ forever or hot paths.
 - **scale**, only on `grows` areas: reads and writes stay bounded, indexed and incremental as data grows 20×.
 - **gating**: deterministic checks hold the other angles (tests, import and size checks, baselines that only shrink).
   Only here do checks count.
-- **simplicity** (shown, never counted): no over-engineering: interfaces with one implementation, config that never
-  changes, unmeasured caches, unused flags, premature optimization.
+- **simplicity**: no over-engineering, dead legacy fallbacks, hardcoded stale catalogs, interfaces with one implementation, config that never changes, or unused flags.
 - **One extra angle per kind**, named after the kind:
   - server: API contracts and validation at the boundary, schema and migration ownership, indexes, errors and
     idempotency, jobs and queues, logs and metrics, auth at the boundary.
@@ -33,9 +32,7 @@ forever or hot paths.
   - infra: declarative config, matching environments, secrets, rollback.
   - scripts: one way to run things, shared argument parsing, scripts that don't drift.
   - native: threading, power use, calibration knobs.
-- **repo row** (area `repo`, any angle): separation of concerns (each area holds one concern and each concern lives
-  in one area; always a `repo.structure` criterion); the check exists and covers lint, types, unit and e2e; it runs on push and
-  PR and gates merge; speed and flakiness; baselines only shrink; e2e covers key flows; agent instructions are accurate.
+- **workspace row** (area `workspace`, injected automatically for every repo): separation of concerns (folder structure and layer boundaries), global gating and enforcement (every source root covered by lint, typecheck, build, and tests, enforced via CI or hooks), cross-area single source of truth (zero hand-mirrored types or duplicated rules), and repo-wide simplicity.
 
 ## Criteria (mapper)
 
@@ -114,7 +111,7 @@ Map file `docs/health/map.json`:
 
 - A graph-digest pair may supply the grep pattern for a promotion command; commands never call a graph tool.
 - Every run reruns gates and probes. Default after a baseline is `--since last`; `--fresh` forces full scoring of selected cells, and previews never pin or write readings.
-- Carry only settled booleans with unchanged commands, hits (file/text), quoted files and live proof. Tier-3 yes also needs unchanged scope files. Null, unruled and command failures never carry. The repo row is forced when the commit changes.
+- Carry only settled booleans with unchanged commands, hits (file/text), quoted files and live proof. Tier-3 yes also needs unchanged scope files. Null, unruled and command failures never carry. The workspace row is forced when the commit changes.
 - Each reading stores scope, clause command/hits, quotes, per-hit verdicts and settled answers. Every grade movement names its cause. A disappeared quote means rescore, never yes.
 - `health.py promote $RUN` lists confirmed `no` answers no probe located. The broad read may propose `{criterion, clause, command}` entries; `health.py promote $RUN proposals.json` accepts only commands that locate the confirmed file, omit its filename, and meet probe limits. Rejections name why. Accepted entries go to the mapper inbox, never directly to the repo or a gate.
 - Two consecutive runs with every hit confirmed a problem suggest making a gate; three with every hit fine suggest tightening/deleting the probe. Reports show the problem share of each tier. The audit never edits a repo gate or commits a map.

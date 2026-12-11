@@ -9,6 +9,50 @@ interface PackedPrompt {
   prompt: string;
 }
 
+function formatOutputTemplate(areaKey: string): string {
+  return JSON.stringify(
+    {
+      area: areaKey,
+      grades: [
+        {
+          id: "<criterion.id>",
+          checks: { "<check.id>": true },
+          rows: [
+            {
+              file: "relative/path/to/file.ts",
+              verdict: "fine | problem",
+              clause: "<check.id (required when verdict is problem)>",
+              text: "<exact verbatim code line from the file (required when verdict is problem)>",
+            },
+          ],
+          why: "1-2 sentence justification grounded in the embedded files",
+          fix: "concrete 1-line fix if any check is false, else empty string",
+        },
+      ],
+      defects: [
+        {
+          criterion: "<criterion.id>",
+          harm: "concrete bug/risk description",
+          file: "relative/path/to/file.ts",
+          text: "<exact verbatim code line>",
+        },
+      ],
+      cuts: [
+        {
+          tag: "delete | yagni | shrink | native | stdlib | library",
+          what: "over-engineered abstraction, dead code, or homemade helper to cut",
+          replacement: "nothing, exact stdlib/native API, shorter form, or maintained library name",
+          paths: ["relative/path.ts"],
+          estimatedLines: 40,
+          estimatedDeps: 0,
+        },
+      ],
+    },
+    null,
+    2,
+  );
+}
+
 /**
  * Force-feed full source files + relevant static-dossier findings directly into the scorer prompt
  * so scorers never waste 5–19 minutes hunting files via sequential tool calls.
@@ -19,11 +63,15 @@ export async function packForceFedPrompt(opts: {
   files: readonly string[];
   criteria: readonly Criterion[];
   staticFindings: readonly StaticFinding[];
+  extraContext?: string;
+  includeAllStaticFindings?: boolean;
   maxTokens?: number;
 }): Promise<PackedPrompt> {
   const maxTokens = opts.maxTokens ?? 350_000;
   const fileSet = new Set(opts.files);
-  const relevantStatic = opts.staticFindings.filter((f) => fileSet.has(f.file));
+  const relevantStatic = opts.includeAllStaticFindings
+    ? opts.staticFindings
+    : opts.staticFindings.filter((f) => fileSet.has(f.file));
 
   const areaKey = opts.criteria[0]?.area ?? opts.chunkId.split("#")[0] ?? opts.chunkId;
   const sections: string[] = [
@@ -31,47 +79,7 @@ export async function packForceFedPrompt(opts: {
     "All source files for this chunk are embedded below. Do NOT run shell commands or search tools; judge directly from the embedded code and quote verbatim.",
     "",
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
-    JSON.stringify(
-      {
-        area: areaKey,
-        grades: [
-          {
-            id: "<criterion.id>",
-            checks: { "<check.id>": true },
-            rows: [
-              {
-                file: "relative/path/to/file.ts",
-                verdict: "fine | problem",
-                clause: "<check.id (required when verdict is problem)>",
-                text: "<exact verbatim code line from the file (required when verdict is problem)>",
-              },
-            ],
-            why: "1-2 sentence justification grounded in the embedded files",
-            fix: "concrete 1-line fix if any check is false, else empty string",
-          },
-        ],
-        defects: [
-          {
-            criterion: "<criterion.id>",
-            harm: "concrete bug/risk description",
-            file: "relative/path/to/file.ts",
-            text: "<exact verbatim code line>",
-          },
-        ],
-        cuts: [
-          {
-            tag: "delete | yagni | shrink | native | stdlib | library",
-            what: "over-engineered abstraction, dead code, or homemade helper to cut",
-            replacement: "nothing, exact stdlib/native API, shorter form, or maintained library name",
-            paths: ["relative/path.ts"],
-            estimatedLines: 40,
-            estimatedDeps: 0,
-          },
-        ],
-      },
-      null,
-      2,
-    ),
+    formatOutputTemplate(areaKey),
     "Use empty arrays [] for defects or cuts when none apply. Every defect MUST have criterion, harm, file, and text. For cuts, use estimatedDeps < 0 when removing a dependency, +1 when adding a library, else 0.",
     "",
     "## Criteria to score",
@@ -81,6 +89,10 @@ export async function packForceFedPrompt(opts: {
       2,
     ),
   ];
+
+  if (opts.extraContext?.trim()) {
+    sections.push("", opts.extraContext.trim());
+  }
 
   if (relevantStatic.length > 0) {
     sections.push(
