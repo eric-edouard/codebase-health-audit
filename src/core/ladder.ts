@@ -37,6 +37,7 @@ export function worstGrade(grades: readonly (Grade | null)[]): Grade | null {
   return worst;
 }
 
+// fallow-ignore-next-line unused-export
 export function measuredGrade(criterion: Criterion, count: number | null): Grade | null {
   if (count === null || !criterion.measured) return null;
   for (const g of GRADES) {

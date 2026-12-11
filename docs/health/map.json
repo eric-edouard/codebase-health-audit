@@ -1,0 +1,105 @@
+{
+  "repo": "codebase-health-audit",
+  "exclude": ["node_modules/**", "ui/dist/**"],
+  "hubs": ["src/core/schemas.ts", "src/static/exec.ts"],
+  "areas": [
+    {
+      "key": "core",
+      "kinds": ["library"],
+      "scope": ["src/core/**"],
+      "owns": ["Zod schemas", "ladder grading", "quote matching", "dual-provider merge", "Fix Packets"]
+    },
+    {
+      "key": "adapters",
+      "kinds": ["pipeline"],
+      "scope": ["src/git/**", "src/discovery/**", "src/static/**", "src/graph/**", "src/llm/**"],
+      "owns": ["Git worktree snapshots", "local CLI discovery", "ephemeral static engine", "import graph", "LLM CLI adapters"]
+    },
+    {
+      "key": "engine",
+      "kinds": ["pipeline"],
+      "scope": ["src/engine/**"],
+      "owns": ["Code-driven pipeline", "events.jsonl stream", "run store and comparison", "scoring and cross-checkers"]
+    },
+    {
+      "key": "interface",
+      "kinds": ["server", "frontend"],
+      "scope": ["src/server/**", "src/cli/**", "ui/src/**"],
+      "owns": ["Local HTTP/SSE server", "commander CLI", "minimal Preact/Tailwind UI"]
+    }
+  ],
+  "criteria": [
+    {
+      "id": "core-structure",
+      "area": "core",
+      "angle": "structure",
+      "question": "Does core stay pure, zero-I/O, and lint/boundary clean?",
+      "labels": {
+        "A": "Pure domain core with zero I/O, zero lint or boundary violations",
+        "B": "Minor lint warnings only",
+        "C": "Isolated boundary leaks",
+        "D": "Mixed I/O and domain logic",
+        "E": "Entangled core"
+      },
+      "checks": [
+        { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in core.", "staticRule": "boundary-violation" },
+        { "id": "no-unused-code", "grade": "C", "ask": "Zero unused files or dead exports in core.", "staticRule": "unused-export" },
+        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in core.", "staticRule": "biome" }
+      ]
+    },
+    {
+      "id": "adapters-reliability",
+      "area": "adapters",
+      "angle": "reliability",
+      "question": "Are external tool/CLI boundaries validated with Zod and cleanly bounded?",
+      "labels": {
+        "A": "Every external boundary validated with Zod, bounded timeouts, zero lint issues",
+        "B": "Clean boundaries with minor warnings",
+        "C": "Some unvalidated outputs",
+        "D": "Ad-hoc parsing or leaked processes",
+        "E": "Unbounded subprocesses and unsafe casts"
+      },
+      "checks": [
+        { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in adapters.", "staticRule": "boundary-violation" },
+        { "id": "oxlint-clean", "grade": "C", "ask": "Zero Oxlint reliability/security diagnostics.", "staticRule": "oxlint" },
+        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in adapters.", "staticRule": "biome" }
+      ]
+    },
+    {
+      "id": "engine-modularity",
+      "area": "engine",
+      "angle": "modularity",
+      "question": "Is the code-driven orchestrator modular with strict one-way dependencies?",
+      "labels": {
+        "A": "Modular pipeline with zero cycles, zero unused exports, zero lint issues",
+        "B": "Clean structure with minor warnings",
+        "C": "Large monolithic functions",
+        "D": "Coupled orchestration",
+        "E": "Circular or unmaintainable pipeline"
+      },
+      "checks": [
+        { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in engine.", "staticRule": "boundary-violation" },
+        { "id": "no-unused-file", "grade": "C", "ask": "Zero unused files in engine.", "staticRule": "unused-file" },
+        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in engine.", "staticRule": "biome" }
+      ]
+    },
+    {
+      "id": "interface-structure",
+      "area": "interface",
+      "angle": "structure",
+      "question": "Are CLI, HTTP/SSE server, and Preact UI cleanly separated and lint-free?",
+      "labels": {
+        "A": "Clean separation between CLI, server, and UI with zero lint/boundary issues",
+        "B": "Minor warnings only",
+        "C": "Business logic leaking into server or UI",
+        "D": "Tightly coupled UI and engine",
+        "E": "Broken layering"
+      },
+      "checks": [
+        { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in interface.", "staticRule": "boundary-violation" },
+        { "id": "oxlint-clean", "grade": "C", "ask": "Zero Oxlint diagnostics in interface.", "staticRule": "oxlint" },
+        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in interface.", "staticRule": "biome" }
+      ]
+    }
+  ]
+}

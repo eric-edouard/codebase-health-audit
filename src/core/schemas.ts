@@ -130,7 +130,7 @@ const DefectSchema = z.object({
   text: z.string().min(1),
 });
 
-const RawScoreSchema = z.object({
+export const RawScoreSchema = z.object({
   area: z.string().min(1),
   grades: z.array(RawGradeSchema),
   defects: z.array(DefectSchema).default([]),
@@ -143,6 +143,22 @@ const RawScoreSchema = z.object({
 });
 export type RawScore = z.infer<typeof RawScoreSchema>;
 
+export const CheckerRulingsSchema = z.object({
+  rulings: z.record(z.string(), z.boolean()),
+});
+
+const CellStateValue = z.enum([
+  "queued",
+  "static-running",
+  "static-pass",
+  "static-fail",
+  "scorer-a",
+  "scorer-b",
+  "cross-checking",
+  "settled",
+  "failed",
+]);
+
 export const AuditEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("run.started"),
@@ -152,8 +168,26 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     sha: z.string(),
     commitUrl: z.string().nullable(),
     areas: z.array(z.string()),
+    models: z
+      .object({
+        scorerA: z.string().nullable(),
+        scorerB: z.string().nullable(),
+        broad: z.string().nullable(),
+      })
+      .optional(),
   }),
-  z.object({ type: z.literal("static.tool.started"), at: z.string(), tool: z.string() }),
+  z.object({
+    type: z.literal("phase.changed"),
+    at: z.string(),
+    phase: z.enum(["snapshot", "static", "graph", "scoring", "checking", "wheels", "broad", "done"]),
+    detail: z.string(),
+  }),
+  z.object({
+    type: z.literal("static.tool.started"),
+    at: z.string(),
+    tool: z.string(),
+    command: z.string().optional(),
+  }),
   z.object({
     type: z.literal("static.tool.done"),
     at: z.string(),
@@ -161,7 +195,16 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     status: z.enum(["done", "skipped", "failed"]),
     durationMs: z.number(),
     findingCount: z.number().int(),
+    sampleFindings: z.array(z.string()).optional(),
     reason: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("graph.done"),
+    at: z.string(),
+    fileCount: z.number().int(),
+    edgeCount: z.number().int(),
+    cycleCount: z.number().int(),
+    twoWayPairCount: z.number().int(),
   }),
   z.object({
     type: z.literal("area.split"),
@@ -170,7 +213,27 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     totalTokens: z.number().int(),
     chunks: z.array(z.object({ id: z.string(), fileCount: z.number().int(), tokens: z.number().int() })),
   }),
-  z.object({ type: z.literal("scorer.started"), at: z.string(), key: z.string(), model: z.string() }),
+  z.object({
+    type: z.literal("cell.state"),
+    at: z.string(),
+    area: z.string(),
+    angle: AngleSchema,
+    criterionId: z.string(),
+    state: CellStateValue,
+    grade: GradeSchema.nullable().optional(),
+    model: z.string().optional(),
+    detail: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("scorer.started"),
+    at: z.string(),
+    key: z.string(),
+    area: z.string().optional(),
+    slot: z.enum(["a", "b"]).optional(),
+    model: z.string(),
+    fileCount: z.number().int().optional(),
+    tokens: z.number().int().optional(),
+  }),
   z.object({
     type: z.literal("scorer.retry"),
     at: z.string(),
@@ -182,9 +245,19 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     type: z.literal("scorer.done"),
     at: z.string(),
     key: z.string(),
+    area: z.string().optional(),
+    slot: z.enum(["a", "b"]).optional(),
     ok: z.boolean(),
     durationMs: z.number(),
+    gradeCount: z.number().int().optional(),
     error: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("checker.started"),
+    at: z.string(),
+    key: z.string(),
+    claimCount: z.number().int(),
+    model: z.string(),
   }),
   z.object({
     type: z.literal("checker.done"),
@@ -193,6 +266,19 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     confirmed: z.number().int(),
     refuted: z.number().int(),
     unruled: z.number().int(),
+    durationMs: z.number().optional(),
+  }),
+  z.object({
+    type: z.literal("broad.started"),
+    at: z.string(),
+    model: z.string(),
+  }),
+  z.object({
+    type: z.literal("broad.done"),
+    at: z.string(),
+    durationMs: z.number(),
+    ok: z.boolean(),
+    error: z.string().optional(),
   }),
   z.object({
     type: z.literal("run.done"),
@@ -200,6 +286,8 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     passing: z.number().int(),
     counted: z.number().int(),
     unruled: z.number().int(),
+    fixPacketCount: z.number().int().optional(),
+    durationMs: z.number().optional(),
   }),
 ]);
 export type AuditEvent = z.infer<typeof AuditEventSchema>;

@@ -72,6 +72,7 @@ describe("discovery/tiers & exact-match validation", () => {
       tier: "top",
       contextWindow: 1_000_000,
       defaultEffort: "high",
+      source: "fallback",
     },
     {
       id: "claude-sonnet-4-6",
@@ -80,6 +81,7 @@ describe("discovery/tiers & exact-match validation", () => {
       tier: "middle",
       contextWindow: 1_000_000,
       defaultEffort: "medium",
+      source: "fallback",
     },
     {
       id: "gpt-5.4",
@@ -88,6 +90,7 @@ describe("discovery/tiers & exact-match validation", () => {
       tier: "middle",
       contextWindow: 400_000,
       defaultEffort: "medium",
+      source: "fallback",
     },
   ];
 

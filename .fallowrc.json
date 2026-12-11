@@ -1,19 +1,22 @@
 {
-  "entry": ["test/*.test.ts"],
+  "entry": ["src/server/index.ts", "ui/src/main.tsx", "ui/vite.config.ts"],
+  "ignorePatterns": ["test/**"],
   "boundaries": {
     "zones": [
       { "name": "core", "patterns": ["src/core/**"] },
       { "name": "adapters", "patterns": ["src/git/**", "src/discovery/**", "src/static/**", "src/graph/**", "src/llm/**"] },
       { "name": "engine", "patterns": ["src/engine/**"] },
+      { "name": "server", "patterns": ["src/server/**"] },
       { "name": "cli", "patterns": ["src/cli/**"] },
-      { "name": "tests", "patterns": ["test/**"] }
+      { "name": "ui", "patterns": ["ui/**"] }
     ],
     "rules": [
       { "from": "core", "allow": ["core"] },
       { "from": "adapters", "allow": ["core", "adapters"] },
       { "from": "engine", "allow": ["core", "adapters", "engine"] },
-      { "from": "cli", "allow": ["core", "adapters", "engine", "cli"] },
-      { "from": "tests", "allow": ["core", "adapters", "engine", "cli", "tests"] }
+      { "from": "server", "allow": ["core", "adapters", "engine", "server"] },
+      { "from": "cli", "allow": ["core", "adapters", "engine", "server", "cli"] },
+      { "from": "ui", "allow": ["ui"] }
     ]
   }
 }

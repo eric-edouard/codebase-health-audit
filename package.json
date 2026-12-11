@@ -1,6 +1,6 @@
 {
   "name": "codebase-health-audit",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0",
   "type": "module",
   "bin": {
     "codebase-health": "./src/cli/index.ts"
@@ -10,16 +10,23 @@
     "lint": "biome check src test",
     "typecheck": "tsc --noEmit",
     "boundaries": "fallow dead-code && fallow dupes",
-    "test": "bun test"
+    "test": "bun test",
+    "ui:dev": "vite --config ui/vite.config.ts",
+    "ui:build": "vite build --config ui/vite.config.ts"
   },
   "dependencies": {
     "commander": "^13.1.0",
+    "preact": "^11.3.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
+    "@preact/preset-vite": "^2.10.6",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "latest",
     "fallow": "^3.56.0",
-    "typescript": "^5.8.2"
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.2",
+    "vite": "^8.4.2"
   }
 }

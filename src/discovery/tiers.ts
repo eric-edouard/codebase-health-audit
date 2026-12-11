@@ -1,6 +1,6 @@
 import type { DiscoveredModel, ThinkingEffort } from "./providers";
 
-interface SelectedModel {
+export interface SelectedModel {
   model: DiscoveredModel;
   effort: ThinkingEffort;
 }
@@ -34,7 +34,7 @@ export function recommendModels(discovered: readonly DiscoveredModel[]): AuditMo
   const pool = middle.length >= 2 ? middle : discovered;
   const first = pool[0];
   if (!first) return null;
-  const second = pool.find((m) => m.provider !== first.provider);
+  const second = pool.find((m) => m.provider !== first.provider) ?? pool[1];
   if (!second) return null;
 
   const top = discovered.find((m) => m.tier === "top") ?? first;
@@ -43,4 +43,34 @@ export function recommendModels(discovered: readonly DiscoveredModel[]): AuditMo
     scorerB: { model: second, effort: second.defaultEffort },
     broad: { model: top, effort: top.defaultEffort },
   };
+}
+
+/** Non-blocking suitability warnings for the UI / CLI when a user overrides recommended models. */
+export function suitabilityWarnings(selection: {
+  scorerA?: DiscoveredModel | null;
+  scorerB?: DiscoveredModel | null;
+  broad?: DiscoveredModel | null;
+}): string[] {
+  const warnings: string[] = [];
+  if (selection.scorerA && selection.scorerB && selection.scorerA.provider === selection.scorerB.provider) {
+    warnings.push(
+      `Scorer A and Scorer B are both on ${selection.scorerA.provider}. Cross-provider scoring catches more blind spots.`,
+    );
+  }
+  if (selection.scorerA?.tier === "fast") {
+    warnings.push(
+      `${selection.scorerA.id} is a fast-tier model; it may miss subtle architecture issues as Scorer A.`,
+    );
+  }
+  if (selection.scorerB?.tier === "fast") {
+    warnings.push(
+      `${selection.scorerB.id} is a fast-tier model; it may miss subtle architecture issues as Scorer B.`,
+    );
+  }
+  if (selection.broad?.tier === "fast") {
+    warnings.push(
+      `${selection.broad.id} is a fast-tier model; Broad Read works best with a top-tier reasoning model.`,
+    );
+  }
+  return warnings;
 }

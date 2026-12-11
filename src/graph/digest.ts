@@ -42,6 +42,7 @@ function popScc(stack: string[], onStack: Set<string>, root: string): string[] {
 }
 
 /** Recursive Tarjan's Strongly Connected Components (2+ nodes = import cycle). */
+// fallow-ignore-next-line unused-export
 export function findImportCycles(edges: readonly GraphEdge[]): string[][] {
   const adj = buildAdjacency(edges);
   const index = new Map<string, number>();
