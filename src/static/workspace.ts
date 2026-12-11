@@ -36,10 +36,9 @@ function collectTsSourceRoots(trackedFiles: readonly string[]): string[] {
   return [...roots].sort();
 }
 
-function parseJsonLoose(raw: string): Record<string, unknown> | null {
+function parseJsonc(raw: string): Record<string, unknown> | null {
   try {
-    const cleaned = raw.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
-    const parsed = JSON.parse(cleaned);
+    const parsed = Bun.JSONC.parse(raw);
     return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -69,7 +68,7 @@ async function readTsconfigCoverage(repoDir: string, trackedFiles: readonly stri
   const tsconfigs = trackedFiles.filter((f) => /(?:^|\/)tsconfig(?:\.[^/]+)?\.json$/.test(f));
   for (const cfgPath of tsconfigs) {
     const raw = await readFile(join(repoDir, cfgPath), "utf8").catch(() => null);
-    const json = raw ? parseJsonLoose(raw) : null;
+    const json = raw ? parseJsonc(raw) : null;
     if (json) addTsconfigIncludes(dirname(cfgPath), json, covered);
   }
   return covered;
@@ -123,7 +122,7 @@ async function checkGatingCoverage(
   if (roots.length === 0) return findings;
 
   const pkgRaw = await readFile(join(repoDir, "package.json"), "utf8").catch(() => null);
-  const pkg = pkgRaw ? parseJsonLoose(pkgRaw) : null;
+  const pkg = pkgRaw ? parseJsonc(pkgRaw) : null;
   const scripts = (pkg?.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<
     string,
     string

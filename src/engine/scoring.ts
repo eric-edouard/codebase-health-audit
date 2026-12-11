@@ -19,6 +19,7 @@ import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
 import { runPool } from "../static/exec";
 import type { EventLog } from "./events";
+import { WORKSPACE_AREA } from "./workspace-area";
 
 export interface AreaChunkTask {
   area: string;
@@ -62,7 +63,7 @@ export function evaluateStaticClauses(
     const checks = criterion.checks ?? [];
     const scope = scopeByArea.get(criterion.area) ?? [];
     const areaFindings =
-      scope.length === 0 || criterion.area === "workspace"
+      scope.length === 0 || criterion.area === WORKSPACE_AREA
         ? staticDossier.findings
         : staticDossier.findings.filter((f) => matchesAnyGlob(f.file, scope));
 

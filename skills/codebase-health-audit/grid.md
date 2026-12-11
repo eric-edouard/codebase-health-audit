@@ -6,7 +6,7 @@ One brief for the mapper and the scorers. `health.py check` enforces the shape.
 
 An area is a subsystem you would give its own owner. Its scope must fit one scorer's context: split it when it is
 too big to read well. Areas follow today's code so scorers can read it; they are never a verdict that today's split
-is right (the repo row grades that). One more area, `repo`, is the repo-wide row. Kinds (an area can have several): `server`,
+is right (the workspace row grades that). One more area, `workspace`, is the repo-wide row, injected automatically. Kinds (an area can have several): `server`,
 `frontend`, `pipeline`, `agent`, `library`, `infra`, `scripts`, `native`. Mark `grows` only for data that grows
 forever or hot paths.
 
@@ -111,7 +111,7 @@ Map file `docs/health/map.json`:
 
 - A graph-digest pair may supply the grep pattern for a promotion command; commands never call a graph tool.
 - Every run reruns gates and probes. Default after a baseline is `--since last`; `--fresh` forces full scoring of selected cells, and previews never pin or write readings.
-- Carry only settled booleans with unchanged commands, hits (file/text), quoted files and live proof. Tier-3 yes also needs unchanged scope files. Null, unruled and command failures never carry. The repo row is forced when the commit changes.
+- Carry only settled booleans with unchanged commands, hits (file/text), quoted files and live proof. Tier-3 yes also needs unchanged scope files. Null, unruled and command failures never carry. The workspace row is forced when the commit changes.
 - Each reading stores scope, clause command/hits, quotes, per-hit verdicts and settled answers. Every grade movement names its cause. A disappeared quote means rescore, never yes.
 - `health.py promote $RUN` lists confirmed `no` answers no probe located. The broad read may propose `{criterion, clause, command}` entries; `health.py promote $RUN proposals.json` accepts only commands that locate the confirmed file, omit its filename, and meet probe limits. Rejections name why. Accepted entries go to the mapper inbox, never directly to the repo or a gate.
 - Two consecutive runs with every hit confirmed a problem suggest making a gate; three with every hit fine suggest tightening/deleting the probe. Reports show the problem share of each tier. The audit never edits a repo gate or commits a map.

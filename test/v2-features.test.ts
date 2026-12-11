@@ -390,6 +390,7 @@ describe("Audit rigor: A+B enforcement, workspace gating, and duplicate-type sca
         "ui/src/types.ts",
       ]);
       expect(findings.some((f) => f.rule === "gating-coverage" && f.message.includes("ui/src"))).toBe(true);
+      expect(findings.some((f) => f.rule === "gating-coverage" && f.message.includes('"src"'))).toBe(false);
       expect(findings.some((f) => f.rule === "gating-enforcement")).toBe(true);
       expect(findings.some((f) => f.rule === "duplicate-type" && f.message.includes("RunListEntry"))).toBe(
         true,

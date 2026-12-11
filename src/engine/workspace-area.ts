@@ -1,5 +1,7 @@
 import type { Criterion, HealthMap } from "../core/schemas";
 
+export const WORKSPACE_AREA = "workspace";
+
 const WORKSPACE_SCOPE = [
   "package.json",
   "*/package.json",
@@ -168,12 +170,12 @@ const WORKSPACE_CRITERIA: readonly Criterion[] = [
 
 /** Ensure every HealthMap includes the global `workspace` area covering repo-wide structure, gating, reuse, and simplicity. */
 export function ensureWorkspaceArea(map: HealthMap): HealthMap {
-  if (map.areas.some((a) => a.key === "workspace")) return map;
+  if (map.areas.some((a) => a.key === WORKSPACE_AREA)) return map;
   return {
     ...map,
     areas: [
       {
-        key: "workspace",
+        key: WORKSPACE_AREA,
         kinds: ["workspace"],
         scope: [...WORKSPACE_SCOPE],
         owns: [

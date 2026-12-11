@@ -31,7 +31,7 @@ import {
   type ScoredSlotData,
 } from "./scoring";
 import { defaultRunsDir, loadLatestScoreboard, resolveRepoSlug, type StoredScoreboard } from "./store";
-import { ensureWorkspaceArea } from "./workspace-area";
+import { ensureWorkspaceArea, WORKSPACE_AREA } from "./workspace-area";
 
 interface RunOptions {
   repo: string;
@@ -105,7 +105,7 @@ async function packAreaTasks(opts: {
   maxTokensPerChunk?: number;
 }): Promise<AreaChunkTask[]> {
   const tasks: AreaChunkTask[] = [];
-  const isWorkspace = opts.areaKey === "workspace";
+  const isWorkspace = opts.areaKey === WORKSPACE_AREA;
   const extraContext = isWorkspace ? buildWorkspaceSummary(opts.tracked) : undefined;
   for (const chunk of opts.chunks) {
     const packed = await packForceFedPrompt({
