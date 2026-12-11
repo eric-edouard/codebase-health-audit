@@ -48,7 +48,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
       >
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
-            <div class="text-xs uppercase tracking-wider text-stone-500">
+            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
               {cell.area} · {cell.angle} · Live
             </div>
             <h2 class="text-lg font-medium font-mono">{cell.criterionId}</h2>
@@ -69,7 +69,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
 
         {cell.clauses && cell.clauses.length > 0 && (
           <div class="space-y-2">
-            <div class="text-xs uppercase tracking-wider text-stone-500">Live Clause States</div>
+            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Live Clause States</div>
             <div class="space-y-1.5">
               {cell.clauses.map((cl) => (
                 <div
@@ -101,7 +101,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
 
         {areaJobs.length > 0 && (
           <div class="space-y-2">
-            <div class="text-xs uppercase tracking-wider text-stone-500">Active Area Scorers</div>
+            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Active Area Scorers</div>
             <div class="space-y-1.5">
               {areaJobs.map((j) => (
                 <div
@@ -109,9 +109,9 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
                   class="rounded-xl bg-stone-100/80 dark:bg-stone-800/60 px-4 py-2.5 flex items-center justify-between text-xs"
                 >
                   <span class="font-mono">
-                    {j.key} <span class="text-stone-500">({j.model})</span>
+                    {j.key} <span class="text-[var(--fg-muted)]">({j.model})</span>
                   </span>
-                  <span class="font-mono text-stone-500">
+                  <span class="font-mono text-[var(--fg-muted)]">
                     {j.status} · {j.detail}
                   </span>
                 </div>
@@ -121,7 +121,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
         )}
 
         <div class="space-y-2">
-          <div class="text-xs uppercase tracking-wider text-stone-500">Live Events ({cellEvents.length})</div>
+          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Live Events ({cellEvents.length})</div>
           <div class="max-h-48 overflow-y-auto rounded-xl bg-stone-100/80 dark:bg-stone-950/60 p-3 font-mono text-[11px] text-stone-600 dark:text-stone-400 space-y-1">
             {cellEvents.length === 0 ? (
               <div>Waiting for events on this cell…</div>

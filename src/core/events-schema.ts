@@ -33,17 +33,7 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("phase.changed"),
     at: z.string(),
-    phase: z.enum([
-      "mapping",
-      "snapshot",
-      "static",
-      "graph",
-      "scoring",
-      "checking",
-      "wheels",
-      "broad",
-      "done",
-    ]),
+    phase: z.enum(["mapping", "snapshot", "static", "graph", "scoring", "checking", "broad", "done"]),
     detail: z.string(),
   }),
   z.object({

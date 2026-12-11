@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
 import { areaPassRatio, isPassing, ladder } from "../core/ladder";
 import { type MergedCriterion, mergeCriterion } from "../core/merge";
-import type { HealthMap, StaticDossier } from "../core/schemas";
+import type { CutCandidate, HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
 import {
   createWorktreeSnapshot,
@@ -256,7 +256,7 @@ async function runLlmStages(opts: {
   runDir: string;
   events: EventLog;
 }): Promise<{ slotA: ScoredSlotData; slotB: ScoredSlotData; rulings: Record<string, boolean> }> {
-  const empty: ScoredSlotData = { byCriterion: new Map(), defects: [], wheels: [] };
+  const empty: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
   const { scorerA, scorerB, staticOnly, map } = opts.runOpts;
   if (staticOnly || !scorerA || !scorerB || opts.tasks.length === 0) {
     return { slotA: empty, slotB: empty, rulings: {} };
@@ -327,6 +327,16 @@ function buildDisputedClaims(
   return claims;
 }
 
+function dedupeCuts(cuts: readonly CutCandidate[]): CutCandidate[] {
+  const seen = new Map<string, CutCandidate>();
+  for (const c of cuts) {
+    const key = `${c.tag}\0${c.paths.join(",")}\0${c.what.toLowerCase().trim()}`;
+    const prev = seen.get(key);
+    if (!prev || c.estimatedLines > prev.estimatedLines) seen.set(key, c);
+  }
+  return [...seen.values()].sort((a, b) => b.estimatedLines - a.estimatedLines);
+}
+
 async function writeScoreboardArtifacts(opts: {
   runId: string;
   slug: string;
@@ -335,6 +345,7 @@ async function writeScoreboardArtifacts(opts: {
   runDir: string;
   runOpts: RunOptions;
   merged: readonly MergedCriterion[];
+  cuts: readonly CutCandidate[];
   callersByFile: Record<string, string[]>;
 }): Promise<{ passing: number; counted: number; fixPacketCount: number; scoreboardJson: string }> {
   const { runOpts, merged } = opts;
@@ -367,6 +378,7 @@ async function writeScoreboardArtifacts(opts: {
     areas: areaStats,
     criteria: [...merged],
     fixPackets: packets,
+    cuts: [...opts.cuts],
   };
   const scoreboardJson = JSON.stringify(scoreboard, null, 2);
   await writeFile(join(opts.runDir, "scoreboard.json"), scoreboardJson);
@@ -383,6 +395,8 @@ async function finalizeScoreboard(opts: {
   runOpts: RunOptions;
   merged: readonly MergedCriterion[];
   unruled: readonly string[];
+  cuts: readonly CutCandidate[];
+  markers: readonly PonytailMarker[];
   callersByFile: Record<string, string[]>;
   events: EventLog;
   startedAt: number;
@@ -403,6 +417,8 @@ async function finalizeScoreboard(opts: {
       srcDir: opts.srcDir,
       runDir: opts.runDir,
       dossierJson: scoreboardJson,
+      cuts: opts.cuts,
+      markers: opts.markers,
       events,
     });
   }
@@ -595,6 +611,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       events,
     });
     const { merged, unruled } = mergeAllCriteria(activeMap, staticByCriterion, slotA, slotB, rulings);
+    const cuts = dedupeCuts([...slotA.cuts, ...slotB.cuts]);
     const totals = await finalizeScoreboard({
       runId,
       slug,
@@ -605,6 +622,8 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       runOpts: effectiveOpts,
       merged,
       unruled,
+      cuts,
+      markers: staticDossier.markers,
       callersByFile: graphSummary.callersByFile,
       events,
       startedAt,

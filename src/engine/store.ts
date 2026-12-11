@@ -3,8 +3,16 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { gradeIndex } from "../core/ladder";
 import type { MergedCriterion } from "../core/merge";
-import type { BroadRead, FixPacket, Grade, StaticDossier } from "../core/schemas";
+import {
+  type BroadRead,
+  BroadReadSchema,
+  type CutCandidate,
+  type FixPacket,
+  type Grade,
+  type StaticDossier,
+} from "../core/schemas";
 import { EventLog } from "./events";
+import { finalizeBroadRead } from "./scoring";
 
 export interface StoredScoreboard {
   runId?: string;
@@ -16,6 +24,7 @@ export interface StoredScoreboard {
   areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
   criteria: MergedCriterion[];
   fixPackets: FixPacket[];
+  cuts?: CutCandidate[];
 }
 
 interface RunListEntry {
@@ -131,7 +140,9 @@ export async function loadRunDetail(
   const scoreboard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
   const staticDossier = await readJsonSafe<StaticDossier>(join(dir, "static-dossier.json"));
   const graphSummary = await readJsonSafe<RunDetail["graphSummary"]>(join(dir, "graph-summary.json"));
-  const broadRead = await readJsonSafe<BroadRead>(join(dir, "broad.json"));
+  const rawBroad = await readJsonSafe<unknown>(join(dir, "broad.json"));
+  const parsedBroad = rawBroad ? BroadReadSchema.safeParse(rawBroad) : null;
+  const broadRead = parsedBroad?.success ? finalizeBroadRead(parsedBroad.data) : null;
   const broadMarkdown = await readTextSafe(join(dir, "broad.md"));
   const events = await new EventLog(join(dir, "events.jsonl")).readAll();
   if (!scoreboard && events.length === 0) return null;

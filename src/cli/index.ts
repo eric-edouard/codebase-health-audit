@@ -75,6 +75,7 @@ program
   .option("--scorer-a <model>", "Exact model ID for Slot A scorer (must match a discovered local model)")
   .option("--scorer-b <model>", "Exact model ID for Slot B scorer (must match a discovered local model)")
   .option("--broad-model <model>", "Exact model ID for final Broad Read")
+  .option("--no-broad", "Skip the final Broad Read (useful for fast targeted re-audits)")
   .option("--effort <level>", "Override thinking effort (low|medium|high)")
   .option("--areas <list>", "Comma-separated area keys to audit (row filter)")
   .option("--angles <list>", "Comma-separated angle names to audit (column filter)")
@@ -89,6 +90,7 @@ program
         scorerA?: string;
         scorerB?: string;
         broadModel?: string;
+        broad?: boolean;
         effort?: ThinkingEffort;
         areas?: string;
         angles?: string;
@@ -98,7 +100,10 @@ program
       },
     ) => {
       const repo = resolve(repoArg);
-      const models = await resolveRunModels(opts);
+      const models = await resolveRunModels({
+        ...opts,
+        broadModel: opts.broad === false ? null : opts.broadModel,
+      });
 
       const mapFile = Bun.file(join(repo, "docs/health/map.json"));
       const map = (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;

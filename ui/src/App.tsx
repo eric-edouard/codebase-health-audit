@@ -290,7 +290,7 @@ export function App() {
       {screen === "discovering" && (
         <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 space-y-6">
           <div class="space-y-2">
-            <div class="text-xs uppercase tracking-wider text-stone-500">System Check</div>
+            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">System Check</div>
             <h1 class="text-2xl font-medium tracking-tight">Identifying available harnesses & models…</h1>
           </div>
           {error && (
@@ -305,7 +305,7 @@ export function App() {
               return (
                 <div key={name} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 px-4 py-3 flex items-center justify-between text-sm">
                   <span>{p?.displayName ?? name}</span>
-                  <span class="text-xs font-mono text-stone-500">
+                  <span class="text-xs font-mono text-[var(--fg-muted)]">
                     {p
                       ? p.installed
                         ? `ready · ${p.models.length} model(s)`
@@ -324,9 +324,9 @@ export function App() {
       {screen === "configure" && discovery && (
         <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 py-16 space-y-8">
           <div class="space-y-2">
-            <div class="text-xs uppercase tracking-wider text-stone-500">{discovery.repoSlug}</div>
+            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">{discovery.repoSlug}</div>
             <h1 class="text-3xl font-medium tracking-tight">Configure Audit</h1>
-            <p class="text-sm text-stone-500">
+            <p class="text-sm text-[var(--fg-muted)]">
               {discovery.models.length} local model(s) detected across{" "}
               {discovery.providers.filter((p) => p.installed).length} installed harness(es).
             </p>
@@ -346,7 +346,7 @@ export function App() {
             {!staticOnly && !editingModels && (
               <div class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-4 flex items-center justify-between gap-4">
                 <div class="space-y-1 min-w-0">
-                  <div class="text-xs uppercase tracking-wider text-stone-500">
+                  <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                     Models · {modelsSource === "last" ? "from last run" : "recommended"}
                   </div>
                   <div class="text-sm font-mono truncate">
@@ -366,7 +366,7 @@ export function App() {
             {!staticOnly && editingModels && (
               <div class="space-y-4 rounded-2xl bg-stone-100/60 dark:bg-stone-900/60 p-4">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs uppercase tracking-wider text-stone-500">Select Models</span>
+                  <span class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Select Models</span>
                   <button
                     type="button"
                     onClick={() => setEditingModels(false)}
@@ -381,7 +381,7 @@ export function App() {
                   { id: "model-broad", label: "Broad Read (Opus / Top Tier+)", value: broadModel, set: setBroadModel, minTier: "top" as const },
                 ].map((field) => (
                   <div key={field.id} class="space-y-1.5">
-                    <label for={field.id} class="text-xs uppercase tracking-wider text-stone-500">
+                    <label for={field.id} class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                       {field.label}
                     </label>
                     <select
@@ -415,7 +415,7 @@ export function App() {
             {discovery.areas && discovery.areas.length > 0 && (
               <div class="space-y-3 pt-1">
                 <div class="space-y-1.5">
-                  <div class="text-xs uppercase tracking-wider text-stone-500">
+                  <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                     Areas ({selectedAreas.length}/{discovery.areas.length})
                   </div>
                   <div class="flex flex-wrap gap-1.5">
@@ -433,7 +433,7 @@ export function App() {
                           class={`px-3 py-1 rounded-full text-xs transition ${
                             active
                               ? "bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900"
-                              : "bg-stone-200/60 text-stone-500 dark:bg-stone-800/60 dark:text-stone-400"
+                              : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400"
                           }`}
                         >
                           {area}
@@ -445,7 +445,7 @@ export function App() {
 
                 {discovery.angles && discovery.angles.length > 0 && (
                   <div class="space-y-1.5">
-                    <div class="text-xs uppercase tracking-wider text-stone-500">
+                    <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                       Angles ({selectedAngles.length}/{discovery.angles.length})
                     </div>
                     <div class="flex flex-wrap gap-1.5">
@@ -463,7 +463,7 @@ export function App() {
                             class={`px-3 py-1 rounded-full text-xs transition ${
                               active
                                 ? "bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900"
-                                : "bg-stone-200/60 text-stone-500 dark:bg-stone-800/60 dark:text-stone-400"
+                                : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400"
                             }`}
                           >
                             {angle}

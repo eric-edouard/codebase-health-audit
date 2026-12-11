@@ -1,4 +1,6 @@
-import type { StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
 import { runCommand, runPool } from "./exec";
 import {
   detectLanguages,
@@ -60,6 +62,35 @@ interface StaticEngineCallbacks {
   onToolDone?: (run: StaticToolRun, sampleFindings: string[]) => void;
 }
 
+const PONYTAIL_MARKER_RE = /(?:#|\/\/)\s*ponytail:\s*(.+)/i;
+const PONYTAIL_TRIGGER_RE = /\b(?:if|when|once|until)\b|upgrade:|ceiling:/i;
+
+/** Deterministic zero-token harvester for `ponytail:` simplification/debt comments. */
+async function scanPonytailMarkers(
+  repoDir: string,
+  trackedFiles: readonly string[],
+): Promise<PonytailMarker[]> {
+  const markers: PonytailMarker[] = [];
+  for (const rel of trackedFiles) {
+    let text: string;
+    try {
+      text = await readFile(join(repoDir, rel), "utf8");
+    } catch {
+      continue;
+    }
+    if (!text.toLowerCase().includes("ponytail:")) continue;
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i]?.match(PONYTAIL_MARKER_RE);
+      if (m?.[1]) {
+        const note = m[1].trim();
+        markers.push({ file: rel, line: i + 1, note, hasTrigger: PONYTAIL_TRIGGER_RE.test(note) });
+      }
+    }
+  }
+  return markers;
+}
+
 /**
  * Run all applicable ephemeral static tools in parallel against a snapshot directory.
  * Zero global installs, zero writes to the target repo.
@@ -118,10 +149,13 @@ export async function runStaticEngine(
     return summary;
   });
 
+  const markers = await scanPonytailMarkers(repoDir, trackedFiles);
+
   return {
     generatedAt: new Date().toISOString(),
     languages,
     tools: runs,
     findings,
+    markers,
   };
 }

@@ -7,7 +7,9 @@ import {
   BroadReadSchema,
   CheckerRulingsSchema,
   type Criterion,
+  type CutCandidate,
   type HealthMap,
+  type PonytailMarker,
   type Quote,
   type RawScore,
   RawScoreSchema,
@@ -30,7 +32,7 @@ export interface AreaChunkTask {
 export interface ScoredSlotData {
   byCriterion: Map<string, RawScore["grades"][number]>;
   defects: RawScore["defects"];
-  wheels: RawScore["wheels"];
+  cuts: CutCandidate[];
 }
 
 const FALLOW_RULES = new Set([
@@ -99,7 +101,7 @@ function mergeSlotChunk(target: ScoredSlotData, score: RawScore): void {
     }
   }
   target.defects.push(...score.defects);
-  target.wheels.push(...score.wheels);
+  target.cuts.push(...score.cuts);
 }
 
 /** Run dual-provider scorers in parallel across all area chunks with live cell + scorer events. */
@@ -111,8 +113,8 @@ export async function runDualScorers(opts: {
   runDir: string;
   events: EventLog;
 }): Promise<{ slotA: ScoredSlotData; slotB: ScoredSlotData }> {
-  const slotA: ScoredSlotData = { byCriterion: new Map(), defects: [], wheels: [] };
-  const slotB: ScoredSlotData = { byCriterion: new Map(), defects: [], wheels: [] };
+  const slotA: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
+  const slotB: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
 
   const jobs = opts.tasks.flatMap((task) => [
     { task, slot: "a" as const, selected: opts.scorerA, target: slotA },
@@ -304,18 +306,53 @@ export async function runCrossCheckers(opts: {
   return allRulings;
 }
 
-/** Run the top-tier Broad Read over the pre-packed scoreboard + static + graph summary (structured JSON). */
+/** Deterministically rank cuts biggest-first and compute net line/dependency savings in code. */
+export function finalizeBroadRead(raw: BroadRead): BroadRead {
+  const byLinesDesc = <T extends { estimatedLines: number; what: string }>(a: T, b: T) =>
+    b.estimatedLines - a.estimatedLines || a.what.localeCompare(b.what);
+  const cleanCuts = [...raw.cleanCuts].sort(byLinesDesc);
+  const needsOwnerDecision = [...raw.needsOwnerDecision].sort(byLinesDesc);
+  const cleanLines = cleanCuts.reduce((s, c) => s + c.estimatedLines, 0);
+  const cleanDeps = cleanCuts.reduce((s, c) => s + c.estimatedDeps, 0);
+  const decLines = needsOwnerDecision.reduce((s, c) => s + c.estimatedLines, 0);
+  const decDeps = needsOwnerDecision.reduce((s, c) => s + c.estimatedDeps, 0);
+  return {
+    ...raw,
+    cleanCuts,
+    needsOwnerDecision,
+    netSavings: {
+      cleanLines,
+      cleanDeps,
+      withDecisionsLines: cleanLines + decLines,
+      withDecisionsDeps: cleanDeps + decDeps,
+    },
+  };
+}
+
+async function readDecisionDocs(srcDir: string): Promise<string> {
+  const parts: string[] = [];
+  for (const rel of ["AGENTS.md", "docs/architecture.md"]) {
+    const content = await readFile(join(srcDir, rel), "utf8").catch(() => null);
+    if (content?.trim()) parts.push(`### ${rel}\n${content.slice(0, 12_000)}`);
+  }
+  return parts.join("\n\n");
+}
+
+/** Run the top-tier Broad Read over cuts, debt markers, decision docs, and scoreboard (structured JSON). */
 export async function runBroadRead(opts: {
   model: SelectedModel;
   srcDir: string;
   runDir: string;
   dossierJson: string;
+  cuts?: readonly CutCandidate[];
+  markers?: readonly PonytailMarker[];
   events: EventLog;
 }): Promise<BroadRead | null> {
   opts.events.emit({ type: "broad.started", at: new Date().toISOString(), model: opts.model.model.id });
+  const decisionDocs = await readDecisionDocs(opts.srcDir);
   const prompt = [
-    "# Broad Architecture Read",
-    "Analyze the pre-packed codebase health audit dossier below and return STRICT JSON matching this exact shape:",
+    "# Broad Architecture & Simplification Read",
+    "Analyze the candidate cuts, ponytail debt markers, repo decision docs, and scoreboard below. Return STRICT JSON matching this exact shape (do NOT compute netSavings; code computes totals and ranking):",
     JSON.stringify(
       {
         headline: "1-sentence executive summary of the codebase's architecture health",
@@ -326,13 +363,43 @@ export async function runBroadRead(opts: {
         e2eGaps: [
           { flow: "cross-area flow name", gap: "what breaks or is untested", areas: ["areaA", "areaB"] },
         ],
-        wheels: [{ what: "homemade plumbing", replaceWith: "standard library", paths: ["src/file.ts"] }],
+        cleanCuts: [
+          {
+            tag: "delete|yagni|shrink|native|stdlib|library",
+            what: "what to cut",
+            replacement: "nothing, stdlib/native API, shorter form, or maintained library",
+            paths: ["src/file.ts"],
+            estimatedLines: 80,
+            estimatedDeps: 0,
+          },
+        ],
+        needsOwnerDecision: [
+          {
+            tag: "delete|yagni|shrink|native|stdlib|library",
+            what: "cut that reverses a documented decision",
+            replacement: "replacement",
+            paths: ["src/file.ts"],
+            estimatedLines: 120,
+            estimatedDeps: 0,
+            writtenDecision: "quote or citation from AGENTS.md / docs/architecture.md / file comment",
+          },
+        ],
+        lookedAtAndKept: [{ subject: "dependency or module checked", why: "why it stays" }],
+        limits: "honest 1-sentence scope note on what was estimated or not tested",
       },
       null,
       2,
     ),
+    "Only place a cut in needsOwnerDecision when it reverses an explicit decision cited in the repo docs or code comments; otherwise put safe cuts in cleanCuts.",
     "",
-    "## Pre-packed Audit Dossier",
+    `## Area Scorer Cut Candidates (${opts.cuts?.length ?? 0})`,
+    JSON.stringify((opts.cuts ?? []).slice(0, 80), null, 2),
+    "",
+    `## Deterministic ponytail: Debt Markers (${opts.markers?.length ?? 0})`,
+    JSON.stringify((opts.markers ?? []).slice(0, 80), null, 2),
+    ...(decisionDocs ? ["", "## Repo Decision Docs (for needsOwnerDecision citations)", decisionDocs] : []),
+    "",
+    "## Pre-packed Audit Scoreboard",
     opts.dossierJson.slice(0, 120_000),
   ].join("\n");
 
@@ -353,6 +420,7 @@ export async function runBroadRead(opts: {
   });
 
   if (!res.ok) return null;
-  await writeFile(join(opts.runDir, "broad.json"), JSON.stringify(res.data, null, 2));
-  return res.data;
+  const finalized = finalizeBroadRead(res.data);
+  await writeFile(join(opts.runDir, "broad.json"), JSON.stringify(finalized, null, 2), "utf8");
+  return finalized;
 }
