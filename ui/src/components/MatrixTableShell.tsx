@@ -183,3 +183,56 @@ export function MatrixTableShell({ areas, angles, renderCell }: MatrixTableShell
     </div>
   );
 }
+
+const SKELETON_ROWS = [0, 1, 2, 3, 4, 5];
+const SKELETON_COLS = [0, 1, 2, 3, 4, 5, 6, 7];
+
+/** Flat shimmering matrix placeholder shown while SSE or run details connect. */
+export function MatrixSkeleton({ label }: { label: string }) {
+  return (
+    <section class="space-y-3" aria-busy="true" aria-label={label}>
+      <div class="flex items-center justify-between gap-2 section-label">
+        <span class="flex items-center gap-2">
+          <span class="w-1.5 h-1.5 bg-live-500 animate-breathe" />
+          <span>{label}</span>
+        </span>
+      </div>
+      <div class="overflow-hidden">
+        <div class="space-y-3.5">
+          <div class="grid grid-cols-[9rem_repeat(8,minmax(0,1fr))] gap-x-1.5 pb-1">
+            <div />
+            {SKELETON_COLS.map((c) => (
+              <div key={c} class="h-3 mx-auto w-12 bg-stone-200/70 dark:bg-stone-800/80 live-shimmer" />
+            ))}
+          </div>
+          {SKELETON_ROWS.map((r) => (
+            <div key={r} class="grid grid-cols-[9rem_repeat(8,minmax(0,1fr))] gap-x-1.5 items-start">
+              <div class="h-4 w-24 mt-3 bg-stone-200/70 dark:bg-stone-800/80 live-shimmer" />
+              {SKELETON_COLS.map((c) => {
+                const active = (r + c) % 3 !== 2;
+                return (
+                  <div key={c} class="flex flex-col items-center gap-1">
+                    <div
+                      class={`w-full h-11 ${
+                        active
+                          ? "bg-stone-200/75 dark:bg-stone-800/85 live-shimmer"
+                          : "bg-stone-100/70 dark:bg-stone-900/50"
+                      }`}
+                    />
+                    {active && (
+                      <div class="flex items-center gap-[3px]">
+                        <span class="w-2 h-2 bg-stone-200/80 dark:bg-stone-800" />
+                        <span class="w-2 h-2 bg-stone-200/80 dark:bg-stone-800" />
+                        <span class="w-2 h-2 bg-stone-200/80 dark:bg-stone-800" />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}

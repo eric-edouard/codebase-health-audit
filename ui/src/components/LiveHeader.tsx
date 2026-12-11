@@ -254,23 +254,29 @@ export function LiveHeader({ repoSlug, runId, live, nowMs }: LiveHeaderProps) {
       <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
         <div class="glass px-4 py-3 space-y-2">
           <div class="flex items-baseline justify-between gap-2">
-            <div class="flex items-baseline gap-2.5 tabular-nums">
-              <span class={`text-lg font-semibold ${running ? "animate-breathe" : ""}`}>
-                {prog.doneAreas}
-                <span class="text-stone-400 dark:text-stone-600 font-normal">/{prog.totalAreas}</span>
+            {prog.totalAreas > 0 ? (
+              <div class="flex items-baseline gap-2.5 tabular-nums">
+                <span class={`text-lg font-semibold ${running ? "animate-breathe" : ""}`}>
+                  {prog.doneAreas}
+                  <span class="text-stone-400 dark:text-stone-600 font-normal">/{prog.totalAreas}</span>
+                </span>
+                <span class="text-xs text-[var(--fg-muted)]">areas</span>
+                {prog.totalBlocks > 0 && (
+                  <>
+                    <span class="text-stone-300 dark:text-stone-700">·</span>
+                    <span class="text-sm font-medium">
+                      {prog.doneBlocks}
+                      <span class="text-stone-400 dark:text-stone-600 font-normal">/{prog.totalBlocks}</span>
+                    </span>
+                    <span class="text-xs text-[var(--fg-muted)]">blocks</span>
+                  </>
+                )}
+              </div>
+            ) : (
+              <span class="text-sm font-medium text-[var(--fg-muted)] animate-breathe">
+                Connecting to live run…
               </span>
-              <span class="text-xs text-[var(--fg-muted)]">areas</span>
-              {prog.totalBlocks > 0 && (
-                <>
-                  <span class="text-stone-300 dark:text-stone-700">·</span>
-                  <span class="text-sm font-medium">
-                    {prog.doneBlocks}
-                    <span class="text-stone-400 dark:text-stone-600 font-normal">/{prog.totalBlocks}</span>
-                  </span>
-                  <span class="text-xs text-[var(--fg-muted)]">blocks</span>
-                </>
-              )}
-            </div>
+            )}
             {live.doneSummary && (
               <span class="text-xs text-good-600 dark:text-good-400">{live.doneSummary}</span>
             )}

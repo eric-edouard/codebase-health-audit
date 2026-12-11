@@ -6,7 +6,7 @@ import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
 import { type CellLive, type JobLive, LiveCellModal } from "./LiveCellModal";
 import { LiveHeader, ProgressBar } from "./LiveHeader";
 import { applyLiveEvent, initialLiveState } from "./liveEvents";
-import { GradeTile, MatrixTableShell } from "./MatrixTableShell";
+import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 
 interface LiveRunViewProps {
   repoSlug: string;
@@ -297,7 +297,7 @@ export function LiveRunView({
     <div class="max-w-6xl mx-auto pt-3 pb-12 px-6 lg:px-10 space-y-6">
       <LiveHeader repoSlug={repoSlug} runId={runId} live={live} nowMs={nowMs} />
 
-      {areas.length > 0 && (
+      {areas.length > 0 ? (
         <LiveMatrixSection
           areas={areas}
           angles={angles}
@@ -305,6 +305,8 @@ export function LiveRunView({
           jobList={jobList}
           onSelectCell={onSelectCell}
         />
+      ) : (
+        !live.runError && <MatrixSkeleton label="Connecting to live audit stream…" />
       )}
 
       <ActiveJobsSection jobList={jobList} nowMs={nowMs} />

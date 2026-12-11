@@ -5,7 +5,7 @@ import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared
 import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
-import { GradeTile, MatrixTableShell } from "./MatrixTableShell";
+import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 import { RunTimeline, shortDate } from "./RunTimeline";
 import { useRunDetail } from "./runDetailCache";
 
@@ -346,9 +346,7 @@ export function ReaderView({
         </div>
       )}
 
-      {loading && !detail && (
-        <div class="py-16 text-center text-sm text-[var(--fg-muted)] animate-pulse">Loading run details…</div>
-      )}
+      {(loading || !runsLoaded) && !detail && <MatrixSkeleton label="Loading audit matrix…" />}
 
       {areas.length > 0 && (
         <HealthMatrixTable areas={areas} angles={angles} criteria={criteria} onSelectCell={onSelectCell} />
