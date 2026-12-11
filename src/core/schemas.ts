@@ -26,17 +26,19 @@ const SafeClauseKeySchema = z
     message: "Invalid clause identifier",
   });
 
-const ClauseCheckSchema = z.object({
-  id: SafeClauseKeySchema,
-  grade: TierSchema,
-  ask: z.string().min(1),
-  measured: z.object({ command: z.string().min(1), slow: z.boolean().optional() }).optional(),
-  probe: z
-    .object({ command: z.string().min(1) })
-    .nullable()
-    .optional(),
-  staticRule: z.string().min(1).optional(),
-});
+const ClauseCheckSchema = z
+  .object({
+    id: SafeClauseKeySchema,
+    grade: TierSchema,
+    ask: z.string().min(1),
+    measured: z.object({ command: z.string().min(1), slow: z.boolean().optional() }).optional(),
+    probe: z
+      .object({ command: z.string().min(1) })
+      .nullable()
+      .optional(),
+    staticRule: z.string().min(1).optional(),
+  })
+  .strict();
 export type ClauseCheck = z.infer<typeof ClauseCheckSchema>;
 
 const CriterionSchema = z
@@ -67,13 +69,15 @@ const CriterionSchema = z
   });
 export type Criterion = z.infer<typeof CriterionSchema>;
 
-const AreaSchema = z.object({
-  key: z.string().min(1),
-  kinds: z.array(KindSchema).default([]),
-  grows: z.boolean().optional(),
-  scope: z.array(z.string().min(1)).default([]),
-  owns: z.array(z.string().min(1)).optional(),
-});
+const AreaSchema = z
+  .object({
+    key: z.string().min(1),
+    kinds: z.array(KindSchema).default([]),
+    grows: z.boolean().optional(),
+    scope: z.array(z.string().min(1)).default([]),
+    owns: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
 
 export const MapSchema = z
   .object({
@@ -87,6 +91,7 @@ export const MapSchema = z
     areas: z.array(AreaSchema),
     criteria: z.array(CriterionSchema),
   })
+  .strict()
   .refine((m) => new Set(m.areas.map((a) => a.key)).size === m.areas.length, {
     message: "Area keys must be unique",
   })

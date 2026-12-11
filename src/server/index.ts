@@ -297,24 +297,6 @@ async function handleApi(
 ): Promise<Response | null> {
   const { pathname } = url;
   if (pathname === "/api/discover/stream" && req.method === "GET") return streamDiscovery(repo);
-  if (pathname === "/api/discover" && req.method === "GET") {
-    const map = await loadRepoMap(repo);
-    const repoSlug = resolveRepoSlug(repo, map);
-    const providers = await discoverLocalProviders();
-    const models = flattenDiscoveredModels(providers);
-    const mapAreas = map?.areas.map((a) => a.key) ?? [];
-    const mapAngles = [...new Set((map?.criteria ?? []).map((c) => c.angle))];
-    return json({
-      providers,
-      models,
-      recommended: recommendModels(models),
-      repo,
-      repoSlug,
-      hasMap: Boolean(map),
-      areas: mapAreas,
-      angles: mapAngles,
-    });
-  }
   if (pathname === "/api/runs" && req.method === "GET") {
     const repoParam = url.searchParams.get("repo") ?? undefined;
     if (repoParam && unsafeSegment(repoParam)) return json({ error: "Invalid repo" }, 400);

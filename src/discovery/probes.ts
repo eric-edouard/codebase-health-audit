@@ -22,20 +22,21 @@ export function isCodeCapableModel(id: string): boolean {
   return !NON_CODE_MODEL_RE.test(id);
 }
 
+const DEFAULT_CONTEXT_WINDOW = 200_000;
+
 function inferTier(id: string): {
   tier: CapabilityTier;
   contextWindow: number;
   defaultEffort: ThinkingEffort;
 } {
   const lower = id.toLowerCase();
-  const largeCtx = lower.includes("claude") || lower.includes("gemini");
   if (TOP_TIER_RE.test(lower)) {
-    return { tier: "top", contextWindow: largeCtx ? 1_000_000 : 400_000, defaultEffort: "high" };
+    return { tier: "top", contextWindow: DEFAULT_CONTEXT_WINDOW, defaultEffort: "high" };
   }
   if (FAST_TIER_RE.test(lower)) {
-    return { tier: "fast", contextWindow: largeCtx ? 1_000_000 : 200_000, defaultEffort: "low" };
+    return { tier: "fast", contextWindow: DEFAULT_CONTEXT_WINDOW, defaultEffort: "low" };
   }
-  return { tier: "middle", contextWindow: largeCtx ? 1_000_000 : 400_000, defaultEffort: "medium" };
+  return { tier: "middle", contextWindow: DEFAULT_CONTEXT_WINDOW, defaultEffort: "medium" };
 }
 
 export async function readTextSafe(path: string): Promise<string | null> {

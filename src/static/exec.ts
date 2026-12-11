@@ -109,9 +109,10 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
   }
 
   return new Promise<ExecResult>((resolve) => {
+    const childEnv = opts.env ? { ...process.env, ...opts.env } : process.env;
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
-      env: opts.env ? { ...process.env, ...opts.env } : process.env,
+      env: childEnv,
       detached: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -131,8 +132,8 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       settled = true;
       clearTimeout(timer);
       if (child.pid) liveGroups.delete(child.pid);
-      const stdout = redactSecrets(Buffer.concat(stdoutChunks).toString("utf8"));
-      const rawStderr = redactSecrets(errMsg ?? Buffer.concat(stderrChunks).toString("utf8"));
+      const stdout = redactSecrets(Buffer.concat(stdoutChunks).toString("utf8"), childEnv);
+      const rawStderr = redactSecrets(errMsg ?? Buffer.concat(stderrChunks).toString("utf8"), childEnv);
       resolve({
         exitCode: timedOut || overflowed ? null : exitCode,
         stdout,
