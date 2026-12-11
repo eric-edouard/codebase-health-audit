@@ -36,7 +36,7 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
       aria-modal="true"
     >
       <div
-        class="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-stone-50 dark:bg-stone-900 p-8 shadow-2xl space-y-6"
+        class="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-8 shadow-2xl space-y-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div class="flex items-start justify-between gap-4">

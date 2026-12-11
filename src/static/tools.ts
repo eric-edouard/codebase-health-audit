@@ -62,7 +62,7 @@ interface StaticEngineCallbacks {
   onToolDone?: (run: StaticToolRun, sampleFindings: string[]) => void;
 }
 
-const PONYTAIL_MARKER_RE = /(?:#|\/\/)\s*ponytail:\s*(.+)/i;
+const PONYTAIL_MARKER_RE = /^\s*(?:#|\/\/)\s*ponytail:\s*(.+)/i;
 const PONYTAIL_TRIGGER_RE = /\b(?:if|when|once|until)\b|upgrade:|ceiling:/i;
 
 /** Deterministic zero-token harvester for `ponytail:` simplification/debt comments. */

@@ -48,7 +48,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
 
   return (
     <section class={`space-y-6 ${isCarried ? "opacity-75" : ""}`}>
-      <div class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-6 space-y-2">
+      <div class="rounded-2xl bg-[var(--surface-muted)] p-6 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Global Read</div>
           {broadMeta && (
@@ -79,7 +79,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Systemic Risks</h2>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             {broadRead.systemicRisks.map((r) => (
-              <div key={r.title} class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-5 space-y-2">
+              <div key={r.title} class="rounded-2xl bg-[var(--surface-muted)] p-5 space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-sm font-medium">{r.title}</span>
                   <span
@@ -115,7 +115,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Top Priorities</h2>
           <div class="space-y-2">
             {broadRead.topPriorities.map((p) => (
-              <div key={p.title} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 flex items-start justify-between gap-4">
+              <div key={p.title} class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-start justify-between gap-4">
                 <div class="space-y-0.5">
                   <div class="text-sm font-medium">{p.title}</div>
                   <div class="text-xs text-[var(--fg-muted)]">{p.why}</div>
@@ -140,7 +140,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
             {broadRead.cleanCuts.map((c, idx) => {
               const key = `clean-${idx}-${c.what}`;
               return (
-                <div key={key} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 flex items-start justify-between gap-4">
+                <div key={key} class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-start justify-between gap-4">
                   <div class="space-y-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2 text-sm">
                       <span class={`text-[11px] font-mono px-2 py-0.5 rounded-full ${TAG_STYLE[c.tag] ?? ""}`}>
@@ -199,7 +199,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Cross-Area E2E Gaps</h2>
           <div class="space-y-2">
             {broadRead.e2eGaps.map((g) => (
-              <div key={g.flow} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 space-y-1">
+              <div key={g.flow} class="rounded-xl bg-[var(--surface-muted)] p-4 space-y-1">
                 <div class="text-sm font-medium">{g.flow}</div>
                 <div class="text-xs text-[var(--fg-muted)]">{g.gap}</div>
               </div>
@@ -233,7 +233,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
             {markers.map((m) => (
               <div
                 key={`${m.file}:${m.line}`}
-                class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                class="rounded-xl bg-[var(--surface-muted)] px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
               >
                 <span class="font-mono truncate">
                   {m.file}:{m.line} — {m.note}

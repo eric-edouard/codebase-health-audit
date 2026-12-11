@@ -246,7 +246,7 @@ export function ReaderView({
       )}
 
       {!loading && !detail?.broadRead && detail?.broadMarkdown && (
-        <section class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-6 space-y-2">
+        <section class="rounded-2xl bg-[var(--surface-muted)] p-6 space-y-2">
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Global Notes (Legacy Markdown)</h2>
           <pre class="whitespace-pre-wrap font-sans text-sm leading-relaxed text-stone-700 dark:text-stone-300">
             {detail.broadMarkdown}
@@ -259,7 +259,7 @@ export function ReaderView({
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Fix Batches ({packets.length})</h2>
           <div class="space-y-3">
             {packets.map((p) => (
-              <div key={p.id} class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div key={p.id} class="rounded-2xl bg-[var(--surface-muted)] p-5 flex flex-wrap items-center justify-between gap-4">
                 <div class="space-y-1">
                   <div class="text-sm font-medium">
                     {p.id} · {p.area} · worst {p.worst} · +{p.projectedLift} passing

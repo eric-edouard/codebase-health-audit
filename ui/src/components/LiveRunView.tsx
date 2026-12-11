@@ -222,7 +222,7 @@ export function LiveRunView({
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Static Linters</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {toolList.map((t) => (
-              <div key={t.tool} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 space-y-1.5">
+              <div key={t.tool} class="rounded-xl bg-[var(--surface-muted)] p-4 space-y-1.5">
                 <div class="flex items-center justify-between">
                   <span class="font-medium text-sm">{t.tool}</span>
                   <span class="text-xs font-mono text-[var(--fg-muted)]">
@@ -252,7 +252,7 @@ export function LiveRunView({
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Active Scorers & Checkers</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {jobList.map((j) => (
-              <div key={j.key} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 flex items-center justify-between gap-3">
+              <div key={j.key} class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-sm font-medium truncate">
                     {j.key} <span class="text-xs font-normal text-[var(--fg-muted)]">({j.model})</span>
@@ -333,7 +333,7 @@ export function LiveRunView({
 
       <details class="text-xs text-[var(--fg-muted)]">
         <summary class="cursor-pointer select-none">Raw event stream ({eventLog.length} events)</summary>
-        <div class="mt-2 max-h-48 overflow-y-auto rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-3 font-mono space-y-1">
+        <div class="mt-2 max-h-48 overflow-y-auto rounded-xl bg-[var(--surface-muted)] p-3 font-mono space-y-1">
           {eventLog.map((e, i) => (
             <div key={`${e.at}-${i}`} class="truncate">
               {e.at.slice(11, 19)} {e.type} {JSON.stringify(e)}

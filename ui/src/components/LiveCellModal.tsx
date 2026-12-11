@@ -43,7 +43,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
       aria-modal="true"
     >
       <div
-        class="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-2xl bg-stone-50 dark:bg-stone-900 p-7 shadow-2xl space-y-5"
+        class="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-7 shadow-2xl space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div class="flex items-start justify-between gap-4">

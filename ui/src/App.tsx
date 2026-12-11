@@ -292,7 +292,7 @@ export function App() {
   };
 
   return (
-    <div class="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 transition-colors">
+    <div class="min-h-screen bg-[var(--surface)] text-[var(--fg)] transition-colors">
       <div class="fixed top-5 right-6 z-40 flex items-center gap-2">
         {liveRun && screen !== "running" && (
           <button
@@ -338,7 +338,7 @@ export function App() {
               const p = providers.find((item) => item.provider === name);
               const state = probing[name];
               return (
-                <div key={name} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 px-4 py-3 flex items-center justify-between text-sm">
+                <div key={name} class="rounded-xl bg-[var(--surface-muted)] px-4 py-3 flex items-center justify-between text-sm">
                   <span>{p?.displayName ?? name}</span>
                   <span class="text-xs font-mono text-[var(--fg-muted)]">
                     {p
@@ -399,7 +399,7 @@ export function App() {
             )}
 
             {!staticOnly && !editingModels && (
-              <div class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-4 flex items-center justify-between gap-4">
+              <div class="rounded-2xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-4">
                 <div class="space-y-1 min-w-0">
                   <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                     Models · {modelsSource === "last" ? "from last run" : "recommended"}
