@@ -1,15 +1,15 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type BroadRead, BroadReadSchema, type CutCandidate } from "../core/broad-schema";
+import type { CutCandidate } from "../core/broad-schema";
 import { findQuoteLine } from "../core/quotes";
 import {
   CheckerRulingsSchema,
   type Criterion,
-  type PonytailMarker,
   type Quote,
   type RawScore,
   RawScoreSchema,
 } from "../core/schemas";
+import type { TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
 import { runPool } from "../static/exec";
@@ -51,6 +51,75 @@ function mergeSlotChunk(target: ScoredSlotData, score: RawScore): void {
   target.cuts.push(...score.cuts);
 }
 
+interface ScorerJob {
+  task: AreaChunkTask;
+  slot: "a" | "b";
+  selected: SelectedModel;
+  target: ScoredSlotData;
+}
+
+async function runSingleScorerJob(
+  job: ScorerJob,
+  srcDir: string,
+  runDir: string,
+  events: EventLog,
+  onUsage?: (modelId: string, usage: TokenUsage) => void,
+): Promise<void> {
+  const key = `${job.task.chunkId}:${job.slot}`;
+  events.emit({
+    type: "scorer.started",
+    at: new Date().toISOString(),
+    key,
+    area: job.task.area,
+    slot: job.slot,
+    model: job.selected.model.id,
+    fileCount: job.task.fileCount,
+    tokens: job.task.tokens,
+  });
+
+  for (const c of job.task.criteria) {
+    events.emit({
+      type: "cell.state",
+      at: new Date().toISOString(),
+      area: c.area,
+      angle: c.angle,
+      criterionId: c.id,
+      state: job.slot === "a" ? "scorer-a" : "scorer-b",
+      model: job.selected.model.id,
+    });
+  }
+
+  const res = await invokeLlmJson({
+    selected: job.selected,
+    prompt: job.task.prompt,
+    cwd: srcDir,
+    schema: RawScoreSchema,
+    onRetry: (attempt, error) => {
+      events.emit({ type: "scorer.retry", at: new Date().toISOString(), key, attempt, error });
+    },
+  });
+  onUsage?.(job.selected.model.id, res.usage);
+
+  if (res.ok) {
+    mergeSlotChunk(job.target, res.data);
+    await writeFile(
+      join(runDir, `raw-${job.task.chunkId}-${job.slot}.json`),
+      JSON.stringify(res.data, null, 2),
+    );
+  }
+  events.emit({
+    type: "scorer.done",
+    at: new Date().toISOString(),
+    key,
+    area: job.task.area,
+    slot: job.slot,
+    ok: res.ok,
+    durationMs: res.durationMs,
+    usage: res.usage,
+    ...(res.ok ? { gradeCount: res.data.grades.length } : { error: res.error }),
+  });
+}
+
 /** Run dual-provider scorers in parallel across all area chunks with live cell + scorer events. */
 export async function runDualScorers(opts: {
   tasks: readonly AreaChunkTask[];
@@ -60,83 +129,22 @@ export async function runDualScorers(opts: {
   srcDir: string;
   runDir: string;
   events: EventLog;
+  onUsage?: (modelId: string, usage: TokenUsage) => void;
 }): Promise<{ slotA: ScoredSlotData; slotB: ScoredSlotData }> {
   const slotA: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
   const slotB: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
 
   const jobs = opts.tasks.flatMap((task) => {
-    const all = [
-      { task, slot: "a" as const, selected: opts.scorerA, target: slotA },
-      { task, slot: "b" as const, selected: opts.scorerB, target: slotB },
+    const all: ScorerJob[] = [
+      { task, slot: "a", selected: opts.scorerA, target: slotA },
+      { task, slot: "b", selected: opts.scorerB, target: slotB },
     ];
     return opts.onlySlot ? all.filter((j) => j.slot === opts.onlySlot) : all;
   });
 
-  await runPool(jobs, 4, async (job) => {
-    const key = `${job.task.chunkId}:${job.slot}`;
-    opts.events.emit({
-      type: "scorer.started",
-      at: new Date().toISOString(),
-      key,
-      area: job.task.area,
-      slot: job.slot,
-      model: job.selected.model.id,
-      fileCount: job.task.fileCount,
-      tokens: job.task.tokens,
-    });
-
-    for (const c of job.task.criteria) {
-      opts.events.emit({
-        type: "cell.state",
-        at: new Date().toISOString(),
-        area: c.area,
-        angle: c.angle,
-        criterionId: c.id,
-        state: job.slot === "a" ? "scorer-a" : "scorer-b",
-        model: job.selected.model.id,
-      });
-    }
-
-    const res = await invokeLlmJson({
-      selected: job.selected,
-      prompt: job.task.prompt,
-      cwd: opts.srcDir,
-      schema: RawScoreSchema,
-      onRetry: (attempt, error) => {
-        opts.events.emit({ type: "scorer.retry", at: new Date().toISOString(), key, attempt, error });
-      },
-    });
-
-    if (res.ok) {
-      mergeSlotChunk(job.target, res.data);
-      await writeFile(
-        join(opts.runDir, `raw-${job.task.chunkId}-${job.slot}.json`),
-        JSON.stringify(res.data, null, 2),
-      );
-      opts.events.emit({
-        type: "scorer.done",
-        at: new Date().toISOString(),
-        key,
-        area: job.task.area,
-        slot: job.slot,
-        ok: true,
-        durationMs: res.durationMs,
-        gradeCount: res.data.grades.length,
-      });
-    } else {
-      opts.events.emit({
-        type: "scorer.done",
-        at: new Date().toISOString(),
-        key,
-        area: job.task.area,
-        slot: job.slot,
-        ok: false,
-        durationMs: res.durationMs,
-        error: res.error,
-      });
-    }
-  });
-
+  await runPool(jobs, 4, (job) =>
+    runSingleScorerJob(job, opts.srcDir, opts.runDir, opts.events, opts.onUsage),
+  );
   return { slotA, slotB };
 }
 
@@ -174,6 +182,7 @@ async function runCheckerBatch(
   srcDir: string,
   events: EventLog,
   allRulings: Record<string, boolean>,
+  onUsage?: (modelId: string, usage: TokenUsage) => void,
 ): Promise<void> {
   events.emit({
     type: "checker.started",
@@ -197,6 +206,7 @@ async function runCheckerBatch(
     schema: CheckerRulingsSchema,
     timeoutMs: 120_000,
   });
+  onUsage?.(job.model.model.id, res.usage);
 
   let confirmed = 0;
   let refuted = 0;
@@ -218,6 +228,7 @@ async function runCheckerBatch(
     refuted,
     unruled: job.batch.length - confirmed - refuted,
     durationMs: res.durationMs,
+    usage: res.usage,
   });
 }
 
@@ -228,6 +239,7 @@ export async function runCrossCheckers(opts: {
   scorerB: SelectedModel;
   srcDir: string;
   events: EventLog;
+  onUsage?: (modelId: string, usage: TokenUsage) => void;
 }): Promise<Record<string, boolean>> {
   if (opts.claims.length === 0) return {};
   if (
@@ -258,101 +270,6 @@ export async function runCrossCheckers(opts: {
   }
 
   const allRulings: Record<string, boolean> = {};
-  await runPool(jobs, 3, (job) => runCheckerBatch(job, opts.srcDir, opts.events, allRulings));
+  await runPool(jobs, 3, (job) => runCheckerBatch(job, opts.srcDir, opts.events, allRulings, opts.onUsage));
   return allRulings;
-}
-
-async function readDecisionDocs(srcDir: string): Promise<string> {
-  const parts: string[] = [];
-  for (const rel of ["AGENTS.md", "docs/architecture.md"]) {
-    const content = await readFile(join(srcDir, rel), "utf8").catch(() => null);
-    if (content?.trim()) parts.push(`### ${rel}\n${content.slice(0, 12_000)}`);
-  }
-  return parts.join("\n\n");
-}
-
-/** Run the top-tier Broad Read over cuts, debt markers, decision docs, and scoreboard (structured JSON). */
-export async function runBroadRead(opts: {
-  model: SelectedModel;
-  srcDir: string;
-  runDir: string;
-  dossierJson: string;
-  cuts?: readonly CutCandidate[];
-  markers?: readonly PonytailMarker[];
-  events: EventLog;
-}): Promise<BroadRead | null> {
-  opts.events.emit({ type: "broad.started", at: new Date().toISOString(), model: opts.model.model.id });
-  const decisionDocs = await readDecisionDocs(opts.srcDir);
-  const prompt = [
-    "# Broad Architecture & Simplification Read",
-    "Analyze the candidate cuts, ponytail debt markers, repo decision docs, and scoreboard below. Return STRICT JSON matching this exact shape (do NOT compute netSavings; code computes totals and ranking):",
-    JSON.stringify(
-      {
-        headline: "1-sentence executive summary of the codebase's architecture health",
-        systemicRisks: [
-          { title: "short title", severity: "high|medium|low", areas: ["area"], summary: "why it matters" },
-        ],
-        topPriorities: [{ title: "highest-leverage fix", why: "impact", batchId: "batch-01 or null" }],
-        e2eGaps: [
-          { flow: "cross-area flow name", gap: "what breaks or is untested", areas: ["areaA", "areaB"] },
-        ],
-        cleanCuts: [
-          {
-            tag: "delete|yagni|shrink|native|stdlib|library",
-            what: "what to cut",
-            replacement: "nothing, stdlib/native API, shorter form, or maintained library",
-            paths: ["src/file.ts"],
-            estimatedLines: 80,
-            estimatedDeps: 0,
-          },
-        ],
-        needsOwnerDecision: [
-          {
-            tag: "delete|yagni|shrink|native|stdlib|library",
-            what: "cut that reverses a documented decision",
-            replacement: "replacement",
-            paths: ["src/file.ts"],
-            estimatedLines: 120,
-            estimatedDeps: 0,
-            writtenDecision: "quote or citation from AGENTS.md / docs/architecture.md / file comment",
-          },
-        ],
-        lookedAtAndKept: [{ subject: "dependency or module checked", why: "why it stays" }],
-        limits: "honest 1-sentence scope note on what was estimated or not tested",
-      },
-      null,
-      2,
-    ),
-    "Only place a cut in needsOwnerDecision when it reverses an explicit decision cited in the repo docs or code comments; otherwise put safe cuts in cleanCuts.",
-    "",
-    `## Area Scorer Cut Candidates (${opts.cuts?.length ?? 0})`,
-    JSON.stringify((opts.cuts ?? []).slice(0, 80), null, 2),
-    "",
-    `## Deterministic ponytail: Debt Markers (${opts.markers?.length ?? 0})`,
-    JSON.stringify((opts.markers ?? []).slice(0, 80), null, 2),
-    ...(decisionDocs ? ["", "## Repo Decision Docs (for needsOwnerDecision citations)", decisionDocs] : []),
-    "",
-    "## Pre-packed Audit Scoreboard",
-    opts.dossierJson.slice(0, 120_000),
-  ].join("\n");
-
-  const res = await invokeLlmJson({
-    selected: opts.model,
-    prompt,
-    cwd: opts.srcDir,
-    schema: BroadReadSchema,
-    timeoutMs: 180_000,
-  });
-
-  opts.events.emit({
-    type: "broad.done",
-    at: new Date().toISOString(),
-    durationMs: res.durationMs,
-    ok: res.ok,
-    ...(res.ok ? {} : { error: res.error }),
-  });
-
-  if (!res.ok) return null;
-  await writeFile(join(opts.runDir, "broad.json"), JSON.stringify(res.data, null, 2), "utf8");
-  return res.data;
 }

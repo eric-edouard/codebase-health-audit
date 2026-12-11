@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../src/core/batches";
+import { buildFixPackets, matchesAnyGlob } from "../src/core/batches";
 import { allFailingClauses, areaPassRatio, criterionHash, ladder, worstGrade } from "../src/core/ladder";
 import { mergeCriterion } from "../src/core/merge";
 import { extractQuotesByClause, findQuoteLine } from "../src/core/quotes";
 import type { Criterion } from "../src/core/schemas";
+import { formatFixPacketMarkdown } from "../src/shared/policy";
 
 const LABELS = { A: "best", B: "pass", C: "partial", D: "missing", E: "absent" } as const;
 const CHECKS = [

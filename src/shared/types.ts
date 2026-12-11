@@ -1,5 +1,9 @@
 import type { BroadRead } from "../core/broad-schema";
-import type { Grade, GraphSummary, StaticDossier, StoredScoreboard } from "../core/schemas";
+import type { AuditEvent } from "../core/events-schema";
+import type { StaticDossier } from "../core/schemas";
+import type { GraphSummary, RunComparison, RunListEntry, StoredScoreboard } from "../core/scoreboard-schema";
+
+export type { AuditEvent, RunComparison, RunListEntry };
 
 export type ModelTier = "top" | "middle" | "fast";
 export type EffortLevel = "low" | "medium" | "high";
@@ -40,21 +44,6 @@ export interface DiscoveryPayload {
   } | null;
 }
 
-export interface RunListEntry {
-  runId: string;
-  repo: string;
-  at: string;
-  sha: string;
-  commitUrl: string | null;
-  models?: { scorerA: string | null; scorerB: string | null; broad: string | null };
-  passing: number;
-  counted: number;
-  fixPacketCount: number;
-  areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
-  scoredScope?: { areas: string[]; angles: string[] };
-  nonAScope?: { areas: string[]; angles: string[] };
-}
-
 export interface BroadMeta {
   carriedFromRunId?: string;
   carriedFromSha?: string;
@@ -70,24 +59,5 @@ export interface RunDetail {
   graphSummary: GraphSummary | null;
   broadRead: BroadRead | null;
   broadMeta?: BroadMeta | null;
-  events?: AuditEventPayload[];
-}
-
-export interface RunComparison {
-  baseRunId: string;
-  headRunId: string;
-  baseSha: string;
-  headSha: string;
-  baseCommitUrl?: string | null;
-  headCommitUrl?: string | null;
-  passingDelta: number;
-  improved: { id: string; area: string; angle: string; from: Grade | null; to: Grade | null }[];
-  regressed: { id: string; area: string; angle: string; from: Grade | null; to: Grade | null }[];
-  unchanged: number;
-}
-
-export interface AuditEventPayload {
-  type: string;
-  at: string;
-  [key: string]: unknown;
+  events?: AuditEvent[];
 }

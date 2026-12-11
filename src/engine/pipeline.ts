@@ -1,16 +1,12 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
+import { buildFixPackets, matchesAnyGlob } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
 import { mergeCriterion } from "../core/merge";
-import type {
-  HealthMap,
-  MergedCriterion,
-  PonytailMarker,
-  StaticDossier,
-  StoredScoreboard,
-} from "../core/schemas";
+import type { HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
+import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
+import { summarizeRunUsage, type TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import {
   createWorktreeSnapshot,
@@ -27,12 +23,12 @@ import { packForceFedPrompt } from "../llm/prompt-packer";
 import { clauseStateOf } from "../shared/policy";
 import { runStaticEngine } from "../static/tools";
 import { buildWorkspaceSummary } from "../static/workspace";
+import { runBroadRead } from "./broad";
 import { EventLog } from "./events";
 import { generateAutoMap } from "./mapper";
 import {
   type AreaChunkTask,
   type DisputedClaim,
-  runBroadRead,
   runCrossCheckers,
   runDualScorers,
   type ScoredSlotData,
@@ -327,6 +323,7 @@ async function runLlmStages(opts: {
   srcDir: string;
   runDir: string;
   events: EventLog;
+  onUsage: (modelId: string, usage: TokenUsage) => void;
 }): Promise<{ slotA: ScoredSlotData; slotB: ScoredSlotData; rulings: Record<string, boolean> }> {
   const empty: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
   const { scorerA, scorerB, staticOnly, map } = opts.runOpts;
@@ -352,6 +349,7 @@ async function runLlmStages(opts: {
     srcDir: opts.srcDir,
     runDir: opts.runDir,
     events: opts.events,
+    onUsage: opts.onUsage,
   });
   if (onlySlot && prevBoard) hydrateCarriedSlot(onlySlot, prevBoard, slotA, slotB);
 
@@ -371,6 +369,7 @@ async function runLlmStages(opts: {
       scorerB,
       srcDir: opts.srcDir,
       events: opts.events,
+      onUsage: opts.onUsage,
     });
   }
   return { slotA, slotB, rulings };
@@ -447,7 +446,7 @@ async function writeScoreboardArtifacts(opts: {
   runOpts: RunOptions;
   merged: readonly MergedCriterion[];
   callersByFile: Record<string, string[]>;
-}): Promise<{ passing: number; counted: number; fixPacketCount: number; scoreboardJson: string }> {
+}): Promise<{ passing: number; counted: number; fixPacketCount: number; scoreboard: StoredScoreboard }> {
   const { runOpts, merged } = opts;
   const areaKeys = [
     ...new Set([...(runOpts.map?.areas.map((a) => a.key) ?? []), ...merged.map((c) => c.area)]),
@@ -458,14 +457,6 @@ async function writeScoreboardArtifacts(opts: {
   const counted = merged.filter((c) => c.counted);
   const passing = counted.filter((c) => isPassing(c.grade)).length;
   const packets = buildFixPackets(merged, runOpts.map?.hubs ?? [], opts.callersByFile);
-
-  if (packets.length > 0) {
-    const batchDir = join(opts.runDir, "batches");
-    await mkdir(batchDir, { recursive: true });
-    for (const packet of packets) {
-      await writeFile(join(batchDir, `${packet.id}.md`), formatFixPacketMarkdown(packet), "utf8");
-    }
-  }
 
   const scoreboard: StoredScoreboard = {
     runId: opts.runId,
@@ -482,9 +473,7 @@ async function writeScoreboardArtifacts(opts: {
     criteria: [...merged],
     fixPackets: packets,
   };
-  const scoreboardJson = JSON.stringify(scoreboard, null, 2);
-  await writeFile(join(opts.runDir, "scoreboard.json"), scoreboardJson);
-  return { passing, counted: counted.length, fixPacketCount: packets.length, scoreboardJson };
+  return { passing, counted: counted.length, fixPacketCount: packets.length, scoreboard };
 }
 
 async function finalizeScoreboard(opts: {
@@ -502,10 +491,12 @@ async function finalizeScoreboard(opts: {
   callersByFile: Record<string, string[]>;
   events: EventLog;
   startedAt: number;
+  usageEntries: Array<{ model: string; usage: TokenUsage }>;
 }): Promise<{ passing: number; counted: number; fixPacketCount: number }> {
   const { runOpts, merged, unruled, events } = opts;
   emitSettledCellEvents(merged, runOpts.map, events);
-  const { passing, counted, fixPacketCount, scoreboardJson } = await writeScoreboardArtifacts(opts);
+  const { passing, counted, fixPacketCount, scoreboard } = await writeScoreboardArtifacts(opts);
+  const dossierJson = JSON.stringify(scoreboard, null, 2);
 
   if (!runOpts.staticOnly && runOpts.broadModel) {
     events.emit({
@@ -518,12 +509,17 @@ async function finalizeScoreboard(opts: {
       model: runOpts.broadModel,
       srcDir: opts.srcDir,
       runDir: opts.runDir,
-      dossierJson: scoreboardJson,
+      dossierJson,
       cuts: opts.cuts,
       markers: opts.markers,
       events,
+      onUsage: (model, usage) => opts.usageEntries.push({ model, usage }),
     });
   }
+
+  const usage = summarizeRunUsage(opts.usageEntries);
+  const finalBoard: StoredScoreboard = usage ? { ...scoreboard, usage } : scoreboard;
+  await writeFile(join(opts.runDir, "scoreboard.json"), JSON.stringify(finalBoard, null, 2));
 
   const durationMs = Math.round(performance.now() - opts.startedAt);
   events.emit({
@@ -540,6 +536,7 @@ async function finalizeScoreboard(opts: {
     unruled: unruled.length,
     fixPacketCount,
     durationMs,
+    ...(usage ? { usage } : {}),
   });
 
   return { passing, counted, fixPacketCount };
@@ -718,6 +715,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       events,
       effectiveOpts,
     );
+    const usageEntries: Array<{ model: string; usage: TokenUsage }> = [];
     const { slotA, slotB, rulings } = await runLlmStages({
       runOpts: effectiveOpts,
       tasks,
@@ -725,6 +723,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       srcDir,
       runDir,
       events,
+      onUsage: (model, usage) => usageEntries.push({ model, usage }),
     });
     const { merged, unruled } = mergeAllCriteria(activeMap, staticByCriterion, slotA, slotB, rulings);
     const fullMerged = await carryForwardUntouched(
@@ -750,6 +749,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       callersByFile: graphSummary.callersByFile,
       events,
       startedAt,
+      usageEntries,
     });
     return {
       runId,

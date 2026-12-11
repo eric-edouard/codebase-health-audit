@@ -1,6 +1,7 @@
 import { allFailingClauses, criterionHash, gradeIndex, isPassing, ladder } from "./ladder";
 import { dedupeQuotes, extractQuotesByClause } from "./quotes";
-import type { Criterion, Grade, MergedCriterion, Quote, RawScore, SlotResult } from "./schemas";
+import type { Criterion, Grade, Quote, RawScore } from "./schemas";
+import type { MergedCriterion, SlotResult } from "./scoreboard-schema";
 
 interface MergeCriterionInput {
   criterion: Criterion;

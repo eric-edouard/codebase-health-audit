@@ -1,7 +1,8 @@
-import type { AuditEventPayload as AuditEvent } from "../../../src/shared/types";
+import type { TokenUsage } from "../../../src/core/usage";
+import type { AuditEvent } from "../../../src/shared/types";
 import { modalBackdropKeyDown, useDialogFocus } from "../styles";
 
-export interface ClauseDot {
+interface ClauseDot {
   id: string;
   tier: string;
   status: "pending" | "pass" | "fail" | "running" | "disputed";
@@ -27,6 +28,7 @@ export interface JobLive {
   detail: string;
   startedAtMs?: number;
   expectedMs?: number;
+  usage?: TokenUsage;
 }
 
 interface LiveCellModalProps {
@@ -144,9 +146,9 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
               cellEvents.map((e, i) => (
                 <div key={`${e.at}-${i}`} class="truncate">
                   {e.at.slice(11, 19)} {e.type}
-                  {e.state ? ` · ${e.state}` : ""}
-                  {e.model ? ` · ${e.model}` : ""}
-                  {e.detail ? ` · ${e.detail}` : ""}
+                  {"state" in e && e.state ? ` · ${e.state}` : ""}
+                  {"model" in e && e.model ? ` · ${e.model}` : ""}
+                  {"detail" in e && e.detail ? ` · ${e.detail}` : ""}
                 </div>
               ))
             )}

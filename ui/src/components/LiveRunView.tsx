@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { AuditEventPayload as AuditEvent } from "../../../src/shared/types";
+import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
+import type { AuditEvent } from "../../../src/shared/types";
 import { clauseDotClass } from "../styles";
 import { type CellLive, LiveCellModal } from "./LiveCellModal";
 import { applyLiveEvent, initialLiveState } from "./liveEvents";
@@ -133,12 +134,27 @@ function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: numb
               {running && j.startedAtMs && j.expectedMs && (
                 <ProgressBar elapsedMs={Math.max(0, nowMs - j.startedAtMs)} expectedMs={j.expectedMs} />
               )}
+              {!running && j.usage && (
+                <div class="text-[11px] font-mono text-[var(--fg-muted)]">
+                  {formatTokens(j.usage.inputTokens)} in
+                  {j.usage.cachedInputTokens > 0
+                    ? ` · ${formatTokens(j.usage.cachedInputTokens)} cached`
+                    : ""}
+                  {" · "}
+                  {formatTokens(j.usage.outputTokens)} out ·{" "}
+                  {formatCostUsd(j.usage.costUsd, j.usage.estimated)}
+                </div>
+              )}
             </div>
           );
         })}
       </div>
     </section>
   );
+}
+
+function formatUsageSummary(u: NonNullable<ReturnType<typeof initialLiveState>["usage"]>): string {
+  return `${formatTokens(u.inputTokens + u.cachedInputTokens)} in (${formatTokens(u.cachedInputTokens)} cached) · ${formatTokens(u.outputTokens)} out · ${formatCostUsd(u.costUsd, u.estimated)}`;
 }
 
 export function LiveRunView({
@@ -217,6 +233,7 @@ export function LiveRunView({
           Phase: <span class="font-mono text-stone-700 dark:text-stone-300">{phase}</span>
           {graphInfo ? ` · ${graphInfo}` : ""}
           {doneSummary ? ` · ${doneSummary}` : ""}
+          {live.usage ? ` · ${formatUsageSummary(live.usage)}` : ""}
         </p>
         {!live.terminal && live.startedAtMs && (
           <ProgressBar
@@ -286,7 +303,9 @@ export function LiveRunView({
             (j) => j.key.startsWith(`${selectedCell.area}:`) || j.key.startsWith(`${selectedCell.area}-`),
           )}
           cellEvents={eventLog.filter(
-            (e) => e.criterionId === selectedCell.criterionId || e.area === selectedCell.area,
+            (e) =>
+              ("criterionId" in e && e.criterionId === selectedCell.criterionId) ||
+              ("area" in e && e.area === selectedCell.area),
           )}
           onClose={() => onSelectCell(null)}
         />

@@ -208,28 +208,37 @@ function useDiscoveryStream(onReady: (payload: DiscoveryPayload) => void) {
   return { probing, providers, discovery, error };
 }
 
+function pickRunFromNav(runs: RunListEntry[], selectFirst: boolean): RunListEntry | null {
+  const url = readUrlNav();
+  if (url.view === "run" && url.repo && url.run) {
+    return runs.find((r) => r.repo === url.repo && r.runId === url.run) ?? null;
+  }
+  return selectFirst ? (runs[0] ?? null) : null;
+}
+
 function useRunList(
   setLiveRun: (fn: (prev: LiveRunRef | null) => LiveRunRef | null) => void,
   setSelectedRun: (run: RunListEntry | null) => void,
 ) {
   const [runs, setRuns] = useState<RunListEntry[]>([]);
   const [runsLoaded, setRunsLoaded] = useState(false);
+  const [runsError, setRunsError] = useState<string | null>(null);
   const refreshRuns = useCallback(
     async (selectFirst = false) => {
       try {
         const res = await fetch("/api/runs");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as { runs: RunListEntry[]; activeRuns?: LiveRunRef[] };
+        setRunsError(null);
         setRuns(data.runs);
         const active = data.activeRuns?.[0] ?? null;
         if (active) setLiveRun((prev) => prev ?? active);
-        const url = readUrlNav();
-        if (url.view === "run" && url.repo && url.run) {
-          const matched = data.runs.find((r) => r.repo === url.repo && r.runId === url.run);
-          if (matched) setSelectedRun(matched);
-        } else if (selectFirst && data.runs[0]) {
-          setSelectedRun(data.runs[0]);
-        }
+        const picked = pickRunFromNav(data.runs, selectFirst);
+        if (picked) setSelectedRun(picked);
         return data.runs;
+      } catch (err) {
+        setRunsError(err instanceof Error ? err.message : "Failed to load runs");
+        return [];
       } finally {
         setRunsLoaded(true);
       }
@@ -239,7 +248,7 @@ function useRunList(
   useEffect(() => {
     void refreshRuns(false);
   }, [refreshRuns]);
-  return { runs, runsLoaded, refreshRuns };
+  return { runs, runsLoaded, runsError, refreshRuns };
 }
 
 function usePopStateSync(opts: {
@@ -294,11 +303,9 @@ export function App() {
   const [selectedCellId, setSelectedCellId] = useState<string | null>(initialNav.cell);
   const [liveRun, setLiveRun] = useState<LiveRunRef | null>(() => initialLiveOf(initialNav));
 
-  const onDiscoveryReady = useCallback(() => {
-    setScreen((prev) => (prev === "discovering" ? "configure" : prev));
-  }, []);
+  const onDiscoveryReady = useCallback(() => setScreen((p) => (p === "discovering" ? "configure" : p)), []);
   const { probing, providers, discovery, error } = useDiscoveryStream(onDiscoveryReady);
-  const { runs, runsLoaded, refreshRuns } = useRunList(setLiveRun, setSelectedRun);
+  const { runs, runsLoaded, runsError, refreshRuns } = useRunList(setLiveRun, setSelectedRun);
 
   const navigateTo = useCallback(
     (next: NavUpdate) => {
@@ -349,6 +356,11 @@ export function App() {
         onOpenLive={() => navigateTo({ screen: "running", cell: null })}
         onOpenRuns={() => navigateTo({ screen: "reader", run: selectedRun ?? runs[0] ?? null, cell: null })}
       />
+      {runsError && (
+        <div class="max-w-5xl mx-auto px-6 pt-4 text-xs text-rose-700 dark:text-rose-300">
+          Could not load audit runs: {runsError}
+        </div>
+      )}
       {screen === "discovering" && <DiscoveringView probing={probing} providers={providers} error={error} />}
       {screen === "configure" && discovery && (
         <ConfigureView

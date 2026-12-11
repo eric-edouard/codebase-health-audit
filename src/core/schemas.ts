@@ -12,7 +12,7 @@ const KindSchema = SlugSchema;
 
 export type Grade = z.infer<typeof GradeSchema>;
 
-const QuoteSchema = z.object({
+export const QuoteSchema = z.object({
   file: z.string().min(1),
   text: z.string().min(1),
   line: z.number().int().positive().optional(),
@@ -107,8 +107,8 @@ const PonytailMarkerSchema = z.object({
 export type PonytailMarker = z.infer<typeof PonytailMarkerSchema>;
 
 export const StaticDossierSchema = z.object({
-  generatedAt: z.string(),
-  languages: z.array(z.string()),
+  generatedAt: z.string().min(1),
+  languages: z.array(z.string().min(1)),
   tools: z.array(StaticToolRunSchema),
   findings: z.array(StaticFindingSchema),
   markers: z.array(PonytailMarkerSchema).default([]),
@@ -138,7 +138,7 @@ const RawGradeSchema = z.object({
   fix: z.string().default(""),
 });
 
-const DefectSchema = z.object({
+export const DefectSchema = z.object({
   criterion: z.string().min(1),
   harm: z.string().min(1),
   file: z.string().min(1),
@@ -159,89 +159,3 @@ export type RawScore = z.infer<typeof RawScoreSchema>;
 export const CheckerRulingsSchema = z.object({
   rulings: z.record(z.string(), z.boolean()),
 });
-
-const SlotResultSchema = z.object({
-  grade: GradeSchema.nullable(),
-  answers: z.record(z.string(), z.boolean().nullable()),
-  quotesByClause: z.record(z.string(), z.array(QuoteSchema)),
-  why: z.string(),
-  fix: z.string(),
-});
-export type SlotResult = z.infer<typeof SlotResultSchema>;
-
-const MergedCriterionSchema = z.object({
-  id: z.string().min(1),
-  area: z.string().min(1),
-  angle: AngleSchema,
-  question: z.string().min(1),
-  hash: z.string().min(1),
-  counted: z.boolean(),
-  grade: GradeSchema.nullable(),
-  previous: GradeSchema.nullable(),
-  trend: z.enum(["new", "same", "better", "worse", "carried"]),
-  disputed: z.boolean(),
-  single: z.boolean(),
-  checks: z.record(z.string(), z.boolean().nullable()),
-  failingClauses: z.array(z.object({ id: z.string(), tier: TierSchema, ask: z.string() })),
-  quotesByClause: z.record(z.string(), z.array(QuoteSchema)),
-  defects: z.array(DefectSchema.extend({ slot: z.enum(["a", "b"]), confirmed: z.boolean() })),
-  a: SlotResultSchema.nullable(),
-  b: SlotResultSchema.nullable(),
-});
-export type MergedCriterion = z.infer<typeof MergedCriterionSchema>;
-
-const FixPacketSchema = z.object({
-  id: z.string().min(1),
-  area: z.string().min(1),
-  worst: GradeSchema,
-  criteria: z.array(z.string()),
-  failingClauses: z.array(
-    z.object({ criterion: z.string(), clause: z.string(), tier: TierSchema, ask: z.string() }),
-  ),
-  quotes: z.array(QuoteSchema.extend({ criterion: z.string(), clause: z.string() })),
-  files: z.array(z.string()),
-  callers: z.array(z.string()),
-  verificationCommands: z.array(z.string()),
-  projectedLift: z.number().int().nonnegative(),
-});
-export type FixPacket = z.infer<typeof FixPacketSchema>;
-
-export const StoredScoreboardSchema = z.object({
-  runId: z.string().optional(),
-  repo: z.string().optional(),
-  sha: z.string(),
-  commitUrl: z.string().nullable(),
-  at: z.string().optional(),
-  models: z
-    .object({
-      scorerA: z.string().nullable(),
-      scorerB: z.string().nullable(),
-      broad: z.string().nullable(),
-    })
-    .optional(),
-  areas: z.record(
-    z.string(),
-    z.object({
-      passing: z.number().int().nonnegative(),
-      counted: z.number().int().nonnegative(),
-      worst: GradeSchema.nullable(),
-    }),
-  ),
-  criteria: z.array(MergedCriterionSchema),
-  fixPackets: z.array(FixPacketSchema),
-});
-export type StoredScoreboard = z.infer<typeof StoredScoreboardSchema>;
-
-export const GraphSummarySchema = z.object({
-  cycles: z.array(z.array(z.string())),
-  twoWayAreaPairs: z.array(
-    z.object({
-      a: z.string(),
-      b: z.string(),
-      aToB: z.number().int().nonnegative(),
-      bToA: z.number().int().nonnegative(),
-    }),
-  ),
-  callersByFile: z.record(z.string(), z.array(z.string())).optional(),
-});
-export type GraphSummary = z.infer<typeof GraphSummarySchema>;

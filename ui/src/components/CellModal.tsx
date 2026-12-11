@@ -1,4 +1,5 @@
-import type { MergedCriterion, StaticFinding } from "../../../src/core/schemas";
+import type { StaticFinding } from "../../../src/core/schemas";
+import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
 import { gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
 
 interface CellModalProps {

@@ -4,12 +4,8 @@ import { join } from "node:path";
 import type { z } from "zod";
 import { type BroadRead, BroadReadSchema } from "../core/broad-schema";
 import { gradeIndex, isPassing } from "../core/ladder";
-import {
-  GraphSummarySchema,
-  StaticDossierSchema,
-  type StoredScoreboard,
-  StoredScoreboardSchema,
-} from "../core/schemas";
+import { StaticDossierSchema } from "../core/schemas";
+import { GraphSummarySchema, type StoredScoreboard, StoredScoreboardSchema } from "../core/scoreboard-schema";
 import type { BroadMeta, RunComparison, RunDetail, RunListEntry } from "../shared/types";
 import { runPool } from "../static/exec";
 import { EventLog } from "./events";
@@ -68,6 +64,7 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
         sha: board.sha,
         commitUrl: board.commitUrl,
         models: board.models,
+        usage: board.usage,
         passing,
         counted: counted.length,
         fixPacketCount: board.fixPackets.length,

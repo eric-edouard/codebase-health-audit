@@ -4,13 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BroadReadSchema } from "../src/core/broad-schema";
 import { mergeCriterion } from "../src/core/merge";
-import { MapSchema, RawScoreSchema, type StoredScoreboard } from "../src/core/schemas";
+import { MapSchema, RawScoreSchema } from "../src/core/schemas";
+import type { StoredScoreboard } from "../src/core/scoreboard-schema";
+import { summarizeRunUsage } from "../src/core/usage";
+import { probeCodexModels } from "../src/discovery/probes";
 import { EventLog } from "../src/engine/events";
 import { runAuditPipeline } from "../src/engine/pipeline";
 import { evaluateStaticClauses } from "../src/engine/static-clauses";
 import { compareScoreboards } from "../src/engine/store";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";
+import { parseCliEnvelope } from "../src/llm/envelope";
 import { startUiServer } from "../src/server/index";
 import { suitabilityWarnings } from "../src/shared/policy";
 import { runCommand } from "../src/static/exec";
@@ -499,6 +503,86 @@ describe("Deterministic architecture & a11y gates", () => {
       expect(out.staticDossier.findings).toEqual([]);
     } finally {
       await rm(tmpRuns, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Token usage, CLI envelopes, probes, and EventLog resilience", () => {
+  test("parseCliEnvelope extracts Claude JSON, Codex JSONL, and plain-text fallback usage", () => {
+    const claudeOut = JSON.stringify({
+      result: '{"ok":true}',
+      total_cost_usd: 0.123,
+      usage: {
+        input_tokens: 100,
+        cache_read_input_tokens: 5000,
+        cache_creation_input_tokens: 2000,
+        output_tokens: 45,
+      },
+    });
+    const claude = parseCliEnvelope("claude", claudeOut, "prompt", "claude-sonnet-5-5");
+    expect(claude.text).toBe('{"ok":true}');
+    expect(claude.usage.costUsd).toBe(0.123);
+    expect(claude.usage.cachedInputTokens).toBe(5000);
+    expect(claude.usage.cacheWriteTokens).toBe(2000);
+    expect(claude.usage.estimated).toBe(false);
+
+    const codexOut = [
+      JSON.stringify({ type: "thread.started", thread_id: "t1" }),
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: '{"ok":true}' } }),
+      JSON.stringify({
+        type: "turn.completed",
+        usage: { input_tokens: 10_000, cached_input_tokens: 6_000, output_tokens: 200 },
+      }),
+    ].join("\n");
+    const codex = parseCliEnvelope("codex", codexOut, "prompt", "gpt-6.1-sol");
+    expect(codex.text).toBe('{"ok":true}');
+    expect(codex.usage.inputTokens).toBe(4_000);
+    expect(codex.usage.cachedInputTokens).toBe(6_000);
+    expect(codex.usage.outputTokens).toBe(200);
+    expect(codex.usage.costUsd).toBeGreaterThan(0);
+
+    const summary = summarizeRunUsage([
+      { model: "claude-sonnet-5-5", usage: claude.usage },
+      { model: "gpt-6.1-sol", usage: codex.usage },
+    ]);
+    expect(summary?.total.outputTokens).toBe(245);
+    expect(Object.keys(summary?.byModel ?? {})).toHaveLength(2);
+
+    const fallback = parseCliEnvelope("gemini", "plain text reply", "hello world", "gemini-3-pro");
+    expect(fallback.text).toBe("plain text reply");
+    expect(fallback.usage.estimated).toBe(true);
+  });
+
+  test("probeCodexModels infers tiers, filters non-code models, and EventLog skips corrupt lines", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-ev-"));
+    try {
+      await writeFile(
+        join(dir, "models_cache.json"),
+        JSON.stringify({
+          models: [
+            { slug: "claude-opus-5-5", visibility: "list" },
+            { slug: "gpt-6.1-sol", visibility: "list" },
+            { slug: "gpt-5-mini", visibility: "list" },
+            { slug: "grok-imagine-video", visibility: "list" },
+          ],
+        }),
+      );
+      const models = await probeCodexModels(dir, "openai");
+      expect(models.map((m) => [m.id, m.tier])).toEqual([
+        ["claude-opus-5-5", "top"],
+        ["gpt-6.1-sol", "middle"],
+        ["gpt-5-mini", "fast"],
+      ]);
+
+      const logPath = join(dir, "events.jsonl");
+      const log = new EventLog(logPath);
+      log.emit({ type: "run.failed", at: new Date().toISOString(), error: "boom" });
+      await writeFile(logPath, `${await Bun.file(logPath).text()}not-valid-json\n{"type":"bogus"}\n`);
+      const events = await log.readAll();
+      expect(events).toHaveLength(1);
+      expect(events[0]?.type).toBe("run.failed");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

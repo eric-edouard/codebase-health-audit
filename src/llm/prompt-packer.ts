@@ -91,7 +91,8 @@ export async function packForceFedPrompt(opts: {
   ];
 
   if (opts.extraContext?.trim()) {
-    sections.push("", opts.extraContext.trim());
+    const maxExtraChars = Math.min(24_000, Math.max(2_000, Math.floor(maxTokens * 0.25) * 4));
+    sections.push("", opts.extraContext.trim().slice(0, maxExtraChars));
   }
 
   if (relevantStatic.length > 0) {
@@ -117,7 +118,8 @@ export async function packForceFedPrompt(opts: {
     let blockTokens = Math.ceil(block.length / 4);
     if (usedTokens + blockTokens > maxTokens) {
       if (included > 0) break;
-      const budgetChars = Math.max(1_000, (maxTokens - usedTokens) * 4 - 120);
+      const budgetChars = Math.max(0, (maxTokens - usedTokens) * 4 - 120);
+      if (budgetChars <= 0) break;
       block = `\n### FILE: ${rel}\n\`\`\`\n${content.slice(0, budgetChars)}\n/* [truncated to fit ${maxTokens}-token chunk budget] */\n\`\`\``;
       blockTokens = Math.ceil(block.length / 4);
     }

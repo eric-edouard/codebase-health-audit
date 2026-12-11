@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { defaultIncludeBroad, suitabilityWarnings } from "../../../src/shared/policy";
+import { isModelBelowFloor, suitabilityWarnings } from "../../../src/shared/policy";
 import type { DiscoveryPayload, RunListEntry } from "../../../src/shared/types";
 
 interface ConfigureViewProps {
@@ -40,7 +40,7 @@ function ModelSelectField({
           .map((p) => (
             <optgroup key={p.provider} label={`${p.displayName ?? p.provider} (${p.cli})`}>
               {p.models.map((m) => {
-                const tooLow = minTier === "top" ? m.tier !== "top" : m.tier === "fast";
+                const tooLow = isModelBelowFloor(m, minTier === "top" ? "broad" : "scorer");
                 return (
                   <option key={m.id} value={m.id}>
                     {m.cliModel ?? m.id} ({m.tier} · {Math.round(m.contextWindow / 1000)}k
@@ -352,7 +352,7 @@ function useConfigureForm(discovery: DiscoveryPayload, latestRepoRun: RunListEnt
   );
 
   useEffect(() => {
-    if (!broadTouched) setIncludeBroad(defaultIncludeBroad(isPartial));
+    if (!broadTouched) setIncludeBroad(!isPartial);
   }, [isPartial, broadTouched]);
 
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { gradeIndex, isPassing, worstGrade } from "./ladder";
-import type { FixPacket, Grade, MergedCriterion, Quote } from "./schemas";
+import type { Grade, Quote } from "./schemas";
+import type { FixPacket, MergedCriterion } from "./scoreboard-schema";
 
 interface WorkingBatch {
   area: string;
@@ -147,26 +148,4 @@ export function buildFixPackets(
         (a.criteria[0] ?? "").localeCompare(b.criteria[0] ?? ""),
     )
     .map((p, idx) => ({ ...p, id: `batch-${String(idx + 1).padStart(2, "0")}` }));
-}
-
-/** Format a FixPacket as a copy-pasteable prompt for any coding agent. */
-export function formatFixPacketMarkdown(packet: FixPacket): string {
-  const lines = [
-    `# Fix Packet ${packet.id} (${packet.area} · worst ${packet.worst} · +${packet.projectedLift} passing)`,
-    "",
-    "## Failing clauses to satisfy",
-    ...packet.failingClauses.map((f) => `- [${f.tier}] \`${f.criterion}.${f.clause}\`: ${f.ask}`),
-    "",
-    "## Violating sites",
-    ...packet.quotes.map(
-      (q) => `- \`${q.file}${q.line ? `:${q.line}` : ""}\` (${q.criterion}.${q.clause}): \`${q.text}\``,
-    ),
-  ];
-  if (packet.callers.length > 0) {
-    lines.push("", "## Blast radius (callers)", ...packet.callers.map((c) => `- \`${c}\``));
-  }
-  if (packet.verificationCommands.length > 0) {
-    lines.push("", "## Verification", ...packet.verificationCommands.map((cmd) => `- \`${cmd}\``));
-  }
-  return `${lines.join("\n")}\n`;
 }

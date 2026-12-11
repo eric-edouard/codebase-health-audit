@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
-import type { FixPacket, MergedCriterion } from "../../../src/core/schemas";
+import type { FixPacket, MergedCriterion } from "../../../src/core/scoreboard-schema";
+import { formatCostUsd, formatFixPacketMarkdown, formatTokens } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
 import { clauseDotClass, clauseLabel, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
@@ -90,24 +91,6 @@ function HealthMatrixTable({
       />
     </section>
   );
-}
-
-function formatPacketPrompt(p: FixPacket): string {
-  const lines = [
-    `# Fix Packet ${p.id} (${p.area} · worst ${p.worst} · +${p.projectedLift} passing)`,
-    "",
-    "## Failing clauses",
-    ...p.failingClauses.map((f) => `- [${f.tier}] ${f.criterion}.${f.clause}: ${f.ask}`),
-    "",
-    "## Violating sites",
-    ...p.quotes.map(
-      (q) => `- ${q.file}${q.line ? `:${q.line}` : ""} (${q.criterion}.${q.clause}): ${q.text}`,
-    ),
-  ];
-  if (p.callers.length > 0) {
-    lines.push("", "## Callers", ...p.callers.map((c) => `- ${c}`));
-  }
-  return lines.join("\n");
 }
 
 function FixBatchesSection({
@@ -272,6 +255,22 @@ function ReaderHeader({
             )}
             <span>·</span>
             <span>{selectedRun.at.slice(0, 16).replace("T", " ")}</span>
+            {selectedRun.usage && (
+              <>
+                <span>·</span>
+                <span
+                  class="font-mono"
+                  title={`Uncached: ${selectedRun.usage.total.inputTokens.toLocaleString()} · Cached: ${selectedRun.usage.total.cachedInputTokens.toLocaleString()} · Cache write: ${selectedRun.usage.total.cacheWriteTokens.toLocaleString()} · Output: ${selectedRun.usage.total.outputTokens.toLocaleString()}`}
+                >
+                  {formatTokens(
+                    selectedRun.usage.total.inputTokens + selectedRun.usage.total.cachedInputTokens,
+                  )}{" "}
+                  in ({formatTokens(selectedRun.usage.total.cachedInputTokens)} cached) ·{" "}
+                  {formatTokens(selectedRun.usage.total.outputTokens)} out ·{" "}
+                  {formatCostUsd(selectedRun.usage.total.costUsd, selectedRun.usage.total.estimated)}
+                </span>
+              </>
+            )}
             {comparison && (
               <>
                 <span>·</span>
@@ -352,7 +351,7 @@ export function ReaderView({
   const packets = detail?.scoreboard?.fixPackets ?? [];
 
   const copyPacket = async (packet: FixPacket) => {
-    await navigator.clipboard.writeText(formatPacketPrompt(packet));
+    await navigator.clipboard.writeText(formatFixPacketMarkdown(packet));
     setCopiedId(packet.id);
     setTimeout(() => setCopiedId(null), 1800);
   };
