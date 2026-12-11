@@ -58,6 +58,12 @@ export function areaPassRatio(criteria: readonly { grade: Grade | null; counted:
   };
 }
 
+function sortChecksCanonically(checks: readonly ClauseCheck[]): ClauseCheck[] {
+  return [...checks].sort(
+    (a, b) => TIERS.indexOf(a.grade) - TIERS.indexOf(b.grade) || a.id.localeCompare(b.id),
+  );
+}
+
 /** Stable hash of criterion text/clauses (excludes probe/measured metadata so probe tweaks keep trends). */
 export function criterionHash(criterion: Criterion): string {
   const orderedLabels = Object.fromEntries(
@@ -66,15 +72,17 @@ export function criterionHash(criterion: Criterion): string {
   const payload = {
     question: criterion.question,
     labels: orderedLabels,
-    checks: criterion.checks?.map((c) => ({ id: c.id, grade: c.grade, ask: c.ask })) ?? null,
+    checks: criterion.checks
+      ? sortChecksCanonically(criterion.checks).map((c) => ({ id: c.id, grade: c.grade, ask: c.ask }))
+      : null,
   };
   return createHash("sha1").update(JSON.stringify(payload)).digest("hex").slice(0, 12);
 }
 
-/** Return every failing clause across all tiers (D..A), not just the lowest failing tier. */
+/** Return every failing clause across all tiers (D..A), sorted canonically by tier then id. */
 export function allFailingClauses(
   checks: readonly ClauseCheck[],
   answers: Record<string, boolean | null | undefined>,
 ): ClauseCheck[] {
-  return checks.filter((c) => answers[c.id] === false);
+  return sortChecksCanonically(checks.filter((c) => answers[c.id] === false));
 }

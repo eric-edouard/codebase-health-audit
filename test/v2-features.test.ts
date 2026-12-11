@@ -10,6 +10,7 @@ import { summarizeRunUsage } from "../src/core/usage";
 import { probeCodexModels } from "../src/discovery/probes";
 import { EventLog } from "../src/engine/events";
 import { runAuditPipeline } from "../src/engine/pipeline";
+import { carryForwardUntouched } from "../src/engine/pipeline-settle";
 import { evaluateStaticClauses } from "../src/engine/static-clauses";
 import { compareScoreboards } from "../src/engine/store";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
@@ -21,12 +22,14 @@ import { runCommand } from "../src/static/exec";
 import {
   extractJsonFromText,
   parseBiomeFindings,
-  parseFallowDupesFindings,
   parseFallowFindings,
   parseOxlintFindings,
+} from "../src/static/parsers";
+import {
+  parseFallowDupesFindings,
   parseRuffFindings,
   parseSwiftLintFindings,
-} from "../src/static/parsers";
+} from "../src/static/parsers-extra";
 import { runStaticEngine } from "../src/static/tools";
 import { runWorkspaceStaticChecks } from "../src/static/workspace";
 
@@ -501,10 +504,11 @@ describe("Deterministic architecture & a11y gates", () => {
         map,
       });
       expect(out.staticDossier.findings).toEqual([]);
+      expect(out.staticDossier.tools.every((t) => t.status !== "failed")).toBe(true);
     } finally {
       await rm(tmpRuns, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 });
 
 describe("Token usage, CLI envelopes, probes, and EventLog resilience", () => {
@@ -581,6 +585,74 @@ describe("Token usage, CLI envelopes, probes, and EventLog resilience", () => {
       const events = await log.readAll();
       expect(events).toHaveLength(1);
       expect(events[0]?.type).toBe("run.failed");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Partial-run carry-forward", () => {
+  test("carryForwardUntouched keeps hash-matched untouched criteria and drops changed or removed ones", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-carry-"));
+    try {
+      const map = MapSchema.parse(await Bun.file(join(process.cwd(), "docs/health/map.json")).json());
+      const first = map.criteria[0];
+      const second = map.criteria[1];
+      if (!first || !second) throw new Error("expected criteria");
+      const prevRunDir = join(dir, map.repo, "2026-01-01T00-00-00-000Z");
+      await mkdir(prevRunDir, { recursive: true });
+      const { criterionHash } = await import("../src/core/ladder");
+      await writeFile(
+        join(prevRunDir, "scoreboard.json"),
+        JSON.stringify({
+          sha: "abc1234",
+          commitUrl: null,
+          areas: {},
+          fixPackets: [],
+          criteria: [
+            {
+              id: first.id,
+              area: first.area,
+              angle: first.angle,
+              question: first.question,
+              hash: criterionHash(first),
+              counted: true,
+              grade: "A",
+              previous: null,
+              trend: "new",
+              disputed: false,
+              single: false,
+              checks: {},
+              failingClauses: [],
+              quotesByClause: {},
+              defects: [],
+              a: null,
+              b: null,
+            },
+            {
+              id: second.id,
+              area: second.area,
+              angle: second.angle,
+              question: second.question,
+              hash: "stale-hash",
+              counted: true,
+              grade: "B",
+              previous: null,
+              trend: "new",
+              disputed: false,
+              single: false,
+              checks: {},
+              failingClauses: [],
+              quotesByClause: {},
+              defects: [],
+              a: null,
+              b: null,
+            },
+          ],
+        }),
+      );
+      const out = await carryForwardUntouched([], dir, map.repo, "2026-01-02T00-00-00-000Z", true, map);
+      expect(out.map((c) => [c.id, c.trend])).toEqual([[first.id, "carried"]]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -6,13 +6,15 @@ import {
   detectLanguages,
   extractJsonFromText,
   parseBiomeFindings,
-  parseFallowDupesFindings,
   parseFallowFindings,
   parseOxlintFindings,
+} from "./parsers";
+import {
+  parseFallowDupesFindings,
   parseRuffFindings,
   parseSwiftLintFindings,
   validateToolJsonSchema,
-} from "./parsers";
+} from "./parsers-extra";
 import { runWorkspaceStaticChecks } from "./workspace";
 
 interface ToolSpec {
@@ -27,7 +29,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: "biome",
     languages: ["typescript"],
-    command: () => ["bunx", "@biomejs/biome", "check", "--reporter=json", "."],
+    command: () => ["bunx", "@biomejs/biome", "lint", "--reporter=json", "."],
     parse: parseBiomeFindings,
     timeoutMs: 30_000,
   },

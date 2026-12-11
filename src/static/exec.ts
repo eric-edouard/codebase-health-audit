@@ -115,7 +115,7 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       settled = true;
       clearTimeout(timer);
       if (child.pid) liveGroups.delete(child.pid);
-      const stdout = Buffer.concat(stdoutChunks).toString("utf8");
+      const stdout = redactSecrets(Buffer.concat(stdoutChunks).toString("utf8"));
       const rawStderr = redactSecrets(errMsg ?? Buffer.concat(stderrChunks).toString("utf8"));
       resolve({
         exitCode: timedOut || overflowed ? null : exitCode,
@@ -155,6 +155,7 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
     child.on("error", (err) => finish(null, err.message));
     child.on("close", (code) => finish(code));
 
+    child.stdin?.on("error", () => {});
     if (opts.stdin !== undefined) {
       child.stdin?.end(opts.stdin);
     } else {

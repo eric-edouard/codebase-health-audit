@@ -32,7 +32,7 @@ export function extractJsonFromText(raw: string): unknown {
   }
 }
 
-function parseJsonSafe(raw: string): unknown {
+export function parseJsonSafe(raw: string): unknown {
   try {
     return extractJsonFromText(raw);
   } catch {
@@ -40,7 +40,7 @@ function parseJsonSafe(raw: string): unknown {
   }
 }
 
-const BiomeReportSchema = z.object({
+export const BiomeReportSchema = z.object({
   diagnostics: z
     .array(
       z.object({
@@ -49,7 +49,7 @@ const BiomeReportSchema = z.object({
         description: z.string().optional(),
         location: z
           .object({
-            path: z.object({ file: z.string().optional() }).optional(),
+            path: z.union([z.string(), z.object({ file: z.string().optional() })]).optional(),
             span: z.tuple([z.number(), z.number()]).nullable().optional(),
           })
           .optional(),
@@ -58,7 +58,7 @@ const BiomeReportSchema = z.object({
     .default([]),
 });
 
-const OxlintReportSchema = z.object({
+export const OxlintReportSchema = z.object({
   diagnostics: z
     .array(
       z.object({
@@ -78,7 +78,7 @@ const OxlintReportSchema = z.object({
     .default([]),
 });
 
-const FallowDeadCodeSchema = z.object({
+export const FallowDeadCodeSchema = z.object({
   unused_files: z.array(z.object({ path: z.string() })).default([]),
   unused_exports: z
     .array(z.object({ path: z.string(), export_name: z.string(), line: z.number().optional() }))
@@ -90,25 +90,6 @@ const FallowDeadCodeSchema = z.object({
     .array(z.object({ from_path: z.string(), to_path: z.string(), line: z.number().optional() }))
     .default([]),
 });
-
-const RuffReportSchema = z.array(
-  z.object({
-    code: z.string().optional(),
-    filename: z.string(),
-    message: z.string().optional(),
-    location: z.object({ row: z.number().optional() }).optional(),
-  }),
-);
-
-const SwiftLintReportSchema = z.array(
-  z.object({
-    rule_id: z.string().optional(),
-    file: z.string(),
-    line: z.number().optional(),
-    severity: z.string().optional(),
-    reason: z.string().optional(),
-  }),
-);
 
 function byteOffsetToLine(
   repoDir: string,
@@ -136,7 +117,8 @@ export function parseBiomeFindings(stdout: string, repoDir: string): StaticFindi
   const cache = new Map<string, string>();
   const out: StaticFinding[] = [];
   for (const d of parsed.data.diagnostics) {
-    const file = d.location?.path?.file;
+    const rawPath = d.location?.path;
+    const file = typeof rawPath === "string" ? rawPath : rawPath?.file;
     if (!file) continue;
     const offset = d.location?.span?.[0] ?? 0;
     const line = byteOffsetToLine(repoDir, file, offset, cache);
@@ -218,101 +200,4 @@ export function parseFallowFindings(stdout: string): StaticFinding[] {
     });
   }
   return out;
-}
-
-const FallowDupesSchema = z.object({
-  clone_groups: z
-    .array(
-      z.object({
-        instances: z
-          .array(
-            z.object({
-              file: z.string(),
-              start_line: z.number().optional(),
-              end_line: z.number().optional(),
-            }),
-          )
-          .default([]),
-      }),
-    )
-    .default([]),
-});
-
-export function parseFallowDupesFindings(stdout: string): StaticFinding[] {
-  const parsed = FallowDupesSchema.safeParse(parseJsonSafe(stdout));
-  if (!parsed.success) return [];
-  const out: StaticFinding[] = [];
-  for (const group of parsed.data.clone_groups) {
-    if (group.instances.length < 2) continue;
-    const locations = group.instances.map((i) => `${i.file}:${i.start_line ?? 1}`).join(", ");
-    for (const inst of group.instances) {
-      out.push({
-        tool: "fallow-dupes",
-        rule: "duplicate",
-        angle: "reuse",
-        file: inst.file,
-        line: Math.max(1, inst.start_line ?? 1),
-        severity: "warning",
-        message: `Duplicated code block across ${locations}`,
-      });
-    }
-  }
-  return out;
-}
-
-export function parseRuffFindings(stdout: string): StaticFinding[] {
-  const parsed = RuffReportSchema.safeParse(parseJsonSafe(stdout));
-  if (!parsed.success) return [];
-  return parsed.data
-    .filter((item) => item.filename.length > 0)
-    .map((item) => ({
-      tool: "ruff",
-      rule: item.code ?? "ruff",
-      angle: "structure" as const,
-      file: item.filename,
-      line: Math.max(1, item.location?.row ?? 1),
-      severity: "warning" as const,
-      message: item.message ?? "ruff finding",
-    }));
-}
-
-export function parseSwiftLintFindings(stdout: string): StaticFinding[] {
-  const parsed = SwiftLintReportSchema.safeParse(parseJsonSafe(stdout));
-  if (!parsed.success) return [];
-  return parsed.data
-    .filter((item) => item.file.length > 0)
-    .map((item) => ({
-      tool: "swiftlint",
-      rule: item.rule_id ?? "swiftlint",
-      angle: "native" as const,
-      file: item.file,
-      line: Math.max(1, item.line ?? 1),
-      severity: item.severity === "Error" ? ("error" as const) : ("warning" as const),
-      message: item.reason ?? "swiftlint finding",
-    }));
-}
-
-const TOOL_REPORT_SCHEMAS: Record<string, z.ZodTypeAny> = {
-  biome: BiomeReportSchema,
-  oxlint: OxlintReportSchema,
-  fallow: FallowDeadCodeSchema,
-  "fallow-dupes": FallowDupesSchema,
-  ruff: RuffReportSchema,
-  swiftlint: SwiftLintReportSchema,
-};
-
-/** Validate raw parsed JSON against the expected tool's Zod schema so schema drift marks the tool failed. */
-export function validateToolJsonSchema(
-  tool: string,
-  rawJson: unknown,
-): { ok: true } | { ok: false; error: string } {
-  const schema = TOOL_REPORT_SCHEMAS[tool];
-  if (!schema) return { ok: true };
-  const res = schema.safeParse(rawJson);
-  if (res.success) return { ok: true };
-  const first = res.error.issues[0];
-  return {
-    ok: false,
-    error: `schema mismatch: ${first?.path.join(".") || "root"} ${first?.message ?? "invalid"}`,
-  };
 }

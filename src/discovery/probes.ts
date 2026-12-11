@@ -238,12 +238,18 @@ export async function probeGeminiModels(): Promise<DiscoveredModel[]> {
   });
 }
 
+const AgyModelsSchema = z.union([
+  z.array(z.object({ id: z.string().min(1).optional() })),
+  z.object({ models: z.array(z.object({ id: z.string().min(1).optional() })).default([]) }),
+]);
+
 export async function probeAntigravityModels(): Promise<DiscoveredModel[]> {
   const res = await runCommand(["agy", "models", "--json"], { timeoutMs: 5_000 });
   if (res.exitCode !== 0 || !res.stdout.trim()) return [];
   try {
-    const parsed = JSON.parse(res.stdout) as { models?: Array<{ id?: string }> } | Array<{ id?: string }>;
-    const list = Array.isArray(parsed) ? parsed : (parsed.models ?? []);
+    const parsed = AgyModelsSchema.safeParse(JSON.parse(res.stdout));
+    if (!parsed.success) return [];
+    const list = Array.isArray(parsed.data) ? parsed.data : parsed.data.models;
     const ids = list
       .map((m) => m.id)
       .filter((id): id is string => typeof id === "string" && isCodeCapableModel(id));

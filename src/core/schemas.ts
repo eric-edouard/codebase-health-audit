@@ -115,17 +115,24 @@ export const StaticDossierSchema = z.object({
 });
 export type StaticDossier = z.infer<typeof StaticDossierSchema>;
 
+const SafeClauseKeySchema = z
+  .string()
+  .min(1)
+  .refine((k) => k !== "__proto__" && k !== "constructor" && k !== "prototype", {
+    message: "Invalid clause identifier",
+  });
+
 const RawRowSchema = z.discriminatedUnion("verdict", [
   z.object({
     file: z.string().min(1),
     verdict: z.literal("fine"),
-    clause: z.string().optional(),
+    clause: SafeClauseKeySchema.optional(),
     text: z.string().optional(),
   }),
   z.object({
     file: z.string().min(1),
     verdict: z.literal("problem"),
-    clause: z.string().min(1),
+    clause: SafeClauseKeySchema,
     text: z.string().min(1),
   }),
 ]);

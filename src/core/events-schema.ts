@@ -35,14 +35,14 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("phase.changed"),
-    at: z.string(),
+    at: z.string().min(1),
     phase: z.enum(["mapping", "snapshot", "static", "graph", "scoring", "checking", "broad", "done"]),
     detail: z.string(),
   }),
   z.object({
     type: z.literal("static.tool.started"),
-    at: z.string(),
-    tool: z.string(),
+    at: z.string().min(1),
+    tool: z.string().min(1),
     command: z.string().optional(),
   }),
   z.object({
@@ -78,17 +78,17 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("cell.state"),
-    at: z.string(),
-    area: z.string(),
+    at: z.string().min(1),
+    area: z.string().min(1),
     angle: AngleSchema,
-    criterionId: z.string(),
+    criterionId: z.string().min(1),
     state: CellStateValue,
     grade: GradeSchema.nullable().optional(),
     provisionalGrade: GradeSchema.nullable().optional(),
     clauses: z
       .array(
         z.object({
-          id: z.string(),
+          id: z.string().min(1),
           tier: TierSchema,
           status: z.enum(["pending", "pass", "fail", "running", "disputed"]),
         }),
@@ -99,11 +99,11 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("scorer.started"),
-    at: z.string(),
-    key: z.string(),
-    area: z.string().optional(),
+    at: z.string().min(1),
+    key: z.string().min(1),
+    area: z.string().min(1).optional(),
     slot: z.enum(["a", "b"]).optional(),
-    model: z.string(),
+    model: z.string().min(1),
     fileCount: z.number().int().nonnegative().optional(),
     tokens: z.number().int().nonnegative().optional(),
   }),

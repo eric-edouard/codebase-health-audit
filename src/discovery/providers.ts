@@ -174,7 +174,7 @@ export async function discoverLocalProviders(
 
     const [ver, probed] = await Promise.all([
       runCommand([spec.cli, "--version"], { timeoutMs: 5_000 }),
-      spec.probeModels(),
+      spec.probeModels().catch(() => [] as DiscoveredModel[]),
     ]);
     const version = (ver.stdout.trim() || ver.stderr.trim()).split(/\r?\n/)[0] ?? null;
     const fromConfig = configured.filter((m) => m.provider === spec.provider || m.cli === spec.cli);

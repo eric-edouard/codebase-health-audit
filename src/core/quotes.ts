@@ -53,20 +53,22 @@ export function dedupeQuotes(quotes: readonly Quote[]): Quote[] {
   return [...seen.values()].sort((a, b) => a.file.localeCompare(b.file) || a.text.localeCompare(b.text));
 }
 
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 /**
  * Extract ALL problem quotes per clause (fixes v1's single-quote overwrite bug where 11 of 12
  * violating files were silently dropped). Deduplicates identical (file, text) pairs.
  */
 export function extractQuotesByClause(rows: RawScore["grades"][number]["rows"]): Record<string, Quote[]> {
-  const grouped: Record<string, Quote[]> = {};
+  const grouped = new Map<string, Quote[]>();
   for (const row of rows) {
-    if (row.verdict !== "problem" || !row.clause || !row.text) continue;
-    const list = grouped[row.clause] ?? [];
+    if (row.verdict !== "problem" || !row.clause || !row.text || FORBIDDEN_KEYS.has(row.clause)) continue;
+    const list = grouped.get(row.clause) ?? [];
     list.push({ file: row.file, text: row.text });
-    grouped[row.clause] = list;
+    grouped.set(row.clause, list);
   }
-  const out: Record<string, Quote[]> = {};
-  for (const [clause, list] of Object.entries(grouped)) {
+  const out: Record<string, Quote[]> = Object.create(null);
+  for (const [clause, list] of grouped) {
     out[clause] = dedupeQuotes(list);
   }
   return out;
