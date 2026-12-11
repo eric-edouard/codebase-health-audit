@@ -289,6 +289,11 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     fixPacketCount: z.number().int().optional(),
     durationMs: z.number().optional(),
   }),
+  z.object({
+    type: z.literal("run.failed"),
+    at: z.string(),
+    error: z.string(),
+  }),
 ]);
 export type AuditEvent = z.infer<typeof AuditEventSchema>;
 

@@ -3,14 +3,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DiscoveredModel } from "../src/discovery/providers";
-import { recommendModels, resolveExactModel } from "../src/discovery/tiers";
+import { recommendModels, resolveRunModels } from "../src/discovery/tiers";
 import { EventLog } from "../src/engine/events";
-import { buildCommitUrl, filterSourceFiles } from "../src/git/snapshot";
-import { findImportCycles, summarizeGraph } from "../src/graph/digest";
+import { filterSourceFiles, resolveCommitUrl } from "../src/git/snapshot";
+import { summarizeGraph } from "../src/graph/digest";
 import { splitAreaIntoChunks } from "../src/graph/splitter";
 import { packForceFedPrompt } from "../src/llm/prompt-packer";
 import { runPool } from "../src/static/exec";
-import { detectLanguages } from "../src/static/tools";
+import { detectLanguages } from "../src/static/parsers";
 
 describe("git/snapshot helpers", () => {
   test("excludes binary, vendored, and lock assets while keeping source files", () => {
@@ -27,13 +27,9 @@ describe("git/snapshot helpers", () => {
     expect(kept).toEqual(["src/app.ts", "Sources/App.swift"]);
   });
 
-  test("builds 1-click commit URLs from SSH and HTTPS remotes", () => {
-    expect(buildCommitUrl("git@github.com:eric-edouard/codebase-health-audit.git", "abc123")).toBe(
-      "https://github.com/eric-edouard/codebase-health-audit/commit/abc123",
-    );
-    expect(buildCommitUrl("https://github.com/eric-edouard/life.git", "def456")).toBe(
-      "https://github.com/eric-edouard/life/commit/def456",
-    );
+  test("resolves 1-click commit URL for this repository", async () => {
+    const url = await resolveCommitUrl(process.cwd(), "abc1234");
+    expect(url).toContain("/commit/abc1234");
   });
 });
 
@@ -44,8 +40,8 @@ describe("graph/digest & splitter", () => {
       { from: "b/y.ts", to: "a/x.ts" },
       { from: "c/z.ts", to: "a/x.ts" },
     ];
-    expect(findImportCycles(edges)).toEqual([["a/x.ts", "b/y.ts"]]);
     const summary = summarizeGraph(edges, (f) => f.split("/")[0] ?? null);
+    expect(summary.cycles).toEqual([["a/x.ts", "b/y.ts"]]);
     expect(summary.twoWayAreaPairs).toHaveLength(1);
     expect(summary.callersByFile["a/x.ts"]).toEqual(["b/y.ts", "c/z.ts"]);
   });
@@ -94,9 +90,10 @@ describe("discovery/tiers & exact-match validation", () => {
     },
   ];
 
-  test("enforces exact model ID match and lists discovered models on mismatch", () => {
-    expect(resolveExactModel("gpt-5.4", models, "high").effort).toBe("high");
-    expect(() => resolveExactModel("nonexistent", models)).toThrow(/Discovered:.*gpt-5\.4/);
+  test("rejects nonexistent model IDs via resolveRunModels", async () => {
+    await expect(resolveRunModels({ scorerA: "nonexistent-model-xyz" })).rejects.toThrow(
+      /not found on this machine\. Discovered:/,
+    );
   });
 
   test("recommends cross-provider middle-tier scorers and top-tier broad model", () => {

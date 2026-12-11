@@ -5,9 +5,13 @@ import { join } from "node:path";
 import { suitabilityWarnings } from "../src/discovery/tiers";
 import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
 import { extractImportEdges } from "../src/graph/edges";
-import { extractJsonFromText } from "../src/llm/adapters";
 import { startUiServer } from "../src/server/index";
-import { parseBiomeFindings, parseFallowFindings, parseOxlintFindings } from "../src/static/tools";
+import {
+  extractJsonFromText,
+  parseBiomeFindings,
+  parseFallowFindings,
+  parseOxlintFindings,
+} from "../src/static/parsers";
 
 describe("v2 static tool Zod parsers", () => {
   test("parseBiomeFindings converts byte offsets to accurate 1-based line numbers", async () => {

@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { SelectedModel } from "../discovery/tiers";
 import { runCommand } from "../static/exec";
+import { extractJsonFromText } from "../static/parsers";
 
 interface LlmCallOptions {
   selected: SelectedModel;
@@ -46,25 +47,6 @@ function buildCliInvocation(selected: SelectedModel): { argv: string[]; useStdin
     argv: [cli, "--model", id],
     useStdin: true,
   };
-}
-
-/** Extract the first valid JSON object/array from an LLM text response (handles markdown code fences). */
-// fallow-ignore-next-line unused-export
-export function extractJsonFromText(raw: string): unknown {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*\n([\s\S]*?)\n```/);
-  const candidate = fenced?.[1]?.trim() ?? trimmed;
-
-  try {
-    return JSON.parse(candidate);
-  } catch {
-    const start = candidate.indexOf("{");
-    const end = candidate.lastIndexOf("}");
-    if (start >= 0 && end > start) {
-      return JSON.parse(candidate.slice(start, end + 1));
-    }
-    throw new Error("Response did not contain valid JSON");
-  }
 }
 
 /** Invoke a locally installed LLM CLI with prompt over stdin and bounded timeout. */

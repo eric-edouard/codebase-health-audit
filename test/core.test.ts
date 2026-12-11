@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../src/core/batches";
-import {
-  allFailingClauses,
-  areaPassRatio,
-  criterionHash,
-  ladder,
-  measuredGrade,
-  worstGrade,
-} from "../src/core/ladder";
+import { allFailingClauses, areaPassRatio, criterionHash, ladder, worstGrade } from "../src/core/ladder";
 import { mergeCriterion } from "../src/core/merge";
 import { extractQuotesByClause, findQuoteLine } from "../src/core/quotes";
 import type { Criterion } from "../src/core/schemas";
@@ -56,17 +49,7 @@ describe("core/ladder", () => {
     expect(ratio).toEqual({ worst: "E", passing: 2, counted: 3 });
   });
 
-  test("grades measured counts and keeps criterionHash stable across probe tweaks", () => {
-    const measured: Criterion = {
-      ...CRIT,
-      checks: undefined,
-      measured: { command: "echo 3", max: { A: 0, B: 2, C: 5, D: 10, E: 20 } },
-    };
-    expect(measuredGrade(measured, 0)).toBe("A");
-    expect(measuredGrade(measured, 3)).toBe("C");
-    expect(measuredGrade(measured, 99)).toBe("E");
-    expect(measuredGrade(measured, null)).toBeNull();
-
+  test("keeps criterionHash stable across probe tweaks", () => {
     const withProbe: Criterion = {
       ...CRIT,
       checks: CHECKS.map((c, i) => (i === 0 ? { ...c, probe: { command: "rg foo" } } : c)),

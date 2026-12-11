@@ -1,10 +1,12 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { matchesAnyGlob } from "../core/batches";
+import { findQuoteLine } from "../core/quotes";
 import {
   CheckerRulingsSchema,
   type Criterion,
   type HealthMap,
+  type Quote,
   type RawScore,
   RawScoreSchema,
   type StaticDossier,
@@ -163,40 +165,79 @@ export async function runDualScorers(opts: {
   return { slotA, slotB };
 }
 
-/** Shard disputed claims (<=15 per batch) and run cross-provider checker rulings. */
+export interface DisputedClaim {
+  key: string;
+  criterionId: string;
+  clauseId: string;
+  ask: string;
+  slot: "a" | "b";
+  why: string;
+  quotes: Quote[];
+}
+
+async function resolveQuoteLines(claims: readonly DisputedClaim[], srcDir: string): Promise<DisputedClaim[]> {
+  const cache = new Map<string, string>();
+  const out: DisputedClaim[] = [];
+  for (const claim of claims) {
+    const quotes: Quote[] = [];
+    for (const q of claim.quotes) {
+      let content = cache.get(q.file);
+      if (content === undefined) {
+        content = await readFile(join(srcDir, q.file), "utf8").catch(() => "");
+        cache.set(q.file, content);
+      }
+      const line = q.line ?? (content ? (findQuoteLine(content, q.text) ?? undefined) : undefined);
+      quotes.push({ ...q, ...(line ? { line } : {}) });
+    }
+    out.push({ ...claim, quotes });
+  }
+  return out;
+}
+
+/** Shard disputed claims (<=15 per batch) and route each claim to the OPPOSING provider's model with full quote context. */
 export async function runCrossCheckers(opts: {
-  disputedKeys: readonly string[];
-  checkerModel: SelectedModel;
+  claims: readonly DisputedClaim[];
+  scorerA: SelectedModel;
+  scorerB: SelectedModel;
   srcDir: string;
   events: EventLog;
 }): Promise<Record<string, boolean>> {
-  if (opts.disputedKeys.length === 0) return {};
-  const batchSize = 15;
-  const batches: string[][] = [];
-  for (let i = 0; i < opts.disputedKeys.length; i += batchSize) {
-    batches.push(opts.disputedKeys.slice(i, i + batchSize));
+  if (opts.claims.length === 0) return {};
+  const enriched = await resolveQuoteLines(opts.claims, opts.srcDir);
+
+  const jobs: { key: string; model: SelectedModel; batch: DisputedClaim[] }[] = [];
+  for (const slot of ["a", "b"] as const) {
+    const forSlot = enriched.filter((c) => c.slot === slot);
+    const checker = slot === "a" ? opts.scorerB : opts.scorerA;
+    for (let i = 0; i < forSlot.length; i += 15) {
+      jobs.push({
+        key: `check-${slot}-${String(Math.floor(i / 15) + 1).padStart(2, "0")}`,
+        model: checker,
+        batch: forSlot.slice(i, i + 15),
+      });
+    }
   }
 
   const allRulings: Record<string, boolean> = {};
-  await runPool(batches, 3, async (batch, idx) => {
-    const key = `check-${String(idx + 1).padStart(2, "0")}`;
+  await runPool(jobs, 3, async (job) => {
     opts.events.emit({
       type: "checker.started",
       at: new Date().toISOString(),
-      key,
-      claimCount: batch.length,
-      model: opts.checkerModel.model.id,
+      key: job.key,
+      claimCount: job.batch.length,
+      model: job.model.model.id,
     });
 
     const prompt = [
-      "You are an independent cross-model checker verifying disputed architecture claims.",
-      "For each claim key `<criterionId>|<clauseId>|<slot>`, return true if the failure is confirmed, false if refuted.",
+      "You are an independent cross-model checker verifying disputed architecture claims from another model.",
+      "Review each claim's clause requirement, reasoning, and verbatim code quotes below.",
+      "Return true if the failure is genuinely proven by the quotes, false if refuted or unsupported.",
       'Return strict JSON: { "rulings": { "<key>": true | false } }',
-      JSON.stringify(batch, null, 2),
+      JSON.stringify(job.batch, null, 2),
     ].join("\n\n");
 
     const res = await invokeLlmJson({
-      selected: opts.checkerModel,
+      selected: job.model,
       prompt,
       cwd: opts.srcDir,
       schema: CheckerRulingsSchema,
@@ -206,10 +247,10 @@ export async function runCrossCheckers(opts: {
     let confirmed = 0;
     let refuted = 0;
     if (res.ok) {
-      for (const k of batch) {
-        if (k in res.data.rulings) {
-          const val = Boolean(res.data.rulings[k]);
-          allRulings[k] = val;
+      for (const claim of job.batch) {
+        if (claim.key in res.data.rulings) {
+          const val = Boolean(res.data.rulings[claim.key]);
+          allRulings[claim.key] = val;
           if (val) confirmed++;
           else refuted++;
         }
@@ -218,10 +259,10 @@ export async function runCrossCheckers(opts: {
     opts.events.emit({
       type: "checker.done",
       at: new Date().toISOString(),
-      key,
+      key: job.key,
       confirmed,
       refuted,
-      unruled: batch.length - confirmed - refuted,
+      unruled: job.batch.length - confirmed - refuted,
       durationMs: res.durationMs,
     });
   });

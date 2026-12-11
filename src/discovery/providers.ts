@@ -92,9 +92,15 @@ async function loadConfiguredModels(): Promise<DiscoveredModel[]> {
   }
 }
 
-async function probeClaudeModels(): Promise<DiscoveredModel[]> {
+async function probeJsonSettingsModels(opts: {
+  settingsPath: string;
+  provider: string;
+  cli: string;
+  envVar?: string;
+  fallback: DiscoveredModel[];
+}): Promise<DiscoveredModel[]> {
   const found = new Set<string>();
-  const settingsRaw = await readTextSafe(join(homedir(), ".claude/settings.json"));
+  const settingsRaw = await readTextSafe(opts.settingsPath);
   if (settingsRaw) {
     try {
       const json = JSON.parse(settingsRaw) as { model?: unknown };
@@ -103,9 +109,25 @@ async function probeClaudeModels(): Promise<DiscoveredModel[]> {
       // ignore malformed user settings
     }
   }
-  if (process.env.ANTHROPIC_MODEL) found.add(process.env.ANTHROPIC_MODEL.trim());
-  if (found.size === 0) {
-    return [
+  const envVal = opts.envVar ? process.env[opts.envVar] : undefined;
+  if (envVal?.trim()) found.add(envVal.trim());
+  if (found.size === 0) return opts.fallback;
+  return [...found].map((id) => ({
+    id,
+    provider: opts.provider,
+    cli: opts.cli,
+    ...inferTier(id),
+    source: "cli" as const,
+  }));
+}
+
+async function probeClaudeModels(): Promise<DiscoveredModel[]> {
+  return probeJsonSettingsModels({
+    settingsPath: join(homedir(), ".claude/settings.json"),
+    provider: "anthropic",
+    cli: "claude",
+    envVar: "ANTHROPIC_MODEL",
+    fallback: [
       {
         id: "claude-opus-4-6",
         provider: "anthropic",
@@ -133,15 +155,8 @@ async function probeClaudeModels(): Promise<DiscoveredModel[]> {
         defaultEffort: "low",
         source: "fallback",
       },
-    ];
-  }
-  return [...found].map((id) => ({
-    id,
-    provider: "anthropic",
-    cli: "claude",
-    ...inferTier(id),
-    source: "cli" as const,
-  }));
+    ],
+  });
 }
 
 async function probeCodexModels(): Promise<DiscoveredModel[]> {
@@ -181,18 +196,11 @@ async function probeCodexModels(): Promise<DiscoveredModel[]> {
 }
 
 async function probeGeminiModels(): Promise<DiscoveredModel[]> {
-  const found = new Set<string>();
-  const settingsRaw = await readTextSafe(join(homedir(), ".gemini/settings.json"));
-  if (settingsRaw) {
-    try {
-      const json = JSON.parse(settingsRaw) as { model?: unknown };
-      if (typeof json.model === "string" && json.model.trim()) found.add(json.model.trim());
-    } catch {
-      // ignore malformed user settings
-    }
-  }
-  if (found.size === 0) {
-    return [
+  return probeJsonSettingsModels({
+    settingsPath: join(homedir(), ".gemini/settings.json"),
+    provider: "google",
+    cli: "gemini",
+    fallback: [
       {
         id: "gemini-2.5-pro",
         provider: "google",
@@ -211,15 +219,8 @@ async function probeGeminiModels(): Promise<DiscoveredModel[]> {
         defaultEffort: "low",
         source: "fallback",
       },
-    ];
-  }
-  return [...found].map((id) => ({
-    id,
-    provider: "google",
-    cli: "gemini",
-    ...inferTier(id),
-    source: "cli" as const,
-  }));
+    ],
+  });
 }
 
 async function probeCursorModels(): Promise<DiscoveredModel[]> {

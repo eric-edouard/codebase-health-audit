@@ -54,6 +54,7 @@ export function LiveRunView({ repoSlug, runId, streamUrl, onFinished }: LiveRunV
   const [jobs, setJobs] = useState<Record<string, JobLive>>({});
   const [graphInfo, setGraphInfo] = useState<string | null>(null);
   const [doneSummary, setDoneSummary] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
   const [eventLog, setEventLog] = useState<AuditEvent[]>([]);
 
   useEffect(() => {
@@ -173,6 +174,11 @@ export function LiveRunView({ repoSlug, runId, streamUrl, onFinished }: LiveRunV
         setDoneSummary(`${ev.passing}/${ev.counted} passing · ${ev.fixPacketCount ?? 0} fix packet(s)`);
         es.close();
         setTimeout(onFinished, 800);
+      } else if (ev.type === "run.failed") {
+        setPhase("failed");
+        setPhaseDetail("Audit failed");
+        setRunError(String(ev.error ?? "Unknown error"));
+        es.close();
       }
     };
 
@@ -200,6 +206,9 @@ export function LiveRunView({ repoSlug, runId, streamUrl, onFinished }: LiveRunV
           {graphInfo ? ` · ${graphInfo}` : ""}
           {doneSummary ? ` · ${doneSummary}` : ""}
         </p>
+        {runError && (
+          <div class="rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 p-4 text-sm">{runError}</div>
+        )}
       </header>
 
       {toolList.length > 0 && (

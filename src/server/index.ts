@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, watch } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { MapSchema } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels, suitabilityWarnings } from "../discovery/tiers";
+import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
 import { compareScoreboards, defaultRunsDir, listRuns, loadRunDetail } from "../engine/store";
 
@@ -130,7 +131,7 @@ function streamEventsFile(eventsPath: string): Response {
           const line = lines[sentLines++];
           if (!line) continue;
           controller.enqueue(encoder.encode(`data: ${line}\n\n`));
-          if (line.includes('"type":"run.done"')) {
+          if (line.includes('"type":"run.done"') || line.includes('"type":"run.failed"')) {
             cleanup();
             return;
           }
@@ -180,7 +181,14 @@ async function handleLaunchRun(req: Request, repo: string, runsDir: string): Pro
     map,
     ...resolved,
   }).catch((err: unknown) => {
-    console.error(`[run ${runId}] failed:`, err);
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[run ${runId}] failed:`, message);
+    const runDir = join(runsDir, repoSlug, runId);
+    mkdirSync(runDir, { recursive: true });
+    const eventsPath = join(runDir, "events.jsonl");
+    if (!existsSync(eventsPath) || !readFileSync(eventsPath, "utf8").includes('"type":"run.failed"')) {
+      new EventLog(eventsPath).emit({ type: "run.failed", at: new Date().toISOString(), error: message });
+    }
   });
 
   return json({

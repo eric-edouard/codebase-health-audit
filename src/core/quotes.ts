@@ -5,7 +5,6 @@ function normalizeWs(text: string): string {
 }
 
 /** Find the 1-based line number where `snippet` starts in `fileContent` (whitespace-insensitive), or null. */
-// fallow-ignore-next-line unused-export
 export function findQuoteLine(fileContent: string, snippet: string): number | null {
   const needle = normalizeWs(snippet);
   if (!needle) return null;

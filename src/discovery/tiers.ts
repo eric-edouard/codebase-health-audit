@@ -20,8 +20,7 @@ interface AuditModelSelection {
  * Strictly resolve a requested model ID against locally discovered models.
  * Throws a clear error listing all discovered models if there is no exact match.
  */
-// fallow-ignore-next-line unused-export
-export function resolveExactModel(
+function resolveExactModel(
   requestedId: string,
   discovered: readonly DiscoveredModel[],
   effortOverride?: ThinkingEffort,

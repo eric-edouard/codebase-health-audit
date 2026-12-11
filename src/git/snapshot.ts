@@ -88,8 +88,7 @@ export async function listTrackedFiles(repo: string, sha?: string): Promise<stri
 }
 
 /** Convert origin remote URL + commit SHA into a 1-click browser commit URL (GitHub/GitLab). */
-// fallow-ignore-next-line unused-export
-export function buildCommitUrl(remoteUrl: string, sha: string): string | null {
+function buildCommitUrl(remoteUrl: string, sha: string): string | null {
   const trimmed = remoteUrl.trim().replace(/\.git$/, "");
   const ssh = trimmed.match(/^git@([^:]+):(.+)$/);
   if (ssh?.[1] && ssh[2]) {

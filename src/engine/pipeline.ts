@@ -21,6 +21,7 @@ import { runStaticEngine } from "../static/tools";
 import { EventLog } from "./events";
 import {
   type AreaChunkTask,
+  type DisputedClaim,
   evaluateStaticClauses,
   runBroadRead,
   runCrossCheckers,
@@ -205,20 +206,50 @@ async function runLlmStages(opts: {
   const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {});
   let rulings: Record<string, boolean> = {};
   if (firstPass.unruled.length > 0) {
+    const claims = buildDisputedClaims(firstPass.unruled, firstPass.merged, map);
     opts.events.emit({
       type: "phase.changed",
       at: new Date().toISOString(),
       phase: "checking",
-      detail: `Cross-checking ${firstPass.unruled.length} disputed clause(s)`,
+      detail: `Cross-checking ${claims.length} disputed clause(s)`,
     });
     rulings = await runCrossCheckers({
-      disputedKeys: firstPass.unruled,
-      checkerModel: scorerB,
+      claims,
+      scorerA,
+      scorerB,
       srcDir: opts.srcDir,
       events: opts.events,
     });
   }
   return { slotA, slotB, rulings };
+}
+
+function buildDisputedClaims(
+  unruledKeys: readonly string[],
+  merged: readonly MergedCriterion[],
+  map: HealthMap | undefined,
+): DisputedClaim[] {
+  const byId = new Map(merged.map((m) => [m.id, m]));
+  const mapById = new Map((map?.criteria ?? []).map((c) => [c.id, c]));
+  const claims: DisputedClaim[] = [];
+  for (const key of unruledKeys) {
+    const [criterionId, clauseId, slot] = key.split("|");
+    if (!criterionId || !clauseId || (slot !== "a" && slot !== "b")) continue;
+    const record = byId.get(criterionId);
+    const crit = mapById.get(criterionId);
+    const slotData = slot === "a" ? record?.a : record?.b;
+    const ask = crit?.checks?.find((c) => c.id === clauseId)?.ask ?? clauseId;
+    claims.push({
+      key,
+      criterionId,
+      clauseId,
+      ask,
+      slot,
+      why: slotData?.why ?? "",
+      quotes: slotData?.quotesByClause[clauseId] ?? [],
+    });
+  }
+  return claims;
 }
 
 async function finalizeScoreboard(opts: {
@@ -417,8 +448,8 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   const events = new EventLog(join(runDir, "events.jsonl"));
   emitRunStart(events, opts, { runId, slug, sha, commitUrl });
 
-  await createWorktreeSnapshot(opts.repo, srcDir, sha);
   try {
+    await createWorktreeSnapshot(opts.repo, srcDir, sha);
     const tracked = filterSourceFiles(await listTrackedFiles(srcDir));
     const { staticDossier, edges, graphSummary } = await runStaticAndGraph(
       srcDir,
@@ -473,6 +504,13 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       ...totals,
       unruled: unruled.length,
     };
+  } catch (err) {
+    events.emit({
+      type: "run.failed",
+      at: new Date().toISOString(),
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
   } finally {
     await removeWorktreeSnapshot(opts.repo, srcDir);
   }
