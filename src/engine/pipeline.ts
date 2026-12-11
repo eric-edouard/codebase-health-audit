@@ -32,13 +32,13 @@ import { generateAutoMap } from "./mapper";
 import {
   type AreaChunkTask,
   type DisputedClaim,
-  evaluateStaticClauses,
   runBroadRead,
   runCrossCheckers,
   runDualScorers,
   type ScoredSlotData,
 } from "./scoring";
-import { defaultRunsDir, loadLatestScoreboard, resolveRepoSlug } from "./store";
+import { evaluateStaticClauses } from "./static-clauses";
+import { defaultRunsDir, estimateRunTimings, loadLatestScoreboard, resolveRepoSlug } from "./store";
 import { ensureWorkspaceArea, WORKSPACE_AREA } from "./workspace-area";
 
 interface RunOptions {
@@ -600,7 +600,13 @@ async function runStaticAndGraph(
 function emitRunStart(
   events: EventLog,
   opts: RunOptions,
-  meta: { runId: string; slug: string; sha: string; commitUrl: string | null },
+  meta: {
+    runId: string;
+    slug: string;
+    sha: string;
+    commitUrl: string | null;
+    estimates?: { scorerByKey: Record<string, number>; broadMs?: number; totalMs?: number };
+  },
 ): void {
   events.emit({
     type: "run.started",
@@ -615,6 +621,7 @@ function emitRunStart(
       scorerB: opts.scorerB?.model.id ?? null,
       broad: opts.broadModel?.model.id ?? null,
     },
+    ...(meta.estimates ? { estimates: meta.estimates } : {}),
   });
   events.emit({
     type: "phase.changed",
@@ -686,7 +693,8 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   try {
     const sha = await resolveHeadSha(opts.repo, opts.ref ?? "HEAD");
     const commitUrl = await resolveCommitUrl(opts.repo, sha);
-    emitRunStart(events, scopedOpts, { runId, slug, sha, commitUrl });
+    const estimates = await estimateRunTimings(opts.runsDir ?? defaultRunsDir(), slug, runId);
+    emitRunStart(events, scopedOpts, { runId, slug, sha, commitUrl, estimates });
     await createWorktreeSnapshot(opts.repo, srcDir, sha);
     const tracked = filterSourceFiles(await listTrackedFiles(srcDir));
     const activeMap = await resolveActiveMap(opts, filteredInitMap, slug, tracked, srcDir, runDir, events);

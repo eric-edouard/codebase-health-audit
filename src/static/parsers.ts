@@ -291,3 +291,28 @@ export function parseSwiftLintFindings(stdout: string): StaticFinding[] {
       message: item.reason ?? "swiftlint finding",
     }));
 }
+
+const TOOL_REPORT_SCHEMAS: Record<string, z.ZodTypeAny> = {
+  biome: BiomeReportSchema,
+  oxlint: OxlintReportSchema,
+  fallow: FallowDeadCodeSchema,
+  "fallow-dupes": FallowDupesSchema,
+  ruff: RuffReportSchema,
+  swiftlint: SwiftLintReportSchema,
+};
+
+/** Validate raw parsed JSON against the expected tool's Zod schema so schema drift marks the tool failed. */
+export function validateToolJsonSchema(
+  tool: string,
+  rawJson: unknown,
+): { ok: true } | { ok: false; error: string } {
+  const schema = TOOL_REPORT_SCHEMAS[tool];
+  if (!schema) return { ok: true };
+  const res = schema.safeParse(rawJson);
+  if (res.success) return { ok: true };
+  const first = res.error.issues[0];
+  return {
+    ok: false,
+    error: `schema mismatch: ${first?.path.join(".") || "root"} ${first?.message ?? "invalid"}`,
+  };
+}

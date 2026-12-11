@@ -256,12 +256,9 @@ async function handleRunItemRoutes(pathname: string, runsDir: string): Promise<R
   }
   const streamMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/stream$/);
   if (streamMatch?.[1] && streamMatch[2]) {
-    const eventsPath = join(
-      runsDir,
-      decodeURIComponent(streamMatch[1]),
-      decodeURIComponent(streamMatch[2]),
-      "events.jsonl",
-    );
+    const runDir = join(runsDir, decodeURIComponent(streamMatch[1]), decodeURIComponent(streamMatch[2]));
+    const eventsPath = join(runDir, "events.jsonl");
+    if (!existsSync(runDir) && !existsSync(eventsPath)) return json({ error: "Run not found" }, 404);
     return streamEventsFile(eventsPath);
   }
 

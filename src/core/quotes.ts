@@ -40,8 +40,14 @@ export function dedupeQuotes(quotes: readonly Quote[]): Quote[] {
   for (const q of quotes) {
     const key = `${q.file}\0${normalizeWs(q.text)}`;
     const existing = seen.get(key);
-    if (!existing || (q.line !== undefined && (existing.line === undefined || q.line < existing.line))) {
+    if (!existing) {
       seen.set(key, q);
+    } else {
+      const qLine = q.line ?? Number.POSITIVE_INFINITY;
+      const eLine = existing.line ?? Number.POSITIVE_INFINITY;
+      if (qLine < eLine || (qLine === eLine && q.text.localeCompare(existing.text) < 0)) {
+        seen.set(key, q);
+      }
     }
   }
   return [...seen.values()].sort((a, b) => a.file.localeCompare(b.file) || a.text.localeCompare(b.text));

@@ -10,12 +10,20 @@ interface ToolState {
   reason?: string;
 }
 
+interface RunEstimates {
+  scorerByKey: Record<string, number>;
+  broadMs?: number;
+  totalMs?: number;
+}
+
 interface LiveStreamState {
   phase: string;
   phaseDetail: string;
   tools: Record<string, ToolState>;
   cells: Record<string, CellLive>;
   jobs: Record<string, JobLive>;
+  estimates: RunEstimates | null;
+  startedAtMs: number | null;
   graphInfo: string | null;
   doneSummary: string | null;
   runError: string | null;
@@ -30,6 +38,8 @@ export function initialLiveState(): LiveStreamState {
     tools: {},
     cells: {},
     jobs: {},
+    estimates: null,
+    startedAtMs: null,
     graphInfo: null,
     doneSummary: null,
     runError: null,
@@ -38,14 +48,27 @@ export function initialLiveState(): LiveStreamState {
   };
 }
 
-const JOB_HANDLERS: Record<string, (jobs: Record<string, JobLive>, ev: AuditEvent) => JobLive> = {
-  "scorer.started": (_jobs, ev) => ({
-    key: String(ev.key),
-    kind: "scorer",
-    model: String(ev.model ?? ""),
-    status: "running",
-    detail: `${ev.fileCount ?? "?"} files · ~${Math.round(Number(ev.tokens ?? 0) / 1000)}k tok`,
-  }),
+function eventTimeMs(ev: AuditEvent): number {
+  const t = Date.parse(ev.at);
+  return Number.isFinite(t) ? t : Date.now();
+}
+
+const JOB_HANDLERS: Record<
+  string,
+  (jobs: Record<string, JobLive>, ev: AuditEvent, est: RunEstimates | null) => JobLive
+> = {
+  "scorer.started": (_jobs, ev, est) => {
+    const key = String(ev.key);
+    return {
+      key,
+      kind: "scorer",
+      model: String(ev.model ?? ""),
+      status: "running",
+      detail: `${ev.fileCount ?? "?"} files · ~${Math.round(Number(ev.tokens ?? 0) / 1000)}k tok`,
+      startedAtMs: eventTimeMs(ev),
+      expectedMs: est?.scorerByKey[key] ?? 45_000,
+    };
+  },
   "scorer.retry": (jobs, ev) => ({
     ...(jobs[String(ev.key)] ?? { key: String(ev.key), kind: "scorer", model: "" }),
     status: "retrying",
@@ -68,18 +91,22 @@ const JOB_HANDLERS: Record<string, (jobs: Record<string, JobLive>, ev: AuditEven
     model: String(ev.model ?? ""),
     status: "running",
     detail: `Checking ${ev.claimCount ?? 0} disputed claim(s)`,
+    startedAtMs: eventTimeMs(ev),
+    expectedMs: 25_000,
   }),
   "checker.done": (jobs, ev) => ({
     ...(jobs[String(ev.key)] ?? { key: String(ev.key), kind: "checker", model: "" }),
     status: "done",
     detail: `${ev.confirmed} confirmed · ${ev.refuted} refuted · ${ev.unruled} unruled`,
   }),
-  "broad.started": (_jobs, ev) => ({
+  "broad.started": (_jobs, ev, est) => ({
     key: "broad",
     kind: "broad",
     model: String(ev.model ?? ""),
     status: "running",
     detail: "Synthesizing executive Broad Read…",
+    startedAtMs: eventTimeMs(ev),
+    expectedMs: est?.broadMs ?? 60_000,
   }),
   "broad.done": (jobs, ev) => ({
     ...(jobs.broad ?? { key: "broad", kind: "broad", model: "" }),
@@ -117,9 +144,17 @@ function mergeToolDone(ev: AuditEvent): ToolState {
 
 export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStreamState {
   const eventLog = [...state.eventLog.slice(-80), ev];
+  if (ev.type === "run.started") {
+    return {
+      ...state,
+      estimates: (ev.estimates as RunEstimates | undefined) ?? state.estimates,
+      startedAtMs: eventTimeMs(ev),
+      eventLog,
+    };
+  }
   const jobFn = JOB_HANDLERS[ev.type];
   if (jobFn) {
-    const updated = jobFn(state.jobs, ev);
+    const updated = jobFn(state.jobs, ev, state.estimates);
     return { ...state, jobs: { ...state.jobs, [updated.key]: updated }, eventLog };
   }
   switch (ev.type) {

@@ -60,9 +60,12 @@ export function areaPassRatio(criteria: readonly { grade: Grade | null; counted:
 
 /** Stable hash of criterion text/clauses (excludes probe/measured metadata so probe tweaks keep trends). */
 export function criterionHash(criterion: Criterion): string {
+  const orderedLabels = Object.fromEntries(
+    GRADES.filter((g) => g in criterion.labels).map((g) => [g, criterion.labels[g]]),
+  );
   const payload = {
     question: criterion.question,
-    labels: criterion.labels,
+    labels: orderedLabels,
     checks: criterion.checks?.map((c) => ({ id: c.id, grade: c.grade, ask: c.ask })) ?? null,
   };
   return createHash("sha1").update(JSON.stringify(payload)).digest("hex").slice(0, 12);

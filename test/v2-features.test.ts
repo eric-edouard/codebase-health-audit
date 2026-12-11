@@ -7,7 +7,7 @@ import { mergeCriterion } from "../src/core/merge";
 import { MapSchema, RawScoreSchema, type StoredScoreboard } from "../src/core/schemas";
 import { EventLog } from "../src/engine/events";
 import { runAuditPipeline } from "../src/engine/pipeline";
-import { evaluateStaticClauses } from "../src/engine/scoring";
+import { evaluateStaticClauses } from "../src/engine/static-clauses";
 import { compareScoreboards } from "../src/engine/store";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";

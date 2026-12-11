@@ -25,6 +25,8 @@ export interface JobLive {
   model: string;
   status: "running" | "retrying" | "done" | "failed";
   detail: string;
+  startedAtMs?: number;
+  expectedMs?: number;
 }
 
 interface LiveCellModalProps {

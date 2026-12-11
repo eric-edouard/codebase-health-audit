@@ -134,6 +134,54 @@ async function findCarriedBroadRead(
   return null;
 }
 
+function medianMs(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+}
+
+function recordTimingEvent(
+  ev: Awaited<ReturnType<EventLog["readAll"]>>[number],
+  byKey: Map<string, number[]>,
+  broadTimes: number[],
+  totalTimes: number[],
+): void {
+  if (ev.type === "scorer.done" && ev.ok && ev.durationMs > 0) {
+    const list = byKey.get(ev.key) ?? [];
+    list.push(ev.durationMs);
+    byKey.set(ev.key, list);
+  } else if (ev.type === "broad.done" && ev.ok && ev.durationMs > 0) {
+    broadTimes.push(ev.durationMs);
+  } else if (ev.type === "run.done" && typeof ev.durationMs === "number" && ev.durationMs > 0) {
+    totalTimes.push(ev.durationMs);
+  }
+}
+
+/** Estimate per-job and broad durations from the last 5 runs' events.jsonl for live progress bars. */
+export async function estimateRunTimings(
+  runsDir: string,
+  repoSlug: string,
+  excludeRunId?: string,
+): Promise<{ scorerByKey: Record<string, number>; broadMs?: number; totalMs?: number } | undefined> {
+  const ids = (await olderRunIds(runsDir, repoSlug)).filter((id) => id !== excludeRunId).slice(0, 5);
+  const byKey = new Map<string, number[]>();
+  const broadTimes: number[] = [];
+  const totalTimes: number[] = [];
+
+  for (const id of ids) {
+    const events = await new EventLog(join(runsDir, repoSlug, id, "events.jsonl")).readAll();
+    for (const ev of events) recordTimingEvent(ev, byKey, broadTimes, totalTimes);
+  }
+
+  if (byKey.size === 0 && broadTimes.length === 0) return undefined;
+  const scorerByKey: Record<string, number> = {};
+  for (const [k, vals] of byKey) scorerByKey[k] = medianMs(vals);
+  return {
+    scorerByKey,
+    ...(broadTimes.length > 0 ? { broadMs: medianMs(broadTimes) } : {}),
+    ...(totalTimes.length > 0 ? { totalMs: medianMs(totalTimes) } : {}),
+  };
+}
+
 export async function loadRunDetail(
   runsDir: string,
   repoSlug: string,

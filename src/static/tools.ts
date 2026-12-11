@@ -11,6 +11,7 @@ import {
   parseOxlintFindings,
   parseRuffFindings,
   parseSwiftLintFindings,
+  validateToolJsonSchema,
 } from "./parsers";
 import { runWorkspaceStaticChecks } from "./workspace";
 
@@ -105,13 +106,15 @@ function parseToolJson(
   spec: ToolSpec,
   stdout: string,
   repoDir: string,
-): { parsed: StaticFinding[]; parseFailed: boolean } {
-  if (!stdout.trim()) return { parsed: [], parseFailed: false };
+): { parsed: StaticFinding[]; parseError: string | null } {
+  if (!stdout.trim()) return { parsed: [], parseError: null };
   try {
-    extractJsonFromText(stdout);
-    return { parsed: spec.parse(stdout, repoDir), parseFailed: false };
-  } catch {
-    return { parsed: [], parseFailed: true };
+    const raw = extractJsonFromText(stdout);
+    const valid = validateToolJsonSchema(spec.name, raw);
+    if (!valid.ok) return { parsed: [], parseError: valid.error };
+    return { parsed: spec.parse(stdout, repoDir), parseError: null };
+  } catch (err) {
+    return { parsed: [], parseError: err instanceof Error ? err.message : "unparseable JSON output" };
   }
 }
 
@@ -157,14 +160,14 @@ export async function runStaticEngine(
 
     callbacks.onToolStart?.(spec.name, argv.join(" "));
     const res = await runCommand(argv, { cwd: repoDir, timeoutMs: spec.timeoutMs ?? 30_000 });
-    const { parsed, parseFailed } = parseToolJson(spec, res.stdout, repoDir);
+    const { parsed, parseError } = parseToolJson(spec, res.stdout, repoDir);
     findings.push(...parsed);
 
     const failed =
-      res.timedOut || parseFailed || (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
-    const reason = parseFailed
-      ? "unparseable JSON output"
-      : res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}`;
+      res.timedOut ||
+      parseError !== null ||
+      (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
+    const reason = parseError ?? (res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}`);
     const summary: StaticToolRun = {
       tool: spec.name,
       status: failed ? "failed" : "done",

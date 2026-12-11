@@ -291,22 +291,25 @@ function ReaderHeader({
         )}
       </div>
       <div class="flex items-center gap-3">
-        {(runs.length > 1 || activeRun) && selectedRun && (
+        {activeRun && (
+          <button
+            type="button"
+            onClick={onOpenLiveRun}
+            class="rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-3.5 py-2 text-xs font-medium hover:bg-indigo-500/25 transition"
+          >
+            ● Live · {activeRun.runId.slice(0, 16)}
+          </button>
+        )}
+        {runs.length > 1 && selectedRun && (
           <select
             aria-label="Select audit run"
             class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
             value={selectedRun.runId}
             onChange={(e) => {
-              const val = (e.target as HTMLSelectElement).value;
-              if (activeRun && val === "__live__") {
-                onOpenLiveRun();
-                return;
-              }
-              const next = runs.find((r) => r.runId === val);
+              const next = runs.find((r) => r.runId === (e.target as HTMLSelectElement).value);
               if (next) onSelectRun(next);
             }}
           >
-            {activeRun && <option value="__live__">● Live · {activeRun.runId.slice(0, 16)} (running)</option>}
             {runs.map((r) => (
               <option key={r.runId} value={r.runId}>
                 {r.runId.slice(0, 16)} · {r.sha.slice(0, 7)} ({r.passing}/{r.counted})

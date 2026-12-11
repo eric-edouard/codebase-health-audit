@@ -29,6 +29,13 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
         broad: z.string().nullable(),
       })
       .optional(),
+    estimates: z
+      .object({
+        scorerByKey: z.record(z.string(), z.number().nonnegative()),
+        broadMs: z.number().nonnegative().optional(),
+        totalMs: z.number().nonnegative().optional(),
+      })
+      .optional(),
   }),
   z.object({
     type: z.literal("phase.changed"),

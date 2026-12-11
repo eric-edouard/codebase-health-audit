@@ -87,6 +87,60 @@ function LiveMatrixSection({
   );
 }
 
+function ProgressBar({ elapsedMs, expectedMs }: { elapsedMs: number; expectedMs: number }) {
+  const ratio = expectedMs > 0 ? elapsedMs / expectedMs : 1;
+  const overtime = ratio >= 1;
+  const pct = Math.min(98, Math.max(4, Math.round(ratio * 100)));
+  const label = overtime
+    ? `${Math.round(elapsedMs / 1000)}s · taking longer than usual…`
+    : `${Math.round(elapsedMs / 1000)}s / ~${Math.round(expectedMs / 1000)}s`;
+  return (
+    <div class="space-y-1">
+      <div class="h-1.5 w-full rounded-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
+        <div
+          class={`h-full rounded-full transition-all duration-700 ${
+            overtime ? "w-full bg-indigo-500/60 animate-pulse" : "bg-indigo-500"
+          }`}
+          style={overtime ? undefined : { width: `${pct}%` }}
+        />
+      </div>
+      <div class="text-[11px] font-mono text-[var(--fg-muted)]">{label}</div>
+    </div>
+  );
+}
+
+type JobItem = ReturnType<typeof initialLiveState>["jobs"][string];
+
+function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: number }) {
+  if (jobList.length === 0) return null;
+  return (
+    <section class="space-y-3">
+      <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Active Scorers & Checkers</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {jobList.map((j) => {
+          const running = j.status === "running" || j.status === "retrying";
+          return (
+            <div key={j.key} class="rounded-xl bg-[var(--surface-muted)] p-4 space-y-2">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-sm font-medium truncate">
+                    {j.key} <span class="text-xs font-normal text-[var(--fg-muted)]">({j.model})</span>
+                  </div>
+                  <div class="text-xs text-[var(--fg-muted)] truncate">{j.detail}</div>
+                </div>
+                <span class="text-xs font-mono shrink-0 text-stone-600 dark:text-stone-400">{j.status}</span>
+              </div>
+              {running && j.startedAtMs && j.expectedMs && (
+                <ProgressBar elapsedMs={Math.max(0, nowMs - j.startedAtMs)} expectedMs={j.expectedMs} />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function LiveRunView({
   repoSlug,
   runId,
@@ -96,8 +150,15 @@ export function LiveRunView({
   onFinished,
 }: LiveRunViewProps) {
   const [live, setLive] = useState(initialLiveState);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const finishedRef = useRef(onFinished);
   finishedRef.current = onFinished;
+
+  useEffect(() => {
+    if (live.terminal) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [live.terminal]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -118,6 +179,18 @@ export function LiveRunView({
       } else if (ev.type === "run.failed") {
         es.close();
       }
+    };
+    es.onerror = () => {
+      setLive((prev) =>
+        prev.terminal
+          ? prev
+          : applyLiveEvent(prev, {
+              type: "run.failed",
+              at: new Date().toISOString(),
+              error: "Live stream unavailable (run missing or disconnected).",
+            }),
+      );
+      es.close();
     };
     return () => es.close();
   }, [streamUrl]);
@@ -145,6 +218,12 @@ export function LiveRunView({
           {graphInfo ? ` · ${graphInfo}` : ""}
           {doneSummary ? ` · ${doneSummary}` : ""}
         </p>
+        {!live.terminal && live.startedAtMs && (
+          <ProgressBar
+            elapsedMs={Math.max(0, nowMs - live.startedAtMs)}
+            expectedMs={live.estimates?.totalMs ?? Math.max(60_000, jobList.length * 45_000)}
+          />
+        )}
         {runError && (
           <div class="rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 p-4 text-sm">{runError}</div>
         )}
@@ -182,27 +261,7 @@ export function LiveRunView({
         </section>
       )}
 
-      {jobList.length > 0 && (
-        <section class="space-y-3">
-          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Active Scorers & Checkers</h2>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {jobList.map((j) => (
-              <div
-                key={j.key}
-                class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-3"
-              >
-                <div class="min-w-0">
-                  <div class="text-sm font-medium truncate">
-                    {j.key} <span class="text-xs font-normal text-[var(--fg-muted)]">({j.model})</span>
-                  </div>
-                  <div class="text-xs text-[var(--fg-muted)] truncate">{j.detail}</div>
-                </div>
-                <span class="text-xs font-mono shrink-0 text-stone-600 dark:text-stone-400">{j.status}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <ActiveJobsSection jobList={jobList} nowMs={nowMs} />
 
       {areas.length > 0 && (
         <LiveMatrixSection areas={areas} angles={angles} cellList={cellList} onSelectCell={onSelectCell} />
