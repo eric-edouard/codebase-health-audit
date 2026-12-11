@@ -1,5 +1,6 @@
 import { matchesAnyGlob } from "../core/batches";
-import type { HealthMap, StaticDossier } from "../core/schemas";
+import { GRADES, type Grade, type HealthMap, type StaticDossier } from "../core/schemas";
+import { runCommand, runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
 
 const FALLOW_RULES = new Set(["boundary-violation", "unused-file", "unused-export", "unused-type"]);
@@ -46,4 +47,39 @@ export function evaluateStaticClauses(
   }
 
   return result;
+}
+
+function gradeFromMeasuredMax(value: number, max: Partial<Record<Grade, number>>): Grade {
+  for (const grade of GRADES) {
+    const cap = max[grade];
+    if (cap !== undefined && value <= cap) return grade;
+  }
+  return "E";
+}
+
+/** Deterministically evaluate measured-only criteria by executing their configured command in the snapshot. */
+export async function evaluateMeasuredCriteria(
+  map: HealthMap,
+  srcDir: string,
+): Promise<Record<string, Grade>> {
+  const targets = map.criteria.filter((c) => !c.checks?.length && Boolean(c.measured));
+  if (targets.length === 0) return {};
+
+  const grades: Record<string, Grade> = {};
+  await runPool(targets, 4, async (criterion) => {
+    const measured = criterion.measured;
+    if (!measured) return;
+    const res = await runCommand(["sh", "-c", measured.command], { cwd: srcDir, timeoutMs: 30_000 });
+    if (res.timedOut || res.exitCode !== 0) return;
+    const lastLine = res.stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .at(-1);
+    if (!lastLine) return;
+    const value = Number(lastLine);
+    if (!Number.isFinite(value)) return;
+    grades[criterion.id] = gradeFromMeasuredMax(value, measured.max);
+  });
+  return grades;
 }

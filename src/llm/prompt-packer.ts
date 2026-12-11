@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Criterion, StaticFinding } from "../core/schemas";
+import { type Criterion, DEFAULT_MAX_CHUNK_TOKENS, type StaticFinding } from "../core/schemas";
 
 interface PackedPrompt {
   chunkId: string;
@@ -67,7 +67,8 @@ export async function packForceFedPrompt(opts: {
   includeAllStaticFindings?: boolean;
   maxTokens?: number;
 }): Promise<PackedPrompt> {
-  const maxTokens = opts.maxTokens ?? 350_000;
+  const maxTokens = opts.maxTokens ?? DEFAULT_MAX_CHUNK_TOKENS;
+  const maxChars = maxTokens * 4;
   const fileSet = new Set(opts.files);
   const relevantStatic = opts.includeAllStaticFindings
     ? opts.staticFindings
@@ -80,7 +81,7 @@ export async function packForceFedPrompt(opts: {
     "",
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
     formatOutputTemplate(areaKey),
-    "Use empty arrays [] for defects or cuts when none apply. Every defect MUST have criterion, harm, file, and text. For cuts, use estimatedDeps < 0 when removing a dependency, +1 when adding a library, else 0.",
+    "Use empty arrays [] for defects or cuts when none apply. If a criterion has no relevant files in this chunk, omit it or use checks: {}. Every defect MUST have criterion, harm, file, and text. For cuts, use estimatedDeps < 0 when removing a dependency, +1 when adding a library, else 0.",
     "",
     "## Criteria to score",
     JSON.stringify(
@@ -104,7 +105,7 @@ export async function packForceFedPrompt(opts: {
   }
 
   sections.push("", "## Embedded Source Files");
-  let usedTokens = Math.ceil(sections.join("\n").length / 4);
+  let usedChars = sections.join("\n").length;
   let included = 0;
 
   for (const rel of opts.files) {
@@ -115,23 +116,25 @@ export async function packForceFedPrompt(opts: {
       continue;
     }
     let block = `\n### FILE: ${rel}\n\`\`\`\n${content}\n\`\`\``;
-    let blockTokens = Math.ceil(block.length / 4);
-    if (usedTokens + blockTokens > maxTokens) {
+    if (usedChars + 1 + block.length > maxChars) {
       if (included > 0) break;
-      const budgetChars = Math.max(0, (maxTokens - usedTokens) * 4 - 120);
+      const wrapperLen =
+        `\n### FILE: ${rel}\n\`\`\`\n\n/* [truncated to fit ${maxTokens}-token chunk budget] */\n\`\`\``
+          .length;
+      const budgetChars = Math.max(0, maxChars - usedChars - 1 - wrapperLen);
       if (budgetChars <= 0) break;
       block = `\n### FILE: ${rel}\n\`\`\`\n${content.slice(0, budgetChars)}\n/* [truncated to fit ${maxTokens}-token chunk budget] */\n\`\`\``;
-      blockTokens = Math.ceil(block.length / 4);
     }
     sections.push(block);
-    usedTokens += blockTokens;
+    usedChars += 1 + block.length;
     included++;
   }
 
+  const prompt = sections.join("\n");
   return {
     chunkId: opts.chunkId,
     fileCount: included,
-    approxTokens: usedTokens,
-    prompt: sections.join("\n"),
+    approxTokens: Math.ceil(prompt.length / 4),
+    prompt,
   };
 }

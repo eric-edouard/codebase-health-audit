@@ -1,6 +1,6 @@
-import { rmSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { extname } from "node:path";
+import { existsSync, rmSync } from "node:fs";
+import { rm, symlink } from "node:fs/promises";
+import { extname, join } from "node:path";
 import { registerShutdownHook, runCommand, runCommandSync } from "../static/exec";
 
 const BINARY_OR_VENDORED_EXTS = new Set([
@@ -110,6 +110,11 @@ export async function createWorktreeSnapshot(repo: string, dest: string, sha: st
   activeWorktrees.set(dest, repo);
   try {
     await git(repo, ["worktree", "add", "-q", "--detach", dest, sha]);
+    const srcNodeModules = join(repo, "node_modules");
+    const destNodeModules = join(dest, "node_modules");
+    if (existsSync(srcNodeModules) && !existsSync(destNodeModules)) {
+      await symlink(srcNodeModules, destNodeModules, "dir").catch(() => {});
+    }
   } catch (err) {
     activeWorktrees.delete(dest);
     throw err;

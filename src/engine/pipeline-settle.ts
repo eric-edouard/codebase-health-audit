@@ -2,7 +2,7 @@ import { buildFixPackets } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
 import { mergeCriterion } from "../core/merge";
-import type { HealthMap } from "../core/schemas";
+import type { Grade, HealthMap } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { clauseStateOf } from "../shared/policy";
 import type { EventLog } from "./events";
@@ -15,6 +15,7 @@ export function mergeAllCriteria(
   slotA: ScoredSlotData,
   slotB: ScoredSlotData,
   rulings: Record<string, boolean>,
+  measuredGrades: Record<string, Grade> = {},
 ): { merged: MergedCriterion[]; unruled: string[] } {
   const merged: MergedCriterion[] = [];
   const allUnruled: string[] = [];
@@ -22,6 +23,7 @@ export function mergeAllCriteria(
     const res = mergeCriterion({
       criterion,
       staticAnswers: staticByCriterion[criterion.id] ?? {},
+      measuredGrade: measuredGrades[criterion.id] ?? null,
       rawA: slotA.byCriterion.get(criterion.id) ?? null,
       rawB: slotB.byCriterion.get(criterion.id) ?? null,
       rulings,
@@ -37,9 +39,22 @@ export function emitStaticCellEvents(
   map: HealthMap | undefined,
   staticByCriterion: Record<string, Record<string, boolean>>,
   events: EventLog,
+  measuredGrades: Record<string, Grade> = {},
 ): void {
   for (const c of map?.criteria ?? []) {
     const checks = c.checks ?? [];
+    if (checks.length === 0 && c.id in measuredGrades) {
+      events.emit({
+        type: "cell.state",
+        at: new Date().toISOString(),
+        area: c.area,
+        angle: c.angle,
+        criterionId: c.id,
+        state: "settled",
+        grade: measuredGrades[c.id],
+      });
+      continue;
+    }
     const answers = staticByCriterion[c.id] ?? {};
     const clauses = checks.map((ch) => ({
       id: ch.id,

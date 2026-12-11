@@ -3,6 +3,7 @@ import { CutCandidateSchema } from "./broad-schema";
 
 export const GRADES = ["A", "B", "C", "D", "E"] as const;
 export const TIERS = ["D", "C", "B", "A"] as const;
+export const DEFAULT_MAX_CHUNK_TOKENS = 200_000;
 
 export const GradeSchema = z.enum(GRADES);
 export const TierSchema = z.enum(TIERS);
@@ -161,13 +162,22 @@ const RawRowSchema = z.discriminatedUnion("verdict", [
 
 const RawGradeSchema = z.object({
   id: z.string().min(1),
-  checks: z
-    .record(SafeClauseKeySchema, z.boolean().nullable())
-    .refine((r) => Object.keys(r).length > 0, { message: "checks must contain at least one clause" }),
+  checks: z.record(SafeClauseKeySchema, z.boolean().nullable()),
   rows: z.array(RawRowSchema).max(500),
   why: z.string().min(1).max(4_000),
   fix: z.string().max(4_000).default(""),
 });
+
+const ResilientGradesSchema = z
+  .array(z.unknown())
+  .max(500)
+  .transform((items) =>
+    items.flatMap((item) => {
+      const parsed = RawGradeSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  )
+  .refine((grades) => grades.length > 0, { message: "grades must contain at least one valid grade" });
 
 export const DefectSchema = z.object({
   criterion: z.string().min(1),
@@ -178,7 +188,7 @@ export const DefectSchema = z.object({
 
 export const RawScoreSchema = z.object({
   area: z.string().min(1),
-  grades: z.array(RawGradeSchema).min(1).max(500),
+  grades: ResilientGradesSchema,
   defects: z.array(DefectSchema).default([]),
   cuts: z.array(CutCandidateSchema).default([]),
   conventions: z

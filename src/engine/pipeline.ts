@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CutCandidate } from "../core/broad-schema";
-import type { HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
+import type { Grade, HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { summarizeRunUsage, type TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
@@ -27,8 +27,15 @@ import {
   hydrateCarriedSlot,
   mergeAllCriteria,
 } from "./pipeline-settle";
-import { type AreaChunkTask, runCrossCheckers, runDualScorers, type ScoredSlotData } from "./scoring";
-import { evaluateStaticClauses } from "./static-clauses";
+import {
+  type AreaChunkTask,
+  resolveEffectiveChunkBudget,
+  runCrossCheckers,
+  runDualScorers,
+  type ScoredSlotData,
+  validateChunkPreflight,
+} from "./scoring";
+import { evaluateMeasuredCriteria, evaluateStaticClauses } from "./static-clauses";
 import { defaultRunsDir, estimateRunTimings, loadLatestScoreboard, resolveRepoSlug } from "./store";
 import { ensureWorkspaceArea } from "./workspace-area";
 
@@ -85,6 +92,7 @@ async function runLlmStages(opts: {
   runOpts: RunOptions;
   tasks: readonly AreaChunkTask[];
   staticByCriterion: Record<string, Record<string, boolean>>;
+  measuredGrades: Record<string, Grade>;
   srcDir: string;
   runDir: string;
   events: EventLog;
@@ -97,6 +105,10 @@ async function runLlmStages(opts: {
   }
 
   const { onlySlot, prevBoard } = await resolveSkepticPlan(opts.runOpts);
+  const activeScorers = onlySlot === "a" ? [scorerA] : onlySlot === "b" ? [scorerB] : [scorerA, scorerB];
+  const preflightError = validateChunkPreflight(opts.tasks, activeScorers);
+  if (preflightError) throw new Error(preflightError);
+
   opts.events.emit({
     type: "phase.changed",
     at: new Date().toISOString(),
@@ -118,7 +130,7 @@ async function runLlmStages(opts: {
   });
   if (onlySlot && prevBoard) hydrateCarriedSlot(onlySlot, prevBoard, slotA, slotB);
 
-  const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {});
+  const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {}, opts.measuredGrades);
   let rulings: Record<string, boolean> = {};
   if (firstPass.unruled.length > 0) {
     const claims = buildDisputedClaims(firstPass.unruled, firstPass.merged, map);
@@ -327,7 +339,12 @@ async function prepareRunArtifacts(
     ctx.events,
   );
   const staticByCriterion = activeMap ? evaluateStaticClauses(activeMap, staticDossier) : {};
-  emitStaticCellEvents(activeMap, staticByCriterion, ctx.events);
+  const measuredGrades = activeMap ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir) : {};
+  emitStaticCellEvents(activeMap, staticByCriterion, ctx.events, measuredGrades);
+  const effectiveMaxTokens = resolveEffectiveChunkBudget(
+    [runOpts.scorerA, runOpts.scorerB],
+    runOpts.maxTokensPerChunk,
+  );
   const { chunksByArea, tasks } = await prepareAreaChunks(
     ctx.srcDir,
     ctx.runDir,
@@ -336,7 +353,7 @@ async function prepareRunArtifacts(
     activeMap,
     staticDossier,
     ctx.events,
-    runOpts,
+    { staticOnly: runOpts.staticOnly, maxTokensPerChunk: effectiveMaxTokens },
   );
   return {
     sha,
@@ -346,6 +363,7 @@ async function prepareRunArtifacts(
     staticDossier,
     graphSummary,
     staticByCriterion,
+    measuredGrades,
     chunksByArea,
     tasks,
   };
@@ -365,6 +383,7 @@ async function executePipelineBody(
     staticDossier,
     graphSummary,
     staticByCriterion,
+    measuredGrades,
     chunksByArea,
     tasks,
   } = await prepareRunArtifacts(opts, ctx, runsDir);
@@ -373,12 +392,20 @@ async function executePipelineBody(
     runOpts,
     tasks,
     staticByCriterion,
+    measuredGrades,
     srcDir: ctx.srcDir,
     runDir: ctx.runDir,
     events: ctx.events,
     onUsage: (model, usage) => usageEntries.push({ model, usage }),
   });
-  const { merged, unruled } = mergeAllCriteria(activeMap, staticByCriterion, slotA, slotB, rulings);
+  const { merged, unruled } = mergeAllCriteria(
+    activeMap,
+    staticByCriterion,
+    slotA,
+    slotB,
+    rulings,
+    measuredGrades,
+  );
   const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const fullMerged = await carryForwardUntouched(
     merged,
