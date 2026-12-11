@@ -1,7 +1,7 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { buildFixPackets, formatFixPacketMarkdown } from "../core/batches";
+import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
 import { areaPassRatio } from "../core/ladder";
 import { type MergedCriterion, mergeCriterion } from "../core/merge";
 import type { HealthMap, StaticDossier } from "../core/schemas";
@@ -13,7 +13,6 @@ import {
   resolveCommitUrl,
   resolveHeadSha,
 } from "../git/snapshot";
-import { summarizeGraph } from "../graph/digest";
 import { splitAreaIntoChunks } from "../graph/splitter";
 import { packForceFedPrompt } from "../llm/prompt-packer";
 import { runStaticEngine } from "../static/tools";
@@ -42,18 +41,6 @@ interface RunOutcome {
 
 function defaultRunsDir(): string {
   return process.env.HEALTH_RUNS_DIR ?? join(homedir(), ".local/share/codebase-health-audit");
-}
-
-function matchesScope(file: string, globs: readonly string[]): boolean {
-  return globs.some((g) => {
-    const re = new RegExp(
-      `^${g
-        .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-        .replace(/\*\*/g, ".*")
-        .replace(/\*/g, "[^/]*")}$`,
-    );
-    return re.test(file);
-  });
 }
 
 async function measureFiles(repoDir: string, files: readonly string[]) {
@@ -86,13 +73,13 @@ async function prepareAreaChunks(
 
   for (const area of map.areas) {
     if (area.scope.length === 0) continue;
-    const areaFiles = tracked.filter((f) => matchesScope(f, area.scope));
+    const areaFiles = tracked.filter((f) => matchesAnyGlob(f, area.scope));
     const sized = await measureFiles(srcDir, areaFiles);
     const chunks = splitAreaIntoChunks(area.key, sized, [], opts.maxTokensPerChunk ?? 350_000);
     chunksByArea[area.key] = chunks.map((c) => ({ id: c.id, fileCount: c.files.length, tokens: c.tokens }));
 
     if (chunks.length > 1) {
-      await events.emit({
+      events.emit({
         type: "area.split",
         at: new Date().toISOString(),
         area: area.key,
@@ -125,7 +112,6 @@ async function writeScoreboardAndPackets(
   commitUrl: string | null,
   map: HealthMap | undefined,
 ): Promise<{ passing: number; counted: number; fixPacketCount: number }> {
-  const graph = summarizeGraph([], () => null);
   const merged: MergedCriterion[] = (map?.criteria ?? []).map(
     (criterion) =>
       mergeCriterion({
@@ -143,7 +129,7 @@ async function writeScoreboardAndPackets(
   );
   const counted = merged.filter((c) => c.counted);
   const passing = counted.filter((c) => c.grade === "A" || c.grade === "B").length;
-  const packets = buildFixPackets(merged, map?.hubs ?? [], graph.callersByFile);
+  const packets = buildFixPackets(merged, map?.hubs ?? []);
 
   if (packets.length > 0) {
     const batchDir = join(runDir, "batches");
@@ -183,7 +169,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
     const tracked = filterSourceFiles(await listTrackedFiles(srcDir));
     const areaKeys = opts.map?.areas.map((a) => a.key) ?? ["repo"];
 
-    await events.emit({
+    events.emit({
       type: "run.started",
       at: new Date().toISOString(),
       runId,
@@ -195,10 +181,10 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
 
     const staticDossier = await runStaticEngine(srcDir, tracked, {
       onToolStart: (tool) => {
-        void events.emit({ type: "static.tool.started", at: new Date().toISOString(), tool });
+        events.emit({ type: "static.tool.started", at: new Date().toISOString(), tool });
       },
       onToolDone: (toolRun) => {
-        void events.emit({
+        events.emit({
           type: "static.tool.done",
           at: new Date().toISOString(),
           tool: toolRun.tool,
@@ -227,7 +213,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       opts.map,
     );
 
-    await events.emit({
+    events.emit({
       type: "run.done",
       at: new Date().toISOString(),
       passing,

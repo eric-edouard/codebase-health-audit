@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Command } from "commander";
 import { MapSchema } from "../core/schemas";
@@ -80,13 +79,9 @@ program
         if (opts.broadModel) resolveExactModel(opts.broadModel, models, opts.effort);
       }
 
-      let map: ReturnType<typeof MapSchema.parse> | undefined;
-      try {
-        const rawMap = await readFile(join(repo, "docs/health/map.json"), "utf8");
-        map = MapSchema.parse(JSON.parse(rawMap));
-      } catch {
-        // Unmapped repo can still run --static-only cleanly
-      }
+      // Unmapped repo can still run --static-only; a malformed map must fail loudly.
+      const mapFile = Bun.file(join(repo, "docs/health/map.json"));
+      const map = (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
 
       const outcome = await runAuditPipeline({
         repo,

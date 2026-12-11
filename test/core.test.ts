@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildFixPackets, formatFixPacketMarkdown } from "../src/core/batches";
+import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../src/core/batches";
 import {
   allFailingClauses,
   areaPassRatio,
@@ -93,6 +93,11 @@ describe("core/quotes", () => {
 });
 
 describe("core/merge & batches", () => {
+  test("scope globs match nested files under **", () => {
+    expect(matchesAnyGlob("src/a/b.ts", ["src/**"])).toBe(true);
+    expect(matchesAnyGlob("lib/a.ts", ["src/**"])).toBe(false);
+  });
+
   test("settles lone false via checker ruling and rejects lone pass on A/B", () => {
     const rawA = {
       id: CRIT.id,

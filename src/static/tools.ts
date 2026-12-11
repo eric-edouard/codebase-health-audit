@@ -93,20 +93,6 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     timeoutMs: 30_000,
   },
   {
-    name: "fallow",
-    languages: ["typescript"],
-    command: () => ["bunx", "fallow", "health", "--format", "json"],
-    parse: () => [],
-    timeoutMs: 45_000,
-  },
-  {
-    name: "oxlint",
-    languages: ["typescript"],
-    command: () => ["bunx", "oxlint", "--format", "json", "."],
-    parse: () => [],
-    timeoutMs: 30_000,
-  },
-  {
     name: "swiftlint",
     languages: ["swift"],
     command: () => ["swiftlint", "lint", "--reporter", "json", "--quiet"],
@@ -121,11 +107,6 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     timeoutMs: 30_000,
   },
 ];
-
-async function hasBinary(cmd: string): Promise<boolean> {
-  const res = await runCommand(["which", cmd], { timeoutMs: 3_000 });
-  return res.exitCode === 0;
-}
 
 interface StaticEngineCallbacks {
   onToolStart?: (tool: string) => void;
@@ -160,7 +141,7 @@ export async function runStaticEngine(
 
     const argv = spec.command(repoDir);
     const bin = argv[0] ?? "";
-    if (!(await hasBinary(bin))) {
+    if (!Bun.which(bin)) {
       const skipped: StaticToolRun = {
         tool: spec.name,
         status: "skipped",

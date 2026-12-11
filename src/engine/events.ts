@@ -1,12 +1,14 @@
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { type AuditEvent, AuditEventSchema } from "../core/schemas";
 
 export class EventLog {
   constructor(private readonly filePath: string) {}
 
-  async emit(event: AuditEvent): Promise<void> {
+  /** Sync append keeps lines in emit order, even from un-awaited callbacks. */
+  emit(event: AuditEvent): void {
     const validated = AuditEventSchema.parse(event);
-    await appendFile(this.filePath, `${JSON.stringify(validated)}\n`, "utf8");
+    appendFileSync(this.filePath, `${JSON.stringify(validated)}\n`, "utf8");
   }
 
   async readAll(): Promise<AuditEvent[]> {

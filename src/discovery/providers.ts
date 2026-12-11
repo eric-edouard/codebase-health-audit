@@ -70,8 +70,7 @@ const KNOWN_PROBES: readonly ProviderProbe[] = [
 /** Probe locally installed subscription CLIs in parallel (read-only, zero side effects). */
 export async function discoverLocalProviders(): Promise<DiscoveredProvider[]> {
   return runPool(KNOWN_PROBES, 4, async (probe): Promise<DiscoveredProvider> => {
-    const which = await runCommand(["which", probe.cli], { timeoutMs: 3_000 });
-    if (which.exitCode !== 0) {
+    if (!Bun.which(probe.cli)) {
       return { provider: probe.provider, cli: probe.cli, installed: false, version: null, models: [] };
     }
     const ver = await runCommand([probe.cli, ...probe.versionArgs], { timeoutMs: 5_000 });

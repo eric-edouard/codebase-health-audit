@@ -9,16 +9,8 @@ interface WorkingBatch {
   files: Set<string>;
 }
 
-function matchesAnyGlob(file: string, patterns: readonly string[]): boolean {
-  return patterns.some((pat) => {
-    const regex = new RegExp(
-      `^${pat
-        .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-        .replace(/\*\*/g, ".*")
-        .replace(/\*/g, "[^/]*")}$`,
-    );
-    return regex.test(file);
-  });
+export function matchesAnyGlob(file: string, patterns: readonly string[]): boolean {
+  return patterns.some((pat) => new Bun.Glob(pat).match(file));
 }
 
 function problemFilesOf(criterion: MergedCriterion): Set<string> {
