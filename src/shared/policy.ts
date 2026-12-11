@@ -1,4 +1,5 @@
 import type { FixPacket } from "../core/scoreboard-schema";
+import type { TokenUsage } from "../core/usage";
 import type { DiscoveredModel } from "./types";
 
 type ClauseState = "pass" | "fail" | "pending";
@@ -66,9 +67,6 @@ export function formatFixPacketMarkdown(packet: FixPacket): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** Compact human-readable token count (e.g. 142.3k, 1.2M). */
-import type { TokenUsage } from "../core/usage";
-
 export function mergeTokenUsage(prev: TokenUsage | null, next: TokenUsage): TokenUsage {
   if (!prev) return { ...next };
   return {
@@ -81,6 +79,7 @@ export function mergeTokenUsage(prev: TokenUsage | null, next: TokenUsage): Toke
   };
 }
 
+/** Compact human-readable token count (e.g. 142.3k, 1.2M). */
 export function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;

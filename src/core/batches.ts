@@ -1,5 +1,6 @@
+import type { Grade } from "./grades";
 import { gradeIndex, isPassing, worstGrade } from "./ladder";
-import type { Grade, Quote } from "./schemas";
+import type { Quote } from "./schemas";
 import type { FixPacket, MergedCriterion } from "./scoreboard-schema";
 
 interface WorkingBatch {

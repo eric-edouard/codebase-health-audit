@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Grade } from "../../../src/core/schemas";
+import type { Grade } from "../../../src/core/grades";
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";

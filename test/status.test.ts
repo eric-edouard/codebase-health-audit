@@ -101,9 +101,8 @@ describe("Graphify opt-in server routes", () => {
       const base = `http://127.0.0.1:${server.port}`;
       const statusRes = await fetch(`${base}/api/graphify/status`);
       expect(statusRes.status).toBe(200);
-      const statusBody = (await statusRes.json()) as { available: boolean; hasExisting: boolean };
+      const statusBody = (await statusRes.json()) as { available: boolean };
       expect(typeof statusBody.available).toBe("boolean");
-      expect(statusBody.hasExisting).toBe(true);
 
       const viewRes = await fetch(`${base}/api/graphify/view`);
       expect(viewRes.status).toBe(200);

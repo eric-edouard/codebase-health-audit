@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { CutCandidateSchema } from "./broad-schema";
-import { GRADES, type Grade } from "./grades";
+import { GRADES } from "./grades";
 
-export { GRADES, type Grade };
 export const TIERS = ["D", "C", "B", "A"] as const;
 export const DEFAULT_MAX_CHUNK_TOKENS = 200_000;
 

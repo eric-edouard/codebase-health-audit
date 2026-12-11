@@ -309,7 +309,7 @@ async function handleGraphifyRoutes(
   const repoSlug = resolveRepoSlug(repo, await loadRepoMap(repo));
   const htmlPath = graphifyHtmlPath(runsDir, repoSlug);
   if (pathname === "/api/graphify/status" && req.method === "GET") {
-    return json({ available: isGraphifyInstalled(), hasExisting: existsSync(htmlPath) });
+    return json({ available: isGraphifyInstalled() });
   }
   if (pathname === "/api/graphify" && req.method === "POST") {
     const outcome = await buildGraphifyHtml(repo, runsDir, repoSlug);

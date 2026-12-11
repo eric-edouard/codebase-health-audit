@@ -1,6 +1,7 @@
+import type { Grade } from "./grades";
 import { allFailingClauses, criterionHash, gradeIndex, isPassing, ladder } from "./ladder";
 import { dedupeQuotes, extractQuotesByClause } from "./quotes";
-import type { Criterion, Grade, Quote, RawScore } from "./schemas";
+import type { Criterion, Quote, RawScore } from "./schemas";
 import type { MeasuredResult, MergedCriterion, SlotResult } from "./scoreboard-schema";
 
 export interface MeasuredOutcome {
