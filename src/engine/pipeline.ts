@@ -123,6 +123,7 @@ async function runLlmStages(opts: {
     scorerA,
     scorerB,
     onlySlot,
+    staticByCriterion: opts.staticByCriterion,
     srcDir: opts.srcDir,
     runDir: opts.runDir,
     events: opts.events,

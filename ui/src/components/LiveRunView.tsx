@@ -3,7 +3,14 @@ import type { Grade } from "../../../src/core/schemas";
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
-import { type CellLive, type JobLive, LiveCellModal } from "./LiveCellModal";
+import {
+  type CellLive,
+  isAreaScoringDone,
+  type JobLive,
+  LiveCellModal,
+  liveStatusLabel,
+  ScorerStatusPills,
+} from "./LiveCellModal";
 import { LiveHeader, ProgressBar } from "./LiveHeader";
 import { applyLiveEvent, initialLiveState } from "./liveEvents";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
@@ -30,25 +37,49 @@ const CELL_STATE_STYLE: Record<string, string> = {
   failed: "bg-bad-600/15 text-bad-700 dark:text-bad-300",
 };
 
-const STATE_GLYPH: Record<string, string> = {
-  "scorer-a": "A",
-  "scorer-b": "B",
-  "cross-checking": "⇄",
-  failed: "?",
-};
-
 function liveTone(cell: CellLive): string {
   if (cell.grade) return gradeBadgeClass(cell.grade as Grade);
   if (cell.provisionalGrade)
-    return `${gradeBadgeClass(cell.provisionalGrade as Grade)} opacity-75 live-shimmer`;
+    return `${gradeBadgeClass(cell.provisionalGrade as Grade)} opacity-55 live-shimmer`;
   return CELL_STATE_STYLE[cell.state] ?? "";
 }
 
-function jobsOfArea(jobList: JobLive[], area: string): JobLive[] {
-  return jobList.filter((j) => j.key.startsWith(`${area}:`) || j.key.startsWith(`${area}-`));
+function tileLabel(
+  cell: CellLive,
+  areaJobs: JobLive[],
+  expectedChunks: number,
+  models: LiveState["models"],
+): string {
+  if (cell.grade) return cell.grade;
+  if (cell.provisionalGrade) return cell.provisionalGrade;
+  if (cell.state === "cross-checking") return "⇄";
+  if (cell.state === "failed") return "!";
+  if (isAreaScoringDone(areaJobs, expectedChunks, models)) return "✓";
+  if (cell.state === "scorer-a" || cell.state === "scorer-b" || areaJobs.some((j) => j.kind === "scorer")) {
+    return "···";
+  }
+  return "";
 }
 
-function LiveCellPreview({ cell, areaJobs }: { cell: CellLive; areaJobs: JobLive[] }) {
+function jobsOfArea(jobList: JobLive[], area: string): JobLive[] {
+  return jobList.filter((j) => j.area === area);
+}
+
+function LiveCellPreview({
+  cell,
+  areaJobs,
+  models,
+  expectedChunks,
+  nowMs,
+  onFocusJobs,
+}: {
+  cell: CellLive;
+  areaJobs: JobLive[];
+  models: LiveState["models"];
+  expectedChunks: number;
+  nowMs: number;
+  onFocusJobs: (primaryKey: string, highlightKeys: string[]) => void;
+}) {
   return (
     <div class="space-y-2.5">
       <div class="flex items-start justify-between gap-2">
@@ -59,9 +90,16 @@ function LiveCellPreview({ cell, areaJobs }: { cell: CellLive; areaJobs: JobLive
           <div class="text-xs font-mono font-medium truncate">{cell.criterionId}</div>
         </div>
         <span class={`px-2 py-0.5 text-xs font-semibold tabular-nums shrink-0 ${liveTone(cell)}`}>
-          {cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}*` : cell.state)}
+          {liveStatusLabel(cell, areaJobs, expectedChunks, models)}
         </span>
       </div>
+      <ScorerStatusPills
+        areaJobs={areaJobs}
+        models={models}
+        expectedChunks={expectedChunks}
+        nowMs={nowMs}
+        onFocusJobs={onFocusJobs}
+      />
       {cell.clauses && cell.clauses.length > 0 && (
         <div class="space-y-1">
           {cell.clauses.map((cl) => (
@@ -78,16 +116,6 @@ function LiveCellPreview({ cell, areaJobs }: { cell: CellLive; areaJobs: JobLive
           ))}
         </div>
       )}
-      {areaJobs.length > 0 && (
-        <div class="space-y-1 pt-1 border-t border-stone-200/70 dark:border-stone-800">
-          {areaJobs.slice(0, 3).map((j) => (
-            <div key={j.key} class="flex items-center justify-between gap-2 text-[11px] font-mono">
-              <span class="truncate text-[var(--fg-muted)]">{j.model}</span>
-              <span class="shrink-0 text-[var(--fg)]">{j.status}</span>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -97,13 +125,21 @@ function LiveMatrixSection({
   angles,
   cellList,
   jobList,
+  models,
+  chunksByArea,
+  nowMs,
   onSelectCell,
+  onFocusJobs,
 }: {
   areas: string[];
   angles: string[];
   cellList: CellLive[];
   jobList: JobLive[];
+  models: LiveState["models"];
+  chunksByArea: Record<string, number>;
+  nowMs: number;
   onSelectCell: (id: string) => void;
+  onFocusJobs: (primaryKey: string, highlightKeys: string[]) => void;
 }) {
   return (
     <section class="space-y-2 animate-enter">
@@ -118,16 +154,14 @@ function LiveMatrixSection({
           const cell = cellList.find((c) => c.area === area && c.angle === angle);
           if (!cell) return null;
           const areaJobs = jobsOfArea(jobList, cell.area);
+          const expectedChunks = chunksByArea[cell.area] ?? 1;
           return (
             <GradeTile
               cellId={cell.criterionId}
-              label={
-                cell.grade ??
-                (cell.provisionalGrade ? `${cell.provisionalGrade}*` : (STATE_GLYPH[cell.state] ?? ""))
-              }
+              label={tileLabel(cell, areaJobs, expectedChunks, models)}
               tone={liveTone(cell)}
               settleKey={`${cell.state}:${cell.grade ?? cell.provisionalGrade ?? ""}`}
-              ariaLabel={`${cell.area} ${cell.angle}: ${cell.grade ?? cell.provisionalGrade ?? cell.state}`}
+              ariaLabel={`${cell.area} ${cell.angle}: ${liveStatusLabel(cell, areaJobs, expectedChunks, models)}`}
               title={`${cell.area} · ${cell.angle}`}
               dots={(cell.clauses ?? []).map((cl) => ({
                 id: cl.id,
@@ -139,7 +173,16 @@ function LiveMatrixSection({
                       ? "bg-live-400 animate-breathe"
                       : clauseDotClass(cl.status),
               }))}
-              preview={<LiveCellPreview cell={cell} areaJobs={areaJobs} />}
+              preview={
+                <LiveCellPreview
+                  cell={cell}
+                  areaJobs={areaJobs}
+                  models={models}
+                  expectedChunks={expectedChunks}
+                  nowMs={nowMs}
+                  onFocusJobs={onFocusJobs}
+                />
+              }
               onSelect={() => onSelectCell(cell.criterionId)}
             />
           );
@@ -151,7 +194,15 @@ function LiveMatrixSection({
 
 type LiveState = ReturnType<typeof initialLiveState>;
 
-function ActiveJobsSection({ jobList, nowMs }: { jobList: JobLive[]; nowMs: number }) {
+function ActiveJobsSection({
+  jobList,
+  nowMs,
+  highlightedKeys,
+}: {
+  jobList: JobLive[];
+  nowMs: number;
+  highlightedKeys: ReadonlySet<string>;
+}) {
   if (jobList.length === 0) return null;
   return (
     <section class="space-y-3">
@@ -159,8 +210,16 @@ function ActiveJobsSection({ jobList, nowMs }: { jobList: JobLive[]; nowMs: numb
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {jobList.map((j, i) => {
           const running = j.status === "running" || j.status === "retrying";
+          const highlighted = highlightedKeys.has(j.key);
           return (
-            <div key={j.key} style={{ "--i": i }} class="glass p-4 space-y-3 animate-enter">
+            <div
+              key={j.key}
+              id={`job-${j.key}`}
+              style={{ "--i": i }}
+              class={`glass p-4 space-y-3 animate-enter scroll-mt-6 transition-shadow duration-300 ${
+                highlighted ? "ring-2 ring-live-500" : ""
+              }`}
+            >
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-sm font-medium truncate">
@@ -235,25 +294,11 @@ function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string]
   );
 }
 
-export function LiveRunView({
-  repoSlug,
-  runId,
-  streamUrl,
-  selectedCellId,
-  onSelectCell,
-  onFinished,
-}: LiveRunViewProps) {
+function useLiveStream(streamUrl: string, onFinished: (resolvedRunId?: string) => void): LiveState {
   const [live, setLive] = useState(initialLiveState);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const finishedRef = useRef(onFinished);
   finishedRef.current = onFinished;
   const resolvedIdRef = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    if (live.terminal) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [live.terminal]);
 
   useEffect(() => {
     setLive(initialLiveState());
@@ -285,6 +330,38 @@ export function LiveRunView({
     return () => es.close();
   }, [streamUrl]);
 
+  return live;
+}
+
+export function LiveRunView({
+  repoSlug,
+  runId,
+  streamUrl,
+  selectedCellId,
+  onSelectCell,
+  onFinished,
+}: LiveRunViewProps) {
+  const live = useLiveStream(streamUrl, onFinished);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [highlightedKeys, setHighlightedKeys] = useState<Set<string>>(() => new Set());
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const focusJobs = (primaryKey: string, keys: string[]) => {
+    onSelectCell(null);
+    setHighlightedKeys(new Set(keys));
+    if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => setHighlightedKeys(new Set()), 2600);
+    requestAnimationFrame(() => {
+      document.getElementById(`job-${primaryKey}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
+
+  useEffect(() => {
+    if (live.terminal) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [live.terminal]);
+
   const { tools, cells, jobs, eventLog } = live;
   const cellList = Object.values(cells);
   const areas = [...new Set(cellList.map((c) => c.area))];
@@ -303,13 +380,17 @@ export function LiveRunView({
           angles={angles}
           cellList={cellList}
           jobList={jobList}
+          models={live.models}
+          chunksByArea={live.chunksByArea}
+          nowMs={nowMs}
           onSelectCell={onSelectCell}
+          onFocusJobs={focusJobs}
         />
       ) : (
         !live.runError && <MatrixSkeleton label="Connecting to live audit stream…" />
       )}
 
-      <ActiveJobsSection jobList={jobList} nowMs={nowMs} />
+      <ActiveJobsSection jobList={jobList} nowMs={nowMs} highlightedKeys={highlightedKeys} />
 
       <StaticToolsSection toolList={toolList} />
 
@@ -329,11 +410,15 @@ export function LiveRunView({
           cell={selectedCell}
           stateBadgeClass={liveTone(selectedCell)}
           areaJobs={jobsOfArea(jobList, selectedCell.area)}
+          models={live.models}
+          expectedChunks={live.chunksByArea[selectedCell.area] ?? 1}
+          nowMs={nowMs}
           cellEvents={eventLog.filter(
             (e) =>
               ("criterionId" in e && e.criterionId === selectedCell.criterionId) ||
               ("area" in e && e.area === selectedCell.area),
           )}
+          onFocusJobs={focusJobs}
           onClose={() => onSelectCell(null)}
         />
       )}

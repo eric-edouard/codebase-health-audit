@@ -65,11 +65,25 @@ export function GradeTile({
   onSelect,
 }: GradeTileProps) {
   const btnRef = useRef<HTMLButtonElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const [anchor, setAnchor] = useState<AnchorPos | null>(null);
 
+  const cancelClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
   const openPreview = () => {
+    cancelClose();
     if (!preview || !btnRef.current) return;
     setAnchor(computePopoverAnchor(btnRef.current.getBoundingClientRect()));
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => setAnchor(null), 140);
   };
 
   return (
@@ -80,13 +94,14 @@ export function GradeTile({
         data-cell={cellId}
         aria-label={ariaLabel}
         onClick={() => {
+          cancelClose();
           setAnchor(null);
           onSelect();
         }}
         onMouseEnter={openPreview}
-        onMouseLeave={() => setAnchor(null)}
+        onMouseLeave={scheduleClose}
         onFocus={openPreview}
-        onBlur={() => setAnchor(null)}
+        onBlur={scheduleClose}
         title={preview ? undefined : title}
         class={`group w-full flex flex-col items-center gap-1 cursor-pointer transition duration-200 ${
           muted ? "opacity-35 saturate-50 hover:opacity-90 hover:saturate-100" : ""
@@ -119,12 +134,14 @@ export function GradeTile({
         createPortal(
           <div
             role="tooltip"
+            onMouseEnter={cancelClose}
+            onMouseLeave={scheduleClose}
             style={{
               left: `${anchor.left}px`,
               top: `${anchor.top}px`,
               transform: anchor.placeAbove ? "translate(-50%, -100%)" : "translate(-50%, 0)",
             }}
-            class="fixed z-50 w-80 pointer-events-none bg-[var(--surface-raised)] text-[var(--fg)] p-4 shadow-xl shadow-stone-950/15 dark:shadow-black/50 ring-1 ring-stone-900/8 dark:ring-white/10 text-left space-y-3"
+            class="fixed z-50 w-80 pointer-events-auto bg-[var(--surface-raised)] text-[var(--fg)] p-4 shadow-xl shadow-stone-950/15 dark:shadow-black/50 ring-1 ring-stone-900/8 dark:ring-white/10 text-left space-y-3"
           >
             {preview}
           </div>,
