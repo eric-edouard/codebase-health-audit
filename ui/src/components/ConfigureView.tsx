@@ -78,6 +78,7 @@ function ScopeChips({
             <button
               key={item}
               type="button"
+              aria-pressed={active}
               onClick={() => onToggle(item)}
               class={`px-3 py-1 rounded-full text-xs transition ${
                 active
@@ -418,6 +419,8 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
       const res = await launchAuditRequest(payload);
       if (!res.ok) setError(res.error);
       else onLaunched(res.live);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start audit");
     } finally {
       setLaunching(false);
     }

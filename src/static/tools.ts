@@ -57,7 +57,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: "swiftlint",
     languages: ["swift"],
-    command: () => ["swiftlint", "lint", "--reporter", "json", "--quiet"],
+    command: () => ["swiftlint", "lint", "--no-cache", "--reporter", "json", "--quiet"],
     parse: (stdout) => parseSwiftLintFindings(stdout),
     timeoutMs: 45_000,
   },

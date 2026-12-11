@@ -128,9 +128,11 @@ async function checkGatingCoverage(
   const pkg = pkgRaw ? parseJsonc(pkgRaw) : null;
   const scripts = (pkg?.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<
     string,
-    string
+    unknown
   >;
-  const checkCmd = [scripts.check, scripts.lint, scripts.typecheck].filter(Boolean).join(" && ");
+  const checkCmd = [scripts.check, scripts.lint, scripts.typecheck]
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .join(" && ");
   const tsconfigDirs = await readTsconfigCoverage(repoDir, trackedFiles);
 
   for (const root of roots) {

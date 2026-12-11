@@ -61,10 +61,12 @@ export function runCommandSync(
     cwd: opts.cwd,
     stdio: "ignore",
     timeout: opts.timeoutMs ?? 5_000,
+    killSignal: "SIGKILL",
   });
 }
 
-const SECRET_RE = /(?:Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9_-]{12,}|(?:API_KEY|TOKEN|SECRET)=[^\s'"]+)/gi;
+const SECRET_RE =
+  /(?:https?:\/\/[^/\s:@]+:[^/\s@]+@|Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9_-]{12,}|(?:api_?key|token|secret|password)\s*=\s*[^\s'"]+)/gi;
 
 function redactSecrets(text: string): string {
   return text.replace(SECRET_RE, "[REDACTED]");

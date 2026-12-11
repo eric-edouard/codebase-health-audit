@@ -350,12 +350,13 @@ async function executePipelineBody(
     onUsage: (model, usage) => usageEntries.push({ model, usage }),
   });
   const { merged, unruled } = mergeAllCriteria(activeMap, staticByCriterion, slotA, slotB, rulings);
+  const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const fullMerged = await carryForwardUntouched(
     merged,
     runsDir,
     ctx.slug,
     ctx.runId,
-    Boolean(opts.areas?.length || opts.angles?.length),
+    isPartial,
     ctx.fullMap,
   );
   const totals = await finalizeScoreboard({
