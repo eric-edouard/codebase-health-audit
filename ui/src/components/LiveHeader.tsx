@@ -137,18 +137,18 @@ export function ProgressBar({
 function ModelRow({
   label,
   model,
-  muted,
+  emptyLabel = "—",
 }: {
   label: string;
   model: string | null | undefined;
-  muted?: boolean;
+  emptyLabel?: string;
 }) {
   const parsed = splitModelId(model);
   return (
     <div class="flex items-baseline justify-between gap-2 text-xs min-w-0">
       <span class="text-[var(--fg-muted)] shrink-0">{label}</span>
-      {muted || !model ? (
-        <span class="text-stone-400 dark:text-stone-600 truncate">No broad</span>
+      {!model ? (
+        <span class="text-stone-400 dark:text-stone-600 truncate">{emptyLabel}</span>
       ) : (
         <span class="font-mono text-[var(--fg)] truncate text-right" title={model}>
           {parsed.name}
@@ -166,17 +166,19 @@ interface LiveHeaderProps {
   nowMs: number;
 }
 
+function isCellDone(c: { grade?: string | null; state: string }): boolean {
+  return Boolean(c.grade) || c.state === "settled" || c.state === "failed";
+}
+
 function computeProgress(live: LiveState) {
   const cells = Object.values(live.cells);
   const totalBlocks = cells.length;
-  const doneBlocks = cells.filter(
-    (c) => Boolean(c.grade) || c.state === "settled" || c.state === "failed",
-  ).length;
+  const doneBlocks = cells.filter(isCellDone).length;
   const areaNames = live.areas.length > 0 ? live.areas : [...new Set(cells.map((c) => c.area))];
   const totalAreas = areaNames.length;
   const doneAreas = areaNames.filter((a) => {
     const areaCells = cells.filter((c) => c.area === a);
-    return areaCells.length > 0 && areaCells.every((c) => Boolean(c.grade) || c.state === "settled");
+    return areaCells.length > 0 && areaCells.every(isCellDone);
   }).length;
   const jobs = Object.values(live.jobs);
   const doneJobs = jobs.filter((j) => j.status === "done" || j.status === "failed").length;
@@ -186,12 +188,42 @@ function computeProgress(live: LiveState) {
   return { totalAreas, doneAreas, totalBlocks, doneBlocks, ratio: Math.max(blockRatio, jobRatio * 0.9) };
 }
 
+function TokensCard({ usage, running }: { usage: LiveState["usage"]; running: boolean }) {
+  if (!usage) {
+    return (
+      <div class="glass px-4 py-3 flex items-center justify-between text-xs text-[var(--fg-muted)]">
+        <span>Tokens</span>
+        <span class={running ? "animate-breathe" : ""}>waiting for first scorer…</span>
+      </div>
+    );
+  }
+  const totalIn = usage.inputTokens + usage.cachedInputTokens;
+  return (
+    <div class="glass px-4 py-3 flex flex-col justify-between gap-1.5">
+      <div class="flex items-baseline justify-between gap-2 tabular-nums">
+        <span class="text-base font-semibold">
+          {formatTokens(totalIn)}
+          <span class="text-xs font-normal text-[var(--fg-muted)] ml-1">in</span>
+        </span>
+        <span class="text-base font-semibold">
+          {formatTokens(usage.outputTokens)}
+          <span class="text-xs font-normal text-[var(--fg-muted)] ml-1">out</span>
+        </span>
+      </div>
+      <div class="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+        <span class="text-[var(--fg-muted)]">{formatTokens(usage.cachedInputTokens)} cached</span>
+        <span class="text-[11px] text-[var(--fg-muted)]/70 font-mono">
+          {formatCostUsd(usage.costUsd, usage.estimated)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function LiveHeader({ repoSlug, runId, live, nowMs }: LiveHeaderProps) {
   const displayRunId = live.resolvedRunId ?? runId;
   const prog = computeProgress(live);
   const running = live.terminal === null;
-  const usage = live.usage;
-  const totalIn = usage ? usage.inputTokens + usage.cachedInputTokens : 0;
   const elapsedMs = live.startedAtMs ? Math.max(0, nowMs - live.startedAtMs) : undefined;
   const skipBroad = live.models !== null && !live.models.broad;
 
@@ -266,36 +298,10 @@ export function LiveHeader({ repoSlug, runId, live, nowMs }: LiveHeaderProps) {
         <div class="glass px-4 py-3 space-y-1">
           <ModelRow label="Scorer A" model={live.models?.scorerA} />
           <ModelRow label="Scorer B" model={live.models?.scorerB} />
-          <ModelRow label="Broad" model={live.models?.broad} muted={!live.models?.broad} />
+          <ModelRow label="Broad" model={live.models?.broad} emptyLabel={live.models ? "No broad" : "—"} />
         </div>
 
-        <div class="glass px-4 py-3 flex flex-col justify-between gap-1.5">
-          {usage ? (
-            <>
-              <div class="flex items-baseline justify-between gap-2 tabular-nums">
-                <span class="text-base font-semibold">
-                  {formatTokens(totalIn)}
-                  <span class="text-xs font-normal text-[var(--fg-muted)] ml-1">in</span>
-                </span>
-                <span class="text-base font-semibold">
-                  {formatTokens(usage.outputTokens)}
-                  <span class="text-xs font-normal text-[var(--fg-muted)] ml-1">out</span>
-                </span>
-              </div>
-              <div class="flex items-baseline justify-between gap-2 text-xs tabular-nums">
-                <span class="text-[var(--fg-muted)]">{formatTokens(usage.cachedInputTokens)} cached</span>
-                <span class="text-[11px] text-[var(--fg-muted)]/70 font-mono">
-                  {formatCostUsd(usage.costUsd, usage.estimated)}
-                </span>
-              </div>
-            </>
-          ) : (
-            <div class="flex items-center justify-between text-xs text-[var(--fg-muted)] h-full">
-              <span>Tokens</span>
-              <span class={running ? "animate-breathe" : ""}>waiting for first scorer…</span>
-            </div>
-          )}
-        </div>
+        <TokensCard usage={live.usage} running={running} />
       </div>
 
       {live.runError && (

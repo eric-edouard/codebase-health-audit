@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Grade } from "../../../src/core/schemas";
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
 import type { AuditEvent } from "../../../src/shared/types";
-import { clauseDotClass, gradeBadgeClass } from "../styles";
+import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
 import { type CellLive, type JobLive, LiveCellModal } from "./LiveCellModal";
 import { LiveHeader, ProgressBar } from "./LiveHeader";
 import { applyLiveEvent, initialLiveState } from "./liveEvents";
@@ -44,19 +44,11 @@ function liveTone(cell: CellLive): string {
   return CELL_STATE_STYLE[cell.state] ?? "";
 }
 
-function clauseStatusTone(status: string): string {
-  if (status === "pass") return "text-good-600 dark:text-good-400";
-  if (status === "fail") return "text-bad-600 dark:text-bad-400";
-  if (status === "disputed") return "text-warn-600 dark:text-warn-400";
-  return "text-[var(--fg-muted)]";
+function jobsOfArea(jobList: JobLive[], area: string): JobLive[] {
+  return jobList.filter((j) => j.key.startsWith(`${area}:`) || j.key.startsWith(`${area}-`));
 }
 
 function LiveCellPreview({ cell, areaJobs }: { cell: CellLive; areaJobs: JobLive[] }) {
-  const badgeTone = cell.grade
-    ? gradeBadgeClass(cell.grade as Grade)
-    : cell.provisionalGrade
-      ? `${gradeBadgeClass(cell.provisionalGrade as Grade)} opacity-75`
-      : (CELL_STATE_STYLE[cell.state] ?? "");
   return (
     <div class="space-y-2.5">
       <div class="flex items-start justify-between gap-2">
@@ -66,7 +58,7 @@ function LiveCellPreview({ cell, areaJobs }: { cell: CellLive; areaJobs: JobLive
           </div>
           <div class="text-xs font-mono font-medium truncate">{cell.criterionId}</div>
         </div>
-        <span class={`px-2 py-0.5 text-xs font-semibold tabular-nums shrink-0 ${badgeTone}`}>
+        <span class={`px-2 py-0.5 text-xs font-semibold tabular-nums shrink-0 ${liveTone(cell)}`}>
           {cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}*` : cell.state)}
         </span>
       </div>
@@ -81,7 +73,7 @@ function LiveCellPreview({ cell, areaJobs }: { cell: CellLive; areaJobs: JobLive
                 <span class="text-[var(--fg-muted)] mr-1.5">[{cl.tier}]</span>
                 {cl.id}
               </span>
-              <span class={`shrink-0 ${clauseStatusTone(cl.status)}`}>{cl.status}</span>
+              <span class={`shrink-0 ${clauseTextClass(cl.status)}`}>{cl.status}</span>
             </div>
           ))}
         </div>
@@ -125,9 +117,7 @@ function LiveMatrixSection({
         renderCell={(area, angle) => {
           const cell = cellList.find((c) => c.area === area && c.angle === angle);
           if (!cell) return null;
-          const areaJobs = jobList.filter(
-            (j) => j.key.startsWith(`${cell.area}:`) || j.key.startsWith(`${cell.area}-`),
-          );
+          const areaJobs = jobsOfArea(jobList, cell.area);
           return (
             <GradeTile
               cellId={cell.criterionId}
@@ -336,9 +326,7 @@ export function LiveRunView({
         <LiveCellModal
           cell={selectedCell}
           stateBadgeClass={liveTone(selectedCell)}
-          areaJobs={jobList.filter(
-            (j) => j.key.startsWith(`${selectedCell.area}:`) || j.key.startsWith(`${selectedCell.area}-`),
-          )}
+          areaJobs={jobsOfArea(jobList, selectedCell.area)}
           cellEvents={eventLog.filter(
             (e) =>
               ("criterionId" in e && e.criterionId === selectedCell.criterionId) ||

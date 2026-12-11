@@ -20,6 +20,15 @@ export function clauseDotClass(status: "pass" | "fail" | "pending" | boolean | n
   return "bg-stone-300 dark:bg-stone-600";
 }
 
+export function clauseTextClass(
+  status: "pass" | "fail" | "pending" | "running" | "disputed" | boolean | null,
+): string {
+  if (status === "pass" || status === true) return "text-good-600 dark:text-good-400";
+  if (status === "fail" || status === false) return "text-bad-600 dark:text-bad-400";
+  if (status === "disputed") return "text-warn-600 dark:text-warn-400";
+  return "text-[var(--fg-muted)]";
+}
+
 export function clauseLabel(status: "pass" | "fail" | "pending" | boolean | null): string {
   if (status === "pass" || status === true) return "pass";
   if (status === "fail" || status === false) return "fail";

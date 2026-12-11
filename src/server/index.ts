@@ -251,18 +251,8 @@ async function handleLaunchRun(
   return json({ runId, repoSlug, streamUrl });
 }
 
-async function resolveRunParam(
-  runsDir: string,
-  repoSlug: string,
-  rawRunId: string,
-  mode: "stream" | "detail",
-): Promise<string | null> {
-  if (rawRunId !== "latest") return rawRunId;
-  return resolveLatestRunId(runsDir, repoSlug, mode);
-}
-
 async function handleStreamRoute(runsDir: string, repoSlug: string, rawRunId: string): Promise<Response> {
-  const runId = await resolveRunParam(runsDir, repoSlug, rawRunId, "stream");
+  const runId = rawRunId === "latest" ? await resolveLatestRunId(runsDir, repoSlug) : rawRunId;
   if (!runId) return json({ error: "Run not found" }, 404);
   const runDir = join(runsDir, repoSlug, runId);
   const eventsPath = join(runDir, "events.jsonl");
@@ -273,14 +263,9 @@ async function handleStreamRoute(runsDir: string, repoSlug: string, rawRunId: st
 async function handleCompareRoute(
   runsDir: string,
   repoSlug: string,
-  rawBase: string,
-  rawHead: string,
+  baseId: string,
+  headId: string,
 ): Promise<Response> {
-  const [baseId, headId] = await Promise.all([
-    resolveRunParam(runsDir, repoSlug, rawBase, "detail"),
-    resolveRunParam(runsDir, repoSlug, rawHead, "detail"),
-  ]);
-  if (!baseId || !headId) return json({ error: "Run not found" }, 404);
   const [base, head] = await Promise.all([
     loadRunDetail(runsDir, repoSlug, baseId),
     loadRunDetail(runsDir, repoSlug, headId),
@@ -308,10 +293,11 @@ async function handleRunItemRoutes(pathname: string, runsDir: string): Promise<R
   }
   const detailMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)$/);
   if (detailMatch?.[1] && detailMatch[2]) {
-    const repoSlug = decodeURIComponent(detailMatch[1]);
-    const runId = await resolveRunParam(runsDir, repoSlug, decodeURIComponent(detailMatch[2]), "detail");
-    if (!runId) return json({ error: "Run not found" }, 404);
-    const detail = await loadRunDetail(runsDir, repoSlug, runId);
+    const detail = await loadRunDetail(
+      runsDir,
+      decodeURIComponent(detailMatch[1]),
+      decodeURIComponent(detailMatch[2]),
+    );
     return detail ? json(detail) : json({ error: "Run not found" }, 404);
   }
   return null;

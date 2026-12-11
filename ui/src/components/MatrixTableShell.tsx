@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { createPortal } from "preact/compat";
 import { useRef, useState } from "preact/hooks";
 
 interface MatrixTableShellProps {
@@ -113,34 +114,47 @@ export function GradeTile({
           </span>
         )}
       </button>
-      {anchor && preview && (
-        <div
-          role="tooltip"
-          style={{
-            left: `${anchor.left}px`,
-            top: `${anchor.top}px`,
-            transform: anchor.placeAbove ? "translate(-50%, -100%)" : "translate(-50%, 0)",
-          }}
-          class="fixed z-50 w-80 pointer-events-none bg-[var(--surface-raised)] text-[var(--fg)] p-4 shadow-xl shadow-stone-950/15 dark:shadow-black/50 ring-1 ring-stone-900/8 dark:ring-white/10 text-left space-y-3"
-        >
-          {preview}
-        </div>
-      )}
+      {anchor &&
+        preview &&
+        createPortal(
+          <div
+            role="tooltip"
+            style={{
+              left: `${anchor.left}px`,
+              top: `${anchor.top}px`,
+              transform: anchor.placeAbove ? "translate(-50%, -100%)" : "translate(-50%, 0)",
+            }}
+            class="fixed z-50 w-80 pointer-events-none bg-[var(--surface-raised)] text-[var(--fg)] p-4 shadow-xl shadow-stone-950/15 dark:shadow-black/50 ring-1 ring-stone-900/8 dark:ring-white/10 text-left space-y-3"
+          >
+            {preview}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
 
-/** Compact heatmap shell used by both LiveRunView and ReaderView; generous row separation keeps dots bound to their tile. */
+/** Compact heatmap shell used by both LiveRunView and ReaderView; equal-width angle columns and generous row separation. */
 export function MatrixTableShell({ areas, angles, renderCell }: MatrixTableShellProps) {
+  const minTableWidth = 144 + angles.length * 64;
   return (
     <div class="overflow-x-auto -mx-2 px-2 pb-2">
-      <table class="w-full border-separate border-spacing-x-1.5 border-spacing-y-3.5">
+      <table
+        class="w-full table-fixed border-separate border-spacing-x-1.5 border-spacing-y-3.5"
+        style={{ minWidth: `${minTableWidth}px` }}
+      >
+        <colgroup>
+          <col class="w-36" />
+          {angles.map((a) => (
+            <col key={a} />
+          ))}
+        </colgroup>
         <thead>
           <tr class="text-xs text-[var(--fg-muted)]">
-            <th class="sticky left-0 z-10 w-px bg-[var(--surface)] pr-5" />
+            <th class="sticky left-0 z-10 bg-[var(--surface)] pr-4" />
             {angles.map((a) => (
               <th key={a} class="h-24 md:h-auto px-0 pb-1 font-medium align-bottom text-center">
-                <span class="inline-block [writing-mode:vertical-rl] rotate-180 md:[writing-mode:horizontal-tb] md:rotate-0 whitespace-nowrap">
+                <span class="inline-block [writing-mode:vertical-rl] rotate-180 md:[writing-mode:horizontal-tb] md:rotate-0 truncate max-w-full">
                   {a}
                 </span>
               </th>
@@ -150,7 +164,7 @@ export function MatrixTableShell({ areas, angles, renderCell }: MatrixTableShell
         <tbody>
           {areas.map((area, row) => (
             <tr key={area} class="group/row">
-              <td class="sticky left-0 z-10 bg-[var(--surface)] pr-5 text-[15px] align-top pt-2.5 font-medium whitespace-nowrap transition-colors group-hover/row:text-[var(--fg)] text-stone-700 dark:text-stone-300">
+              <td class="sticky left-0 z-10 bg-[var(--surface)] pr-4 text-[15px] align-top pt-2.5 font-medium truncate transition-colors group-hover/row:text-[var(--fg)] text-stone-700 dark:text-stone-300">
                 {area}
               </td>
               {angles.map((angle, col) => (

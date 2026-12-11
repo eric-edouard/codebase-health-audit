@@ -96,16 +96,11 @@ async function olderRunIds(runsDir: string, repoSlug: string, beforeRunId?: stri
   }
 }
 
-/** Resolve the `"latest"` alias to the newest run folder on disk (with `scoreboard.json` or `events.jsonl`). */
-export async function resolveLatestRunId(
-  runsDir: string,
-  repoSlug: string,
-  mode: "stream" | "detail",
-): Promise<string | null> {
+/** Resolve the `"latest"` stream alias to the newest run folder on disk with an `events.jsonl`. */
+export async function resolveLatestRunId(runsDir: string, repoSlug: string): Promise<string | null> {
   const slugDir = join(runsDir, repoSlug);
-  const targetFile = mode === "stream" ? "events.jsonl" : "scoreboard.json";
   for (const runId of (await olderRunIds(runsDir, repoSlug)).slice(0, 20)) {
-    if (existsSync(join(slugDir, runId, targetFile))) return runId;
+    if (existsSync(join(slugDir, runId, "events.jsonl"))) return runId;
   }
   return null;
 }

@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import type { FixPacket, MergedCriterion } from "../../../src/core/scoreboard-schema";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
-import { clauseDotClass, clauseLabel, gradeBadgeClass } from "../styles";
+import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
 import { GradeTile, MatrixTableShell } from "./MatrixTableShell";
@@ -45,17 +45,7 @@ function ReaderCellPreview({ c }: { c: MergedCriterion }) {
             class="flex items-center justify-between gap-2 bg-stone-100/80 dark:bg-stone-800/60 px-2.5 py-1 text-[11px] font-mono"
           >
             <span class="truncate">{id}</span>
-            <span
-              class={
-                passed === true
-                  ? "text-good-600 dark:text-good-400 shrink-0"
-                  : passed === false
-                    ? "text-bad-600 dark:text-bad-400 shrink-0"
-                    : "text-[var(--fg-muted)] shrink-0"
-              }
-            >
-              {clauseLabel(passed)}
-            </span>
+            <span class={`shrink-0 ${clauseTextClass(passed)}`}>{clauseLabel(passed)}</span>
           </div>
         ))}
       </div>

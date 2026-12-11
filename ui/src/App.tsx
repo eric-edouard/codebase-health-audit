@@ -413,10 +413,7 @@ function useLiveFinished(
       setLiveRun(null);
       void refreshRuns(false).then((list) => {
         const repoList = list.filter((r) => r.repo === repoSlug);
-        const matched =
-          (targetId === "latest" ? repoList[0] : repoList.find((r) => r.runId === targetId)) ??
-          repoList[0] ??
-          null;
+        const matched = repoList.find((r) => r.runId === targetId) ?? repoList[0] ?? null;
         navigateTo({ screen: "reader", run: matched, live: null, cell: null, replace: true });
       });
     },

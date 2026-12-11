@@ -197,6 +197,7 @@
 }
 /* Moving shimmer overlay on ::after so it never collides with tile settle animations and works over any grade fill. */
 @utility live-shimmer {
+  position: relative;
   overflow: hidden;
   &::after {
     content: "";
