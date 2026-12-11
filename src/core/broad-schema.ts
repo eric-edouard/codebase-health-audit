@@ -4,11 +4,11 @@ const CutTagSchema = z.enum(["delete", "yagni", "shrink", "native", "stdlib", "l
 
 export const CutCandidateSchema = z.object({
   tag: CutTagSchema,
-  what: z.string().min(1),
-  replacement: z.string().min(1),
-  paths: z.array(z.string().min(1)).default([]),
+  what: z.string().min(1).max(500),
+  replacement: z.string().min(1).max(500),
+  paths: z.array(z.string().min(1).max(500)).max(200).default([]),
   estimatedLines: z.number().int().nonnegative().max(1_000_000).default(0),
-  estimatedDeps: z.number().int().default(0),
+  estimatedDeps: z.number().int().min(-100).max(100).default(0),
 });
 export type CutCandidate = z.infer<typeof CutCandidateSchema>;
 

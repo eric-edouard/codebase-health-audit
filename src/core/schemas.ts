@@ -13,8 +13,8 @@ const KindSchema = SlugSchema;
 export type Grade = z.infer<typeof GradeSchema>;
 
 export const QuoteSchema = z.object({
-  file: z.string().min(1),
-  text: z.string().min(1),
+  file: z.string().min(1).max(500),
+  text: z.string().min(1).max(2_000),
   line: z.number().int().positive().optional(),
 });
 export type Quote = z.infer<typeof QuoteSchema>;

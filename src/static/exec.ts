@@ -73,7 +73,7 @@ const SECRET_ENV_KEY_RE = /(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL)/i;
 function collectSecretEnvValues(env: Record<string, string | undefined>): string[] {
   const vals: string[] = [];
   for (const [k, v] of Object.entries(env)) {
-    if (v && v.length >= 12 && SECRET_ENV_KEY_RE.test(k)) vals.push(v);
+    if (v && v.length >= 8 && SECRET_ENV_KEY_RE.test(k)) vals.push(v);
   }
   return vals;
 }
