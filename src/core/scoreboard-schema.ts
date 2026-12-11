@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LineageSchema } from "./lineage-schema";
 import { AngleSchema, DefectSchema, GradeSchema, QuoteSchema, TierSchema } from "./schemas";
 import { RunUsageSummarySchema } from "./usage";
 
@@ -30,6 +31,13 @@ const MeasuredResultSchema = z.object({
 });
 export type MeasuredResult = z.infer<typeof MeasuredResultSchema>;
 
+const ResolvedClauseSchema = z.object({
+  id: z.string().min(1),
+  tier: TierSchema,
+  ask: z.string().min(1),
+  firstSeenRunId: z.string().min(1),
+});
+
 const MergedCriterionSchema = z.object({
   id: z.string().min(1),
   area: z.string().min(1),
@@ -43,10 +51,18 @@ const MergedCriterionSchema = z.object({
   disputed: z.boolean(),
   single: z.boolean(),
   checks: z.record(z.string(), z.boolean().nullable()),
+  clauseLineage: z.record(z.string(), LineageSchema).optional(),
+  resolvedClauses: z.array(ResolvedClauseSchema).optional(),
   measured: MeasuredResultSchema.optional(),
   failingClauses: z.array(z.object({ id: z.string().min(1), tier: TierSchema, ask: z.string().min(1) })),
   quotesByClause: z.record(z.string(), z.array(QuoteSchema)),
-  defects: z.array(DefectSchema.extend({ slot: z.enum(["a", "b"]), confirmed: z.boolean() })),
+  defects: z.array(
+    DefectSchema.extend({
+      slot: z.enum(["a", "b"]),
+      confirmed: z.boolean(),
+      lineage: LineageSchema.optional(),
+    }),
+  ),
   a: SlotResultSchema.nullable(),
   b: SlotResultSchema.nullable(),
 });

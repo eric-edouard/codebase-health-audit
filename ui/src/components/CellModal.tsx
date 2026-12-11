@@ -2,11 +2,16 @@ import { GRADES } from "../../../src/core/grades";
 import type { StaticFinding } from "../../../src/core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
 import { scorerLabel } from "../../../src/shared/live-progress";
+import type { RunListEntry } from "../../../src/shared/types";
 import { gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
+import { FixedLineagePill, LineagePill } from "./LineagePill";
 
 interface CellModalProps {
   criterion: MergedCriterion;
   models?: StoredScoreboard["models"];
+  currentRunId?: string;
+  runs?: readonly RunListEntry[];
+  onJumpToRun?: (runId: string) => void;
   staticFindings: StaticFinding[];
   onClose: () => void;
 }
@@ -97,7 +102,17 @@ function CriterionFlags({ criterion }: { criterion: MergedCriterion }) {
   );
 }
 
-function DefectsSection({ defects }: { defects: MergedCriterion["defects"] }) {
+function DefectsSection({
+  defects,
+  currentRunId,
+  runs,
+  onJumpToRun,
+}: {
+  defects: MergedCriterion["defects"];
+  currentRunId?: string;
+  runs: readonly RunListEntry[];
+  onJumpToRun?: (runId: string) => void;
+}) {
   if (defects.length === 0) return null;
   return (
     <section class="space-y-2">
@@ -107,8 +122,14 @@ function DefectsSection({ defects }: { defects: MergedCriterion["defects"] }) {
           <div key={`${d.file}-${i}`} class="bg-bad-500/10 p-4 space-y-1.5">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
               <span class="text-bad-700 dark:text-bad-300 font-medium">{d.file}</span>
-              <span class="text-[var(--fg-muted)]">
-                {d.confirmed ? "confirmed defect" : `reported by scorer ${d.slot.toUpperCase()}`}
+              <span class="flex items-center gap-2 text-[var(--fg-muted)]">
+                <LineagePill
+                  lineage={d.lineage}
+                  currentRunId={currentRunId}
+                  runs={runs}
+                  onJumpToRun={onJumpToRun}
+                />
+                <span>{d.confirmed ? "confirmed defect" : `reported by scorer ${d.slot.toUpperCase()}`}</span>
               </span>
             </div>
             <p class="text-sm text-[var(--fg)]">{d.harm}</p>
@@ -124,7 +145,49 @@ function DefectsSection({ defects }: { defects: MergedCriterion["defects"] }) {
   );
 }
 
-export function CellModal({ criterion, models, staticFindings, onClose }: CellModalProps) {
+function ResolvedClausesSection({
+  resolvedClauses,
+  runs,
+  onJumpToRun,
+}: {
+  resolvedClauses: MergedCriterion["resolvedClauses"];
+  runs: readonly RunListEntry[];
+  onJumpToRun?: (runId: string) => void;
+}) {
+  if (!resolvedClauses || resolvedClauses.length === 0) return null;
+  return (
+    <section class="space-y-2">
+      <h3 class="section-label text-good-700 dark:text-good-300">
+        Fixed in This Audit ({resolvedClauses.length})
+      </h3>
+      <div class="space-y-1.5">
+        {resolvedClauses.map((rc) => (
+          <div
+            key={rc.id}
+            class="bg-good-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <span class="font-mono">
+              <span class="text-[var(--fg-muted)] mr-1.5">[{rc.tier}]</span>
+              {rc.id}
+            </span>
+            <FixedLineagePill firstSeenRunId={rc.firstSeenRunId} runs={runs} onJumpToRun={onJumpToRun} />
+            <p class="basis-full text-sm text-[var(--fg)]">{rc.ask}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function CellModal({
+  criterion,
+  models,
+  currentRunId,
+  runs = [],
+  onJumpToRun,
+  staticFindings,
+  onClose,
+}: CellModalProps) {
   const dialogRef = useDialogFocus(onClose);
   const gradeClass = gradeBadgeClass(criterion.grade);
   const checkEntries = Object.entries(criterion.checks);
@@ -177,7 +240,18 @@ export function CellModal({ criterion, models, staticFindings, onClose }: CellMo
 
         <CriterionFlags criterion={criterion} />
 
-        <DefectsSection defects={criterion.defects} />
+        <DefectsSection
+          defects={criterion.defects}
+          currentRunId={currentRunId}
+          runs={runs}
+          onJumpToRun={onJumpToRun}
+        />
+
+        <ResolvedClausesSection
+          resolvedClauses={criterion.resolvedClauses}
+          runs={runs}
+          onJumpToRun={onJumpToRun}
+        />
 
         {checkEntries.length > 0 ? (
           <section class="space-y-2">
@@ -190,16 +264,26 @@ export function CellModal({ criterion, models, staticFindings, onClose }: CellMo
                   <div key={clauseId} class="bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-2">
                     <div class="flex items-center justify-between gap-2">
                       <span class="font-mono text-xs">{clauseId}</span>
-                      <span
-                        class={`text-xs px-2 py-0.5 ${
-                          passed === true
-                            ? "bg-good-500/15 text-good-700 dark:text-good-300"
-                            : passed === false
-                              ? "bg-bad-500/15 text-bad-700 dark:text-bad-300"
-                              : "bg-stone-200 dark:bg-stone-700 text-[var(--fg-muted)]"
-                        }`}
-                      >
-                        {passed === true ? "pass" : passed === false ? "fail" : "unscored"}
+                      <span class="flex items-center gap-1.5">
+                        {passed === false && (
+                          <LineagePill
+                            lineage={criterion.clauseLineage?.[clauseId]}
+                            currentRunId={currentRunId}
+                            runs={runs}
+                            onJumpToRun={onJumpToRun}
+                          />
+                        )}
+                        <span
+                          class={`text-xs px-2 py-0.5 ${
+                            passed === true
+                              ? "bg-good-500/15 text-good-700 dark:text-good-300"
+                              : passed === false
+                                ? "bg-bad-500/15 text-bad-700 dark:text-bad-300"
+                                : "bg-stone-200 dark:bg-stone-700 text-[var(--fg-muted)]"
+                          }`}
+                        >
+                          {passed === true ? "pass" : passed === false ? "fail" : "unscored"}
+                        </span>
                       </span>
                     </div>
                     {failing && <p class="text-sm text-stone-700 dark:text-stone-300">{failing.ask}</p>}

@@ -1,6 +1,8 @@
 import { useState } from "preact/hooks";
 import type { BroadRead } from "../../../src/core/broad-schema";
 import type { PonytailMarker } from "../../../src/core/schemas";
+import type { RunListEntry } from "../../../src/shared/types";
+import { FixedLineagePill, LineagePill } from "./LineagePill";
 
 const TAG_STYLE: Record<string, string> = {
   delete: "bg-bad-500/15 text-bad-700 dark:text-bad-300",
@@ -19,6 +21,9 @@ interface BroadReadSectionProps {
     freshCount: number;
     totalCount: number;
   } | null;
+  currentRunId?: string;
+  runs?: readonly RunListEntry[];
+  onJumpToRun?: (runId: string) => void;
   markers?: PonytailMarker[];
 }
 
@@ -39,11 +44,17 @@ function formatDepDelta(deps: number): string {
 function CutItem({
   cut,
   writtenDecision,
+  currentRunId,
+  runs,
+  onJumpToRun,
   copied,
   onCopy,
 }: {
   cut: BroadRead["cleanCuts"][number];
   writtenDecision?: string;
+  currentRunId?: string;
+  runs: readonly RunListEntry[];
+  onJumpToRun?: (runId: string) => void;
   copied?: boolean;
   onCopy?: () => void;
 }) {
@@ -60,6 +71,12 @@ function CutItem({
           <span class="text-xs font-mono text-[var(--fg-muted)]">
             -{cut.estimatedLines} lines{formatDepDelta(cut.estimatedDeps)}
           </span>
+          <LineagePill
+            lineage={cut.lineage}
+            currentRunId={currentRunId}
+            runs={runs}
+            onJumpToRun={onJumpToRun}
+          />
         </div>
         <div class="text-xs text-[var(--fg-muted)]">Replacement: {cut.replacement}</div>
         {writtenDecision && (
@@ -82,10 +99,105 @@ function CutItem({
   );
 }
 
-export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadReadSectionProps) {
+function ResolvedRisksSection({
+  risks,
+  runs,
+  onJumpToRun,
+}: {
+  risks: BroadRead["resolvedRisks"];
+  runs: readonly RunListEntry[];
+  onJumpToRun?: (runId: string) => void;
+}) {
+  if (risks.length === 0) return null;
+  return (
+    <details class="space-y-2">
+      <summary class="section-label cursor-pointer select-none text-good-700 dark:text-good-300">
+        Resolved Risks in This Audit ({risks.length})
+      </summary>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+        {risks.map((r) => (
+          <div key={r.id} class="glass p-4 space-y-1.5 opacity-85">
+            <div class="flex items-start justify-between gap-2">
+              <span class="text-sm font-medium">{r.title}</span>
+              <FixedLineagePill firstSeenRunId={r.firstSeenRunId} runs={runs} onJumpToRun={onJumpToRun} />
+            </div>
+            <p class="text-xs text-[var(--fg-muted)] leading-relaxed">{r.resolutionNote}</p>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function SystemicRisksSection({
+  risks,
+  effectiveRunId,
+  runs,
+  onJumpToRun,
+}: {
+  risks: BroadRead["systemicRisks"];
+  effectiveRunId?: string;
+  runs: readonly RunListEntry[];
+  onJumpToRun?: (runId: string) => void;
+}) {
+  if (risks.length === 0) return null;
+  return (
+    <div class="space-y-2.5">
+      <h2 class="section-label">Systemic Risks</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {risks.map((r) => (
+          <div key={r.id ?? r.title} class="glass p-5 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <span class="text-sm font-medium">{r.title}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <LineagePill
+                  lineage={r.lineage}
+                  currentRunId={effectiveRunId}
+                  runs={runs}
+                  onJumpToRun={onJumpToRun}
+                />
+                <span
+                  class={`text-[11px] font-medium px-2 py-0.5 ${
+                    r.severity === "high"
+                      ? "bg-bad-500/15 text-bad-700 dark:text-bad-300"
+                      : r.severity === "medium"
+                        ? "bg-warn-500/15 text-warn-700 dark:text-warn-300"
+                        : "bg-stone-200 dark:bg-stone-800 text-[var(--fg-muted)]"
+                  }`}
+                >
+                  {r.severity}
+                </span>
+              </div>
+            </div>
+            <p class="text-xs text-[var(--fg-muted)] leading-relaxed">{r.summary}</p>
+            {r.areas.length > 0 && (
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                {r.areas.map((a) => (
+                  <span key={a} class="text-[11px] font-mono bg-stone-200/70 dark:bg-stone-800 px-2 py-0.5">
+                    {a}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function BroadReadSection({
+  broadRead,
+  broadMeta,
+  currentRunId,
+  runs = [],
+  onJumpToRun,
+  markers = [],
+}: BroadReadSectionProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const net = broadRead.netSavings;
   const isCarried = Boolean(broadMeta?.carriedFromRunId);
+  const effectiveRunId = broadMeta?.carriedFromRunId ?? currentRunId;
 
   const copyCut = async (key: string, cut: BroadRead["cleanCuts"][number]) => {
     await navigator.clipboard.writeText(formatCutPrompt(cut));
@@ -121,44 +233,14 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
         )}
       </div>
 
-      {broadRead.systemicRisks.length > 0 && (
-        <div class="space-y-2.5">
-          <h2 class="section-label">Systemic Risks</h2>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {broadRead.systemicRisks.map((r) => (
-              <div key={r.title} class="glass p-5 space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-sm font-medium">{r.title}</span>
-                  <span
-                    class={`text-[11px] font-medium px-2 py-0.5 ${
-                      r.severity === "high"
-                        ? "bg-bad-500/15 text-bad-700 dark:text-bad-300"
-                        : r.severity === "medium"
-                          ? "bg-warn-500/15 text-warn-700 dark:text-warn-300"
-                          : "bg-stone-200 dark:bg-stone-800 text-[var(--fg-muted)]"
-                    }`}
-                  >
-                    {r.severity}
-                  </span>
-                </div>
-                <p class="text-xs text-[var(--fg-muted)] leading-relaxed">{r.summary}</p>
-                {r.areas.length > 0 && (
-                  <div class="flex flex-wrap gap-1.5 pt-1">
-                    {r.areas.map((a) => (
-                      <span
-                        key={a}
-                        class="text-[11px] font-mono bg-stone-200/70 dark:bg-stone-800 px-2 py-0.5"
-                      >
-                        {a}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <SystemicRisksSection
+        risks={broadRead.systemicRisks}
+        effectiveRunId={effectiveRunId}
+        runs={runs}
+        onJumpToRun={onJumpToRun}
+      />
+
+      <ResolvedRisksSection risks={broadRead.resolvedRisks} runs={runs} onJumpToRun={onJumpToRun} />
 
       {broadRead.topPriorities.length > 0 && (
         <div class="space-y-2.5">
@@ -188,7 +270,15 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
             {broadRead.cleanCuts.map((c, idx) => {
               const key = `clean-${idx}-${c.what}`;
               return (
-                <CutItem key={key} cut={c} copied={copiedKey === key} onCopy={() => void copyCut(key, c)} />
+                <CutItem
+                  key={key}
+                  cut={c}
+                  currentRunId={effectiveRunId}
+                  runs={runs}
+                  onJumpToRun={onJumpToRun}
+                  copied={copiedKey === key}
+                  onCopy={() => void copyCut(key, c)}
+                />
               );
             })}
           </div>
@@ -200,7 +290,14 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           <h2 class="section-label">Needs Owner Decision ({broadRead.needsOwnerDecision.length})</h2>
           <div class="space-y-2">
             {broadRead.needsOwnerDecision.map((c, idx) => (
-              <CutItem key={`dec-${idx}-${c.what}`} cut={c} writtenDecision={c.writtenDecision} />
+              <CutItem
+                key={`dec-${idx}-${c.what}`}
+                cut={c}
+                writtenDecision={c.writtenDecision}
+                currentRunId={effectiveRunId}
+                runs={runs}
+                onJumpToRun={onJumpToRun}
+              />
             ))}
           </div>
         </div>

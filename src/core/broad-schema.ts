@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LineageSchema } from "./lineage-schema";
 
 const CutTagSchema = z.enum(["delete", "yagni", "shrink", "native", "stdlib", "library"]);
 
@@ -9,6 +10,7 @@ export const CutCandidateSchema = z.object({
   paths: z.array(z.string().min(1).max(500)).max(200).default([]),
   estimatedLines: z.number().int().nonnegative().max(1_000_000).default(0),
   estimatedDeps: z.number().int().min(-100).max(100).default(0),
+  lineage: LineageSchema.optional(),
 });
 export type CutCandidate = z.infer<typeof CutCandidateSchema>;
 
@@ -22,10 +24,24 @@ export const BroadReadSchema = z
     systemicRisks: z
       .array(
         z.object({
+          id: z.string().min(1).optional(),
           title: z.string().min(1),
           severity: z.enum(["high", "medium", "low"]),
           areas: z.array(z.string()).default([]),
           summary: z.string().min(1),
+          lineage: LineageSchema.optional(),
+        }),
+      )
+      .default([]),
+    resolvedRisks: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          title: z.string().min(1),
+          severity: z.enum(["high", "medium", "low"]).default("medium"),
+          areas: z.array(z.string()).default([]),
+          firstSeenRunId: z.string().min(1).optional(),
+          resolutionNote: z.string().min(1),
         }),
       )
       .default([]),

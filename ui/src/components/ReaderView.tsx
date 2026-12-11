@@ -397,6 +397,14 @@ export function ReaderView({
     setTimeout(() => setCopiedId(null), 1800);
   };
 
+  const jumpToRun = (runId: string) => {
+    const target = runs.find((r) => r.runId === runId);
+    if (target) {
+      onSelectCell(null);
+      onSelectRun(target);
+    }
+  };
+
   return (
     <div class="max-w-6xl mx-auto pt-4 pb-12 px-6 lg:px-10 space-y-10">
       <ReaderHeader
@@ -433,6 +441,9 @@ export function ReaderView({
         <BroadReadSection
           broadRead={detail.broadRead}
           broadMeta={detail.broadMeta}
+          currentRunId={shownRun?.runId}
+          runs={runs}
+          onJumpToRun={jumpToRun}
           markers={detail.staticDossier?.markers ?? []}
         />
       )}
@@ -447,6 +458,9 @@ export function ReaderView({
         <CellModal
           criterion={activeCriterion}
           models={detail?.scoreboard?.models}
+          currentRunId={shownRun?.runId}
+          runs={runs}
+          onJumpToRun={jumpToRun}
           staticFindings={(detail?.staticDossier?.findings ?? []).filter(
             (f) => f.angle === activeCriterion.angle,
           )}
