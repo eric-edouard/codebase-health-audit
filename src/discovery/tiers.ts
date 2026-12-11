@@ -72,9 +72,9 @@ export function suitabilityWarnings(selection: {
       `${selection.scorerB.id} is a fast-tier model; it may miss subtle architecture issues as Scorer B.`,
     );
   }
-  if (selection.broad?.tier === "fast") {
+  if (selection.broad && selection.broad.tier !== "top") {
     warnings.push(
-      `${selection.broad.id} is a fast-tier model; Broad Read works best with a top-tier reasoning model.`,
+      `${selection.broad.id} is not a top-tier model; Broad Read works best with a top-tier reasoning model.`,
     );
   }
   return warnings;

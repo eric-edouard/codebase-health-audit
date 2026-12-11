@@ -36,6 +36,11 @@ function writeUrlNav(nav: UrlNavState, replace = false): void {
   else window.history.pushState(null, "", target);
 }
 
+// Stand-in until /api/runs returns the real entry (#17).
+function placeholderRun(repo: string, runId: string): RunListEntry {
+  return { repo, runId, sha: "", at: "", commitUrl: null, passing: 0, counted: 0, fixPacketCount: 0, areas: {} };
+}
+
 export function App() {
   const initialNav = readUrlNav();
   const [dark, setDark] = useState(false);
@@ -52,15 +57,7 @@ export function App() {
   const [runs, setRuns] = useState<RunListEntry[]>([]);
   const [selectedRun, setSelectedRun] = useState<RunListEntry | null>(
     initialNav.view === "run" && initialNav.repo && initialNav.run
-      ? {
-          repo: initialNav.repo,
-          runId: initialNav.run,
-          sha: "",
-          at: "",
-          passing: 0,
-          counted: 0,
-          unruled: 0,
-        }
+      ? placeholderRun(initialNav.repo, initialNav.run)
       : null,
   );
   const [selectedCellId, setSelectedCellId] = useState<string | null>(initialNav.cell);
@@ -150,7 +147,7 @@ export function App() {
       } else if (nav.view === "run" && nav.repo && nav.run) {
         const matched = runs.find((r) => r.repo === nav.repo && r.runId === nav.run);
         setSelectedRun(
-          matched ?? { repo: nav.repo, runId: nav.run, sha: "", at: "", passing: 0, counted: 0, unruled: 0 },
+          matched ?? placeholderRun(nav.repo, nav.run),
         );
         setScreen("reader");
       } else {
@@ -220,8 +217,8 @@ export function App() {
     const mA = discovery.models.find((m) => m.id === scorerA);
     const mB = discovery.models.find((m) => m.id === scorerB);
     const mBroad = discovery.models.find((m) => m.id === broadModel);
-    if (mA && mB && mA.provider === mB.provider) {
-      warnings.push(`Scorer A and Scorer B are both on ${mA.provider}. Cross-provider pairs catch more blind spots.`);
+    if (mA && mB && mA.cli === mB.cli) {
+      warnings.push(`Scorer A and Scorer B are both on ${mA.cli}. Cross-provider pairs catch more blind spots.`);
     }
     if (mA?.tier === "fast" || mB?.tier === "fast") {
       warnings.push("Too low for primary scoring: pick Sonnet / Fable / GPT-6.1-Sol or above.");

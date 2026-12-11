@@ -516,14 +516,6 @@ function emitRunStart(
   }
 }
 
-/**
- * Code-driven audit pipeline (zero LLM runner, zero early orchestrator):
- * 1. Detached git snapshot + 1-click commit URL
- * 2. Parallel zero-pollution ephemeral static engine
- * 3. Import graph extraction (cycles, two-way area pairs, caller blast radius) + <=350k area splitting
- * 4. Dual-provider force-fed LLM scoring + sharded cross-checker + Broad Read (when models provided)
- * 5. Scoreboard + 1-PR Agent Fix Packets + append-only events.jsonl stream
- */
 async function resolveActiveMap(
   opts: RunOptions,
   filteredInitMap: HealthMap | undefined,

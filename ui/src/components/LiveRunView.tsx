@@ -195,6 +195,7 @@ export function LiveRunView({
   const angles = [...new Set(cellList.map((c) => c.angle))];
   const toolList = Object.values(tools);
   const jobList = Object.values(jobs);
+  const selectedCell = selectedCellId ? cells[selectedCellId] : undefined;
 
   return (
     <div class="max-w-5xl mx-auto py-12 px-6 space-y-10">
@@ -341,18 +342,15 @@ export function LiveRunView({
         </div>
       </details>
 
-      {selectedCellId && cells[selectedCellId] && (
+      {selectedCell && (
         <LiveCellModal
-          cell={cells[selectedCellId]}
-          stateBadgeClass={CELL_STATE_STYLE[cells[selectedCellId].state] ?? ""}
+          cell={selectedCell}
+          stateBadgeClass={CELL_STATE_STYLE[selectedCell.state] ?? ""}
           areaJobs={jobList.filter(
-            (j) =>
-              j.key.startsWith(`${cells[selectedCellId].area}:`) ||
-              j.key.startsWith(`${cells[selectedCellId].area}-`),
+            (j) => j.key.startsWith(`${selectedCell.area}:`) || j.key.startsWith(`${selectedCell.area}-`),
           )}
           cellEvents={eventLog.filter(
-            (e) =>
-              e.criterionId === cells[selectedCellId].criterionId || e.area === cells[selectedCellId].area,
+            (e) => e.criterionId === selectedCell.criterionId || e.area === selectedCell.area,
           )}
           onClose={() => onSelectCell(null)}
         />
