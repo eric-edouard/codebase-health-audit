@@ -1,0 +1,189 @@
+import { describe, expect, test } from "bun:test";
+import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../src/core/batches";
+import {
+  allFailingClauses,
+  areaPassRatio,
+  criterionHash,
+  ladder,
+  measuredGrade,
+  worstGrade,
+} from "../src/core/ladder";
+import { mergeCriterion } from "../src/core/merge";
+import { extractQuotesByClause, findQuoteLine } from "../src/core/quotes";
+import type { Criterion } from "../src/core/schemas";
+
+const LABELS = { A: "best", B: "pass", C: "partial", D: "missing", E: "absent" } as const;
+const CHECKS = [
+  { id: "d", grade: "D" as const, ask: "Is D true?" },
+  { id: "c", grade: "C" as const, ask: "Is C true?" },
+  { id: "b", grade: "B" as const, ask: "Is B true?" },
+  { id: "a", grade: "A" as const, ask: "Is A true?" },
+];
+
+const CRIT: Criterion = {
+  id: "core.scale.reads",
+  area: "core",
+  angle: "scale",
+  question: "Are reads bounded?",
+  labels: LABELS,
+  checks: CHECKS,
+};
+
+describe("core/ladder", () => {
+  test("walks D->C->B->A and stops one letter below lowest failing tier", () => {
+    expect(ladder(CHECKS, { d: true, c: true, b: true, a: true })).toBe("A");
+    expect(ladder(CHECKS, { d: true, c: true, b: true, a: false })).toBe("B");
+    expect(ladder(CHECKS, { d: true, c: true, b: false, a: true })).toBe("C");
+    expect(ladder(CHECKS, { d: true, c: false, b: true, a: true })).toBe("D");
+    expect(ladder(CHECKS, { d: false, c: true, b: true, a: true })).toBe("E");
+    expect(ladder(CHECKS, { d: true, c: null, b: false, a: true })).toBeNull();
+  });
+
+  test("surfaces all failing clauses across tiers, not just lowest", () => {
+    const failed = allFailingClauses(CHECKS, { d: false, c: true, b: false, a: false });
+    expect(failed.map((c) => c.id)).toEqual(["d", "b", "a"]);
+  });
+
+  test("computes area pass ratio alongside worst grade and excludes simplicity", () => {
+    expect(worstGrade(["A", "B", "D"])).toBe("D");
+    expect(worstGrade(["A", null])).toBeNull();
+    const ratio = areaPassRatio([
+      { grade: "A", counted: true },
+      { grade: "B", counted: true },
+      { grade: "E", counted: true },
+      { grade: "E", counted: false },
+    ]);
+    expect(ratio).toEqual({ worst: "E", passing: 2, counted: 3 });
+  });
+
+  test("grades measured counts and keeps criterionHash stable across probe tweaks", () => {
+    const measured: Criterion = {
+      ...CRIT,
+      checks: undefined,
+      measured: { command: "echo 3", max: { A: 0, B: 2, C: 5, D: 10, E: 20 } },
+    };
+    expect(measuredGrade(measured, 0)).toBe("A");
+    expect(measuredGrade(measured, 3)).toBe("C");
+    expect(measuredGrade(measured, 99)).toBe("E");
+    expect(measuredGrade(measured, null)).toBeNull();
+
+    const withProbe: Criterion = {
+      ...CRIT,
+      checks: CHECKS.map((c, i) => (i === 0 ? { ...c, probe: { command: "rg foo" } } : c)),
+    };
+    expect(criterionHash(CRIT)).toBe(criterionHash(withProbe));
+  });
+});
+
+describe("core/quotes", () => {
+  test("finds quote line whitespace-insensitively and preserves ALL problem quotes per clause", () => {
+    const src = "const x = 1;\nfunction   readAll(\n  store: Store\n) {\n  return store.all();\n}\n";
+    expect(findQuoteLine(src, "function readAll( store: Store )")).toBe(2);
+    expect(findQuoteLine(src, "not there")).toBeNull();
+
+    const quotes = extractQuotesByClause([
+      { file: "a.ts", verdict: "problem", clause: "b", text: "readAll()" },
+      { file: "b.ts", verdict: "problem", clause: "b", text: "loadEveryRow()" },
+      { file: "a.ts", verdict: "problem", clause: "b", text: "readAll()" },
+      { file: "c.ts", verdict: "fine" },
+    ]);
+    expect(quotes.b).toHaveLength(2);
+    expect(quotes.b?.map((q) => q.file)).toEqual(["a.ts", "b.ts"]);
+  });
+});
+
+describe("core/merge & batches", () => {
+  test("scope globs match nested files under **", () => {
+    expect(matchesAnyGlob("src/a/b.ts", ["src/**"])).toBe(true);
+    expect(matchesAnyGlob("lib/a.ts", ["src/**"])).toBe(false);
+  });
+
+  test("settles lone false via checker ruling and rejects lone pass on A/B", () => {
+    const rawA = {
+      id: CRIT.id,
+      checks: { d: true, c: true, b: false, a: true },
+      rows: [
+        { file: "src/x.ts", verdict: "problem" as const, clause: "b", text: "readAll()" },
+        { file: "src/y.ts", verdict: "problem" as const, clause: "b", text: "scanAll()" },
+      ],
+      why: "two unbounded reads",
+      fix: "add limit",
+    };
+    const rawB = {
+      id: CRIT.id,
+      checks: { d: true, c: true, b: true, a: true },
+      rows: [{ file: "src/x.ts", verdict: "fine" as const }],
+      why: "looks ok",
+      fix: "",
+    };
+
+    const confirmed = mergeCriterion({
+      criterion: CRIT,
+      staticAnswers: {},
+      rawA,
+      rawB,
+      rulings: { "core.scale.reads|b|a": true },
+      previousGrade: "D",
+    });
+    expect(confirmed.record.grade).toBe("C");
+    expect(confirmed.record.trend).toBe("better");
+    expect(confirmed.record.disputed).toBe(true);
+    expect(confirmed.record.quotesByClause.b).toHaveLength(2);
+
+    const lonePass = mergeCriterion({
+      criterion: CRIT,
+      staticAnswers: {},
+      rawA: rawB,
+      rawB: null,
+      rulings: {},
+      previousGrade: null,
+    });
+    expect(lonePass.record.grade).toBeNull();
+  });
+
+  test("groups shared non-hub files into 1-PR Fix Packets with all quotes & callers", () => {
+    const c1 = mergeCriterion({
+      criterion: CRIT,
+      staticAnswers: {},
+      rawA: {
+        id: CRIT.id,
+        checks: { d: false, c: true, b: false, a: true },
+        rows: [
+          { file: "src/a.ts", verdict: "problem", clause: "d", text: "all()" },
+          { file: "src/b.ts", verdict: "problem", clause: "b", text: "noLimit()" },
+        ],
+        why: "bad",
+        fix: "fix",
+      },
+      rawB: {
+        id: CRIT.id,
+        checks: { d: false, c: true, b: false, a: true },
+        rows: [
+          { file: "src/a.ts", verdict: "problem", clause: "d", text: "all()" },
+          { file: "src/b.ts", verdict: "problem", clause: "b", text: "noLimit()" },
+        ],
+        why: "bad",
+        fix: "fix",
+      },
+      rulings: {},
+      previousGrade: null,
+    }).record;
+
+    const packets = buildFixPackets(
+      [c1],
+      ["docs/glossary.md"],
+      { "src/a.ts": ["src/cli.ts"] },
+      { [CRIT.id]: ["bun test"] },
+    );
+    expect(packets).toHaveLength(1);
+    expect(packets[0]?.files).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(packets[0]?.callers).toEqual(["src/cli.ts"]);
+    expect(packets[0]?.failingClauses.map((f) => f.clause)).toEqual(["d", "b"]);
+    const first = packets[0];
+    expect(first).toBeDefined();
+    if (!first) return;
+    const md = formatFixPacketMarkdown(first);
+    expect(md).toContain("src/cli.ts");
+    expect(md).toContain("bun test");
+  });
+});

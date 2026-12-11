@@ -1,0 +1,19 @@
+{
+  "entry": ["test/*.test.ts"],
+  "boundaries": {
+    "zones": [
+      { "name": "core", "patterns": ["src/core/**"] },
+      { "name": "adapters", "patterns": ["src/git/**", "src/discovery/**", "src/static/**", "src/graph/**", "src/llm/**"] },
+      { "name": "engine", "patterns": ["src/engine/**"] },
+      { "name": "cli", "patterns": ["src/cli/**"] },
+      { "name": "tests", "patterns": ["test/**"] }
+    ],
+    "rules": [
+      { "from": "core", "allow": ["core"] },
+      { "from": "adapters", "allow": ["core", "adapters"] },
+      { "from": "engine", "allow": ["core", "adapters", "engine"] },
+      { "from": "cli", "allow": ["core", "adapters", "engine", "cli"] },
+      { "from": "tests", "allow": ["core", "adapters", "engine", "cli", "tests"] }
+    ]
+  }
+}
