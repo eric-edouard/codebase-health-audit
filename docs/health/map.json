@@ -182,7 +182,7 @@
       "checks": [
         { "id": "binary-exclusion", "grade": "D", "ask": "Binary, vendored, and lock files are excluded before token counting." },
         { "id": "bounded-concurrency", "grade": "C", "ask": "Static tools and provider probes use bounded concurrency pools." },
-        { "id": "community-splitter", "grade": "B", "ask": "Oversized areas split into <=350k-token dependency communities." },
+        { "id": "community-splitter", "grade": "B", "ask": "Oversized areas split into dependency communities sized to the scorers' context windows." },
         { "id": "bounded-output-and-timeouts", "grade": "A", "ask": "Every subprocess and prompt builder enforces explicit timeouts and token/size ceilings." }
       ]
     },

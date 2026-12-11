@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
@@ -26,37 +25,32 @@ interface ToolSpec {
   timeoutMs?: number;
 }
 
-function localOrBunx(repoDir: string, bin: string, pkg: string, args: readonly string[]): string[] {
-  const local = join(repoDir, "node_modules", ".bin", bin);
-  return existsSync(local) ? [local, ...args] : ["bunx", pkg, ...args];
-}
-
 const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: "biome",
     languages: ["typescript"],
-    command: (repo) => localOrBunx(repo, "biome", "@biomejs/biome", ["lint", "--reporter=json", "."]),
+    command: () => ["bunx", "@biomejs/biome", "lint", "--reporter=json", "."],
     parse: parseBiomeFindings,
     timeoutMs: 30_000,
   },
   {
     name: "fallow",
     languages: ["typescript"],
-    command: (repo) => localOrBunx(repo, "fallow", "fallow", ["dead-code", "--format", "json"]),
+    command: () => ["bunx", "fallow", "dead-code", "--format", "json"],
     parse: (stdout) => parseFallowFindings(stdout),
     timeoutMs: 30_000,
   },
   {
     name: "fallow-dupes",
     languages: ["typescript"],
-    command: (repo) => localOrBunx(repo, "fallow", "fallow", ["dupes", "--format", "json"]),
+    command: () => ["bunx", "fallow", "dupes", "--format", "json"],
     parse: (stdout) => parseFallowDupesFindings(stdout),
     timeoutMs: 30_000,
   },
   {
     name: "oxlint",
     languages: ["typescript"],
-    command: (repo) => localOrBunx(repo, "oxlint", "oxlint", ["--format", "json", "."]),
+    command: () => ["bunx", "oxlint", "--format", "json", "."],
     parse: (stdout) => parseOxlintFindings(stdout),
     timeoutMs: 30_000,
   },
@@ -154,8 +148,7 @@ export async function runStaticEngine(
 
     const argv = spec.command(repoDir);
     const bin = argv[0] ?? "";
-    const binAvailable = bin.startsWith("/") ? existsSync(bin) : Boolean(Bun.which(bin));
-    if (!binAvailable) {
+    if (!Bun.which(bin)) {
       const skipped: StaticToolRun = {
         tool: spec.name,
         status: "skipped",
