@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { DEFAULT_MAX_CHUNK_TOKENS } from "../core/schemas";
 import type { GraphEdge } from "./digest";
 
 interface SizedFile {
@@ -74,7 +75,7 @@ export function splitAreaIntoChunks(
   areaKey: string,
   files: readonly SizedFile[],
   edges: readonly GraphEdge[],
-  maxTokens = 350_000,
+  maxTokens = DEFAULT_MAX_CHUNK_TOKENS,
 ): AreaChunk[] {
   const total = files.reduce((sum, f) => sum + Math.min(f.tokens, maxTokens), 0);
   if (total <= maxTokens || files.length <= 1) {

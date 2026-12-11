@@ -5,6 +5,7 @@ import { findQuoteLine } from "../core/quotes";
 import {
   CheckerRulingsSchema,
   type Criterion,
+  DEFAULT_MAX_CHUNK_TOKENS,
   type Quote,
   type RawScore,
   RawScoreSchema,
@@ -22,6 +23,54 @@ export interface AreaChunkTask {
   tokens: number;
   prompt: string;
   criteria: Criterion[];
+}
+
+const CLI_MAX_INPUT_CHARS: Record<string, number> = {
+  codex: 1_048_576,
+};
+
+/** Compute the chunk token budget dynamically as a safe share of the selected scorers' capacity (never capping 1M models to 200k). */
+export function resolveEffectiveChunkBudget(
+  scorers: readonly (SelectedModel | undefined)[],
+  explicitMaxTokens?: number,
+): number {
+  if (explicitMaxTokens !== undefined) return explicitMaxTokens;
+  const active = scorers.filter((s): s is SelectedModel => Boolean(s));
+  if (active.length === 0) return DEFAULT_MAX_CHUNK_TOKENS;
+  let budget = Number.POSITIVE_INFINITY;
+  for (const s of active) {
+    const windowSafe = Math.floor(s.model.contextWindow * 0.75);
+    if (windowSafe > 0) budget = Math.min(budget, windowSafe);
+    const cliChars = CLI_MAX_INPUT_CHARS[s.model.cli];
+    if (cliChars) budget = Math.min(budget, Math.floor((cliChars * 0.85) / 4));
+  }
+  return Number.isFinite(budget) ? Math.max(20_000, budget) : DEFAULT_MAX_CHUNK_TOKENS;
+}
+
+/** Pre-flight check: verify every packed chunk fits every scorer's char limit and context window before spending tokens. */
+export function validateChunkPreflight(
+  tasks: readonly AreaChunkTask[],
+  scorers: readonly SelectedModel[],
+): string | null {
+  const issues: string[] = [];
+  for (const task of tasks) {
+    for (const scorer of scorers) {
+      const cliMaxChars = CLI_MAX_INPUT_CHARS[scorer.model.cli];
+      if (cliMaxChars && task.prompt.length > cliMaxChars) {
+        issues.push(
+          `${task.chunkId} (${task.prompt.length.toLocaleString()} chars) exceeds ${scorer.model.id} (${scorer.model.cli}) max input of ${cliMaxChars.toLocaleString()} chars`,
+        );
+      } else if (task.tokens > scorer.model.contextWindow) {
+        issues.push(
+          `${task.chunkId} (~${task.tokens.toLocaleString()} tokens) exceeds ${scorer.model.id} context window of ${scorer.model.contextWindow.toLocaleString()} tokens`,
+        );
+      }
+    }
+  }
+  if (issues.length === 0) return null;
+  const shown = issues.slice(0, 8).join("; ");
+  const more = issues.length > 8 ? ` (+${issues.length - 8} more)` : "";
+  return `Pre-flight chunk size check failed before calling LLMs: ${shown}${more}. Lower maxTokensPerChunk or use a larger-context model.`;
 }
 
 export interface ScoredSlotData {

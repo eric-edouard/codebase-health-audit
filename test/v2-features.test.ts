@@ -11,7 +11,8 @@ import { probeClaudeModels, probeCodexModels } from "../src/discovery/probes-cac
 import { EventLog } from "../src/engine/events";
 import { runAuditPipeline } from "../src/engine/pipeline";
 import { carryForwardUntouched } from "../src/engine/pipeline-settle";
-import { evaluateStaticClauses } from "../src/engine/static-clauses";
+import { resolveEffectiveChunkBudget, validateChunkPreflight } from "../src/engine/scoring";
+import { evaluateMeasuredCriteria, evaluateStaticClauses } from "../src/engine/static-clauses";
 import { compareScoreboards } from "../src/engine/store";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";
@@ -676,5 +677,122 @@ describe("Partial-run carry-forward", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Preflight chunk sizing, resilient grades, and measured criteria", () => {
+  test("dynamic chunk budget scales to model capacity and pre-flight rejects oversized prompts", () => {
+    const millionClaude = {
+      model: {
+        id: "claude-1m",
+        provider: "anthropic",
+        cli: "claude" as const,
+        tier: "top" as const,
+        contextWindow: 1_000_000,
+        defaultEffort: "high" as const,
+        source: "cli" as const,
+      },
+      effort: "high" as const,
+    };
+    const codexModel = {
+      model: {
+        id: "gpt-6.1-sol",
+        provider: "openai",
+        cli: "codex" as const,
+        tier: "middle" as const,
+        contextWindow: 272_000,
+        defaultEffort: "medium" as const,
+        source: "cli" as const,
+      },
+      effort: "medium" as const,
+    };
+    expect(resolveEffectiveChunkBudget([millionClaude, millionClaude])).toBe(750_000);
+    expect(resolveEffectiveChunkBudget([millionClaude, codexModel])).toBe(204_000);
+    expect(resolveEffectiveChunkBudget([millionClaude, codexModel], 300_000)).toBe(300_000);
+
+    const oversized = validateChunkPreflight(
+      [
+        {
+          area: "core",
+          chunkId: "core#1",
+          fileCount: 10,
+          tokens: 270_000,
+          prompt: "x".repeat(1_050_000),
+          criteria: [],
+        },
+      ],
+      [codexModel],
+    );
+    expect(oversized).toContain("core#1");
+    expect(oversized).toContain("1,048,576");
+    expect(
+      validateChunkPreflight(
+        [
+          {
+            area: "core",
+            chunkId: "core#1",
+            fileCount: 10,
+            tokens: 100_000,
+            prompt: "x".repeat(400_000),
+            criteria: [],
+          },
+        ],
+        [codexModel],
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("Resilient grades and measured criteria", () => {
+  test("RawScoreSchema accepts empty checks and preserves valid grades when one grade is malformed", () => {
+    const parsed = RawScoreSchema.safeParse({
+      area: "capture",
+      grades: [
+        { id: "c-empty", checks: {}, rows: [], why: "no applicable files in chunk" },
+        {
+          id: "c-bad",
+          checks: { a: false },
+          rows: [{ file: "a.ts", verdict: "problem" }],
+          why: "missing quote",
+        },
+        { id: "c-good", checks: { a: true }, rows: [], why: "all clear" },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.grades.map((g) => g.id)).toEqual(["c-empty", "c-good"]);
+    }
+  });
+
+  test("evaluateMeasuredCriteria grades measured-only criteria deterministically", async () => {
+    const map = MapSchema.parse({
+      repo: "measured-demo",
+      areas: [{ key: "core", scope: ["src/**"] }],
+      criteria: [
+        {
+          id: "core.size-cap",
+          area: "core",
+          angle: "structure",
+          question: "Count violations",
+          labels: { A: "0", B: "1-2", C: "3-5", D: "6-10", E: ">10" },
+          measured: { command: "echo 2", max: { A: 0, B: 2, C: 5, D: 10, E: 20 } },
+        },
+      ],
+    });
+    const grades = await evaluateMeasuredCriteria(map, process.cwd());
+    expect(grades["core.size-cap"]).toBe("B");
+    const crit = map.criteria[0];
+    if (!crit) throw new Error("missing criterion");
+    const merged = mergeCriterion({
+      criterion: crit,
+      staticAnswers: {},
+      measuredGrade: grades["core.size-cap"],
+      rawA: null,
+      rawB: null,
+      rulings: {},
+      previousGrade: null,
+    });
+    expect(merged.record.grade).toBe("B");
+    expect(merged.record.single).toBe(false);
   });
 });

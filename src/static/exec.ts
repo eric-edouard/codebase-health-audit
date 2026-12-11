@@ -118,7 +118,7 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
     });
 
     if (child.pid) liveGroups.add(child.pid);
-    const maxBytes = 20 * 1024 * 1024;
+    const maxBytes = 64 * 1024 * 1024;
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
@@ -140,7 +140,7 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
         stderr: timedOut
           ? `exceeded ${Math.round(timeoutMs / 1000)}s`
           : overflowed
-            ? "output exceeded 20MB cap"
+            ? "output exceeded 64MB cap"
             : rawStderr,
         timedOut,
         durationMs: Math.round(performance.now() - start),

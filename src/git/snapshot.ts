@@ -1,6 +1,6 @@
-import { rmSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { extname } from "node:path";
+import { existsSync, lstatSync, rmSync, unlinkSync } from "node:fs";
+import { lstat, rm, symlink, unlink } from "node:fs/promises";
+import { extname, join } from "node:path";
 import { registerShutdownHook, runCommand, runCommandSync } from "../static/exec";
 
 const BINARY_OR_VENDORED_EXTS = new Set([
@@ -35,8 +35,18 @@ const BINARY_OR_VENDORED_RE =
 
 const activeWorktrees = new Map<string, string>();
 
+function unlinkNodeModulesSync(dest: string): void {
+  const nm = join(dest, "node_modules");
+  try {
+    if (lstatSync(nm).isSymbolicLink()) unlinkSync(nm);
+  } catch {
+    // not present or already removed
+  }
+}
+
 function cleanupActiveWorktreesSync(): void {
   for (const [dest, repo] of activeWorktrees.entries()) {
+    unlinkNodeModulesSync(dest);
     runCommandSync(["git", "-C", repo, "worktree", "remove", "--force", dest], {
       cwd: repo,
       timeoutMs: 5_000,
@@ -110,6 +120,11 @@ export async function createWorktreeSnapshot(repo: string, dest: string, sha: st
   activeWorktrees.set(dest, repo);
   try {
     await git(repo, ["worktree", "add", "-q", "--detach", dest, sha]);
+    const srcNodeModules = join(repo, "node_modules");
+    const destNodeModules = join(dest, "node_modules");
+    if (existsSync(srcNodeModules) && !existsSync(destNodeModules)) {
+      await symlink(srcNodeModules, destNodeModules, "dir").catch(() => {});
+    }
   } catch (err) {
     activeWorktrees.delete(dest);
     throw err;
@@ -118,6 +133,9 @@ export async function createWorktreeSnapshot(repo: string, dest: string, sha: st
 
 export async function removeWorktreeSnapshot(repo: string, dest: string): Promise<void> {
   try {
+    const destNodeModules = join(dest, "node_modules");
+    const st = await lstat(destNodeModules).catch(() => null);
+    if (st?.isSymbolicLink()) await unlink(destNodeModules).catch(() => {});
     await runCommand(["git", "-C", repo, "worktree", "remove", "--force", dest], {
       cwd: repo,
       timeoutMs: 15_000,

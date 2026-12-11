@@ -6,6 +6,7 @@ import type { MergedCriterion, SlotResult } from "./scoreboard-schema";
 interface MergeCriterionInput {
   criterion: Criterion;
   staticAnswers: Record<string, boolean | null>;
+  measuredGrade?: Grade | null;
   rawA: RawScore["grades"][number] | null;
   rawB: RawScore["grades"][number] | null;
   rulings: Record<string, boolean>;
@@ -102,8 +103,8 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     if (combined.length > 0) quotesByClause[check.id] = combined;
   }
 
-  let grade = ladder(checks, merged);
-  let single = grade !== null && ladder(checks, proven) !== grade;
+  let grade = checks.length > 0 ? ladder(checks, merged) : (input.measuredGrade ?? null);
+  let single = checks.length > 0 && grade !== null && ladder(checks, proven) !== grade;
   if (single && isPassing(grade)) {
     grade = null;
     single = false;

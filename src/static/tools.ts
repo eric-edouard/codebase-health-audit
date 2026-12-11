@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
@@ -25,32 +26,37 @@ interface ToolSpec {
   timeoutMs?: number;
 }
 
+function localOrBunx(repoDir: string, bin: string, pkg: string, args: readonly string[]): string[] {
+  const local = join(repoDir, "node_modules", ".bin", bin);
+  return existsSync(local) ? [local, ...args] : ["bunx", pkg, ...args];
+}
+
 const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: "biome",
     languages: ["typescript"],
-    command: () => ["bunx", "@biomejs/biome", "lint", "--reporter=json", "."],
+    command: (repo) => localOrBunx(repo, "biome", "@biomejs/biome", ["lint", "--reporter=json", "."]),
     parse: parseBiomeFindings,
     timeoutMs: 30_000,
   },
   {
     name: "fallow",
     languages: ["typescript"],
-    command: () => ["bunx", "fallow", "dead-code", "--format", "json"],
+    command: (repo) => localOrBunx(repo, "fallow", "fallow", ["dead-code", "--format", "json"]),
     parse: (stdout) => parseFallowFindings(stdout),
     timeoutMs: 30_000,
   },
   {
     name: "fallow-dupes",
     languages: ["typescript"],
-    command: () => ["bunx", "fallow", "dupes", "--format", "json"],
+    command: (repo) => localOrBunx(repo, "fallow", "fallow", ["dupes", "--format", "json"]),
     parse: (stdout) => parseFallowDupesFindings(stdout),
     timeoutMs: 30_000,
   },
   {
     name: "oxlint",
     languages: ["typescript"],
-    command: () => ["bunx", "oxlint", "--format", "json", "."],
+    command: (repo) => localOrBunx(repo, "oxlint", "oxlint", ["--format", "json", "."]),
     parse: (stdout) => parseOxlintFindings(stdout),
     timeoutMs: 30_000,
   },
@@ -148,7 +154,8 @@ export async function runStaticEngine(
 
     const argv = spec.command(repoDir);
     const bin = argv[0] ?? "";
-    if (!Bun.which(bin)) {
+    const binAvailable = bin.startsWith("/") ? existsSync(bin) : Boolean(Bun.which(bin));
+    if (!binAvailable) {
       const skipped: StaticToolRun = {
         tool: spec.name,
         status: "skipped",
@@ -170,7 +177,7 @@ export async function runStaticEngine(
       parseError !== null ||
       (res.exitCode !== 0 && !res.stdout.trim()) ||
       (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
-    const reason = parseError ?? (res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}`);
+    const reason = parseError ?? (res.stderr.trim().slice(0, 2_000) || `exit ${res.exitCode}`);
     const summary: StaticToolRun = {
       tool: spec.name,
       status: failed ? "failed" : "done",

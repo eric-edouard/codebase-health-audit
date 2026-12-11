@@ -1,7 +1,7 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { matchesAnyGlob } from "../core/batches";
-import type { HealthMap, StaticDossier } from "../core/schemas";
+import { DEFAULT_MAX_CHUNK_TOKENS, type HealthMap, type StaticDossier } from "../core/schemas";
 import { type GraphEdge, summarizeGraph } from "../graph/digest";
 import { extractImportEdges } from "../graph/edges";
 import { splitAreaIntoChunks } from "../graph/splitter";
@@ -111,7 +111,9 @@ export async function prepareAreaChunks(
       .filter((e) => areaFileSet.has(e.to) && testFileRe.test(e.from) && !areaFileSet.has(e.from))
       .map((e) => e.from);
     const sized = await measureFiles(srcDir, [...new Set([...areaFiles, ...relatedTests])]);
-    const chunks = splitAreaIntoChunks(area.key, sized, edges, opts.maxTokensPerChunk ?? 350_000);
+    const chunkBudget = opts.maxTokensPerChunk ?? DEFAULT_MAX_CHUNK_TOKENS;
+    const splitBudget = Math.max(1, chunkBudget - Math.min(15_000, Math.floor(chunkBudget * 0.12)));
+    const chunks = splitAreaIntoChunks(area.key, sized, edges, splitBudget);
     chunksByArea[area.key] = chunks.map((c) => ({ id: c.id, fileCount: c.files.length, tokens: c.tokens }));
 
     if (chunks.length > 1) {
@@ -125,15 +127,17 @@ export async function prepareAreaChunks(
     }
 
     if (!opts.staticOnly) {
+      const llmCriteria = map.criteria.filter((c) => c.area === area.key && (c.checks?.length ?? 0) > 0);
+      if (llmCriteria.length === 0) continue;
       const areaTasks = await packAreaTasks({
         areaKey: area.key,
         srcDir,
         promptsDir,
         chunks,
-        criteria: map.criteria.filter((c) => c.area === area.key),
+        criteria: llmCriteria,
         tracked,
         staticFindings: staticDossier.findings,
-        maxTokensPerChunk: opts.maxTokensPerChunk,
+        maxTokensPerChunk: chunkBudget,
       });
       tasks.push(...areaTasks);
     }
