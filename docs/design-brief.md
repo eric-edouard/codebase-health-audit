@@ -99,16 +99,19 @@ Clicking any **grid cell**, **criterion row**, **running worker**, or **static t
 
 ---
 
-## 6. Secondary Views (Explicit Requirements)
+## 6. Secondary Views & High-Impact ("Wow Factor") Features
 
 1. **Static Engine View:** Cards/table for each tool (`Fallow`, `Biome`, `Oxlint`, `ast-grep`, `Qlty`, `SwiftLint`, `Periphery`, `Ruff`, `graphify`) showing status (`running`, `done`, `skipped — no Swift files`, `failed`), duration, and expandable findings list.
-2. **Fix Batches View:** Ordered list of **1-PR batches** (worst grade first). Each card shows: worst grade pill, list of criteria fixed together, shared files count, and a "Copy prompt / files" button.
-3. **Library Swaps (Reinvented Wheels) View:** Cards for each web-verified `replace` recommendation: recommended library + link, estimated `linesDeleted`, files replaced, migration effort, and adoption/last-release metadata.
-4. **Broad Read View:** Clean typographic rendering of:
+2. **Fix Batches View + "1-Click Agent Fix Packet":** Ordered list of **1-PR batches** (worst grade first). Each card shows: worst grade pill, **projected score lift** (e.g. `Lifts 3 criteria · 96 → 99 passing`), all failing `file:line` sites (never just 1), blast radius (callers from `graphify`), exact verification command, and a **"Copy Agent Fix Packet"** button that copies a complete, self-contained prompt for any coding agent.
+3. **Area Pass-Ratio Micro-Badges:** Every area row in the Grid and Left Rail shows both the `worst()` letter AND its pass fraction (e.g. `E · 9/10 B+` vs `E · 1/10 B+`) with a tiny stacked health bar, so a single outlier is visually distinct from a systemic mess.
+4. **Interactive Dependency & Cycle Mini-Map (`graphify`):** Clicking a `modularity` failure or two-way area pair shows a clean visual diagram of the illegal import arrows and SCC cycles (hover to see exact `file -> file` edges).
+5. **Run-over-Run Progress Sparkline & Impact Simulator:** Header sparkline showing passing % climbing across historical runs (`readings.jsonl`), plus interactive checkboxes on Fix Batches/Top 3 Moves to preview *"If we land these 3 PRs, score jumps from 51% → 66%"*.
+6. **Library Swaps (Reinvented Wheels) View:** Cards for each web-verified `replace` recommendation: recommended library + link, estimated `linesDeleted`, files replaced, migration effort, and adoption/last-release metadata.
+7. **Broad Read View:** Clean typographic rendering of:
    - **Folder Tree Verdict** (`sound` or `needs moves`) with side-by-side before/after tree diff.
    - **Top 3 Highest-Leverage Moves** (numbered highlight cards).
    - **Cross-Area Themes & Convention Winners**.
-5. **Errors & Reliability Panel (surfaced prominently if count > 0):**
+8. **Errors & Reliability Panel (surfaced prominently if count > 0):**
    - Lists any failed static tool, scorer validation retry (with exact error), timed-out worker, or unruled checker claim — never buried or silent.
 
 ---

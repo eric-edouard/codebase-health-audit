@@ -36,6 +36,22 @@ Analysis of Life's 210 criteria (946 clauses) showed **78% of clauses currently 
 - **Retire mechanical LLM criteria** once covered by the baked-in static engine (e.g. 100% of `gating` presence checks, ~70% of `modularity` import/surface checks, file caps, naming, dead code, clone detection).
 - **Keep & sharpen semantic LLM criteria (~12–25% of current count):** domain separation of concerns, simplicity/over-engineering, doc/prompt accuracy, subtle scale/hot-path invariants (`O(all-history)` scans, unbounded caches), and web-verified reinvented wheels.
 
+### Four architecture gaps to close in v2
+1. **Dedicated `security` angle:** least-privilege capability scopes, stale-request/replay validation, secret handling, boundary schema parsing (no longer buried inside `server`).
+2. **First-class `reliability` checks:** silent error swallowing (`try?`), stuck locks/overlapping jobs, missing release verification & rollback, quota/budget bypasses.
+3. **Cross-area E2E flow pass:** feed `graphify` cross-area edges + contract pairs into a dedicated pass so 2-area bugs (e.g. server option IDs hardcoded in iOS, mismatched release scripts) don't fall between per-area scorers.
+4. **Rich `static-dossier.json` handoff:** static analyzers emit hotspots, clone clusters, effect leaks, and shallow-dir scores directly into the force-fed LLM prompts so scorers start with X-ray vision.
+
+---
+
+## 1b. Scoring System & Agent-Handoff Overhaul ("Fix-Ready Audits")
+Auditing `health.py` and Life's `scoreboard.json` revealed why builder agents struggle to fix findings on the first try:
+- **Fix quote overwrite bug (`health.py`):** `g["quotes"]` currently maps `clause -> single quote`, silently dropping all other violating files when a clause fails in multiple places. Store **all** problem rows per clause (`clause -> list[quote]`) so a builder fixes all 12 sites in one PR instead of playing whack-a-mole.
+- **Show all failing tiers on the ladder (not just the lowest):** when `D` fails (`E`), also surface every failing `C`, `B`, and `A` clause so a builder can jump `E → B` in one pass.
+- **Area progress fraction alongside `worst()`:** show both the worst letter and pass ratio (e.g. `E · 9/10 B+` vs `E · 1/10 B+`) so one outlier doesn't look identical to a burning subsystem.
+- **Machine-readable Agent Fix Packets (`<run>/batches/batch-NN.md` + JSON):** every Fix Batch outputs a self-contained handoff with: (1) every violating `file:line` + verbatim quote, (2) every failing clause to satisfy, (3) exact verification command (gate/probe/test), (4) `graphify` caller/blast-radius list, and (5) projected grade lift (`E→B`, `+N passing`).
+- **Severity / effort tagging:** distinguish `quick surgical fix` vs `cross-file refactor` vs `anchor question (needs owner)` so agents and humans pick highest-leverage moves first.
+
 ---
 
 ## 2. Framework-Agnostic & T3-Agnostic Architecture
