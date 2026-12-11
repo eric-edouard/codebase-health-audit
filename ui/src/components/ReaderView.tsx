@@ -41,6 +41,7 @@ function MatrixCell({
       }))}
       title={isCarried ? `${c.question} (carried from previous run)` : c.question}
       settleKey={c.grade ?? "?"}
+      ariaLabel={`${c.area} ${c.angle}: ${c.grade ?? "not assessed"}`}
       muted={isCarried}
       emphasized={hasCarried && !isCarried}
       defect={c.defects.some((d) => d.confirmed)}

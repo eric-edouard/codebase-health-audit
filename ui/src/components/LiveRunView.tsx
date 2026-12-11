@@ -71,6 +71,7 @@ function LiveMatrixSection({
               }
               tone={liveTone(cell)}
               settleKey={`${cell.state}:${cell.grade ?? cell.provisionalGrade ?? ""}`}
+              ariaLabel={`${cell.area} ${cell.angle}: ${cell.grade ?? cell.provisionalGrade ?? cell.state}`}
               title={
                 cell.provisionalGrade && !cell.grade
                   ? `Provisional static: ${cell.provisionalGrade} · ${cell.state} (click to inspect live)`
@@ -227,14 +228,7 @@ export function LiveRunView({
   }, [live.terminal]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onSelectCell(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onSelectCell]);
-
-  useEffect(() => {
+    setLive(initialLiveState());
     const es = new EventSource(streamUrl);
     es.onmessage = (msg) => {
       const ev = JSON.parse(msg.data) as AuditEvent;
@@ -291,10 +285,10 @@ export function LiveRunView({
           {doneSummary ? ` · ${doneSummary}` : ""}
           {live.usage ? ` · ${formatUsageSummary(live.usage)}` : ""}
         </p>
-        {!live.terminal && live.startedAtMs && (
+        {!live.terminal && live.startedAtMs && live.estimates?.totalMs && (
           <ProgressBar
             elapsedMs={Math.max(0, nowMs - live.startedAtMs)}
-            expectedMs={live.estimates?.totalMs ?? Math.max(60_000, jobList.length * 45_000)}
+            expectedMs={live.estimates.totalMs}
           />
         )}
         {runError && <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-sm">{runError}</div>}

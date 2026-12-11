@@ -464,7 +464,7 @@ export function App() {
           onSelectCell={(cell) => navigateTo({ screen: "reader", cell })}
           onSelectRun={(run) => navigateTo({ screen: "reader", run, cell: null })}
           onOpenLiveRun={() => navigateTo({ screen: "running", cell: null })}
-          onStartNewRun={() => navigateTo({ screen: "configure", cell: null })}
+          onStartNewRun={() => navigateTo({ screen: discovery ? "configure" : "discovering", cell: null })}
         />
       )}
     </div>

@@ -19,8 +19,15 @@ export const QuoteSchema = z.object({
 });
 export type Quote = z.infer<typeof QuoteSchema>;
 
+const SafeClauseKeySchema = z
+  .string()
+  .min(1)
+  .refine((k) => k !== "__proto__" && k !== "constructor" && k !== "prototype", {
+    message: "Invalid clause identifier",
+  });
+
 const ClauseCheckSchema = z.object({
-  id: z.string().min(1),
+  id: SafeClauseKeySchema,
   grade: TierSchema,
   ask: z.string().min(1),
   measured: z.object({ command: z.string().min(1), slow: z.boolean().optional() }).optional(),
@@ -48,6 +55,9 @@ const CriterionSchema = z
       .optional(),
     from: z.array(z.string().min(1)).optional(),
   })
+  .refine((c) => Boolean(c.checks || c.measured), {
+    message: "Every criterion must define checks or measured evaluation",
+  })
   .refine(
     (c) => !c.checks || (c.checks.some((ch) => ch.grade === "A") && c.checks.some((ch) => ch.grade === "B")),
     { message: "Every check-based criterion must define at least one A check and one B check" },
@@ -65,17 +75,31 @@ const AreaSchema = z.object({
   owns: z.array(z.string().min(1)).optional(),
 });
 
-export const MapSchema = z.object({
-  repo: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
-  exclude: z.array(z.string().min(1)).default([]),
-  hubs: z.array(z.string().min(1)).default([]),
-  setup: z.string().min(1).optional(),
-  inbox: z
-    .array(z.object({ command: z.string().min(1), why: z.string().min(1), from: z.string().min(1) }))
-    .default([]),
-  areas: z.array(AreaSchema),
-  criteria: z.array(CriterionSchema),
-});
+export const MapSchema = z
+  .object({
+    repo: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+    exclude: z.array(z.string().min(1)).default([]),
+    hubs: z.array(z.string().min(1)).default([]),
+    setup: z.string().min(1).optional(),
+    inbox: z
+      .array(z.object({ command: z.string().min(1), why: z.string().min(1), from: z.string().min(1) }))
+      .default([]),
+    areas: z.array(AreaSchema),
+    criteria: z.array(CriterionSchema),
+  })
+  .refine((m) => new Set(m.areas.map((a) => a.key)).size === m.areas.length, {
+    message: "Area keys must be unique",
+  })
+  .refine((m) => new Set(m.criteria.map((c) => c.id)).size === m.criteria.length, {
+    message: "Criterion ids must be unique",
+  })
+  .refine(
+    (m) => {
+      const areaKeys = new Set(m.areas.map((a) => a.key));
+      return m.criteria.every((c) => areaKeys.has(c.area));
+    },
+    { message: "Every criterion area must reference a declared area key" },
+  );
 export type HealthMap = z.infer<typeof MapSchema>;
 
 const StaticFindingSchema = z.object({
@@ -115,13 +139,6 @@ export const StaticDossierSchema = z.object({
 });
 export type StaticDossier = z.infer<typeof StaticDossierSchema>;
 
-const SafeClauseKeySchema = z
-  .string()
-  .min(1)
-  .refine((k) => k !== "__proto__" && k !== "constructor" && k !== "prototype", {
-    message: "Invalid clause identifier",
-  });
-
 const RawRowSchema = z.discriminatedUnion("verdict", [
   z.object({
     file: z.string().min(1),
@@ -139,7 +156,7 @@ const RawRowSchema = z.discriminatedUnion("verdict", [
 
 const RawGradeSchema = z.object({
   id: z.string().min(1),
-  checks: z.record(z.string(), z.boolean().nullable()),
+  checks: z.record(SafeClauseKeySchema, z.boolean().nullable()),
   rows: z.array(RawRowSchema),
   why: z.string().min(1),
   fix: z.string().default(""),
@@ -154,11 +171,11 @@ export const DefectSchema = z.object({
 
 export const RawScoreSchema = z.object({
   area: z.string().min(1),
-  grades: z.array(RawGradeSchema),
+  grades: z.array(RawGradeSchema).min(1),
   defects: z.array(DefectSchema).default([]),
   cuts: z.array(CutCandidateSchema).default([]),
   conventions: z
-    .array(z.object({ topic: z.string(), rule: z.string(), examples: z.string().default("") }))
+    .array(z.object({ topic: z.string().min(1), rule: z.string().min(1), examples: z.string().default("") }))
     .default([]),
 });
 export type RawScore = z.infer<typeof RawScoreSchema>;

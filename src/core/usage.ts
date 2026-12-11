@@ -90,7 +90,7 @@ export function summarizeRunUsage(
 ): RunUsageSummary | undefined {
   if (entries.length === 0) return undefined;
   let total = emptyUsage();
-  const byModel: Record<string, TokenUsage> = {};
+  const byModel: Record<string, TokenUsage> = Object.create(null);
   for (const { model, usage } of entries) {
     total = addUsage(total, usage);
     byModel[model] = addUsage(byModel[model] ?? emptyUsage(), usage);

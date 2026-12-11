@@ -7,7 +7,7 @@ import { mergeCriterion } from "../src/core/merge";
 import { MapSchema, RawScoreSchema } from "../src/core/schemas";
 import type { StoredScoreboard } from "../src/core/scoreboard-schema";
 import { summarizeRunUsage } from "../src/core/usage";
-import { probeCodexModels } from "../src/discovery/probes";
+import { probeClaudeModels, probeCodexModels } from "../src/discovery/probes";
 import { EventLog } from "../src/engine/events";
 import { runAuditPipeline } from "../src/engine/pipeline";
 import { carryForwardUntouched } from "../src/engine/pipeline-settle";
@@ -576,6 +576,17 @@ describe("Token usage, CLI envelopes, probes, and EventLog resilience", () => {
         ["claude-opus-5-5", "top"],
         ["gpt-6.1-sol", "middle"],
         ["gpt-5-mini", "fast"],
+      ]);
+
+      await writeFile(join(dir, "models_cache.json"), "{broken json");
+      await writeFile(join(dir, "config.toml"), 'model = "gpt-6.1-sol"\n');
+      expect((await probeCodexModels(dir, "openai")).map((m) => m.id)).toEqual(["gpt-6.1-sol"]);
+
+      await mkdir(join(dir, "cache/model-catalog"), { recursive: true });
+      await writeFile(join(dir, "cache/model-catalog/bad.json"), "{not json");
+      await writeFile(join(dir, "settings.json"), JSON.stringify({ model: "claude-sonnet-5-5" }));
+      expect((await probeClaudeModels(dir, "anthropic", "p")).map((m) => m.id)).toEqual([
+        "p::claude-sonnet-5-5",
       ]);
 
       const logPath = join(dir, "events.jsonl");

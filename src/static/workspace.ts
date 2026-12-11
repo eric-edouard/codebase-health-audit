@@ -128,9 +128,11 @@ async function checkGatingCoverage(
   const pkg = pkgRaw ? parseJsonc(pkgRaw) : null;
   const scripts = (pkg?.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<
     string,
-    string
+    unknown
   >;
-  const checkCmd = [scripts.check, scripts.lint, scripts.typecheck].filter(Boolean).join(" && ");
+  const checkCmd = [scripts.check, scripts.lint, scripts.typecheck]
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .join(" && ");
   const tsconfigDirs = await readTsconfigCoverage(repoDir, trackedFiles);
 
   for (const root of roots) {
@@ -230,18 +232,4 @@ export async function runWorkspaceStaticChecks(
     checkDuplicateTypes(repoDir, trackedFiles),
   ]);
   return [...gating, ...dupTypes];
-}
-
-/** Build a compact directory tree + cross-root finding summary for the workspace area prompt. */
-export function buildWorkspaceSummary(trackedFiles: readonly string[]): string {
-  const byDir = new Map<string, number>();
-  for (const f of trackedFiles) {
-    const parts = f.split("/");
-    const dir = parts.length <= 1 ? "." : parts.slice(0, Math.min(2, parts.length - 1)).join("/");
-    byDir.set(dir, (byDir.get(dir) ?? 0) + 1);
-  }
-  const treeLines = [...byDir.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([dir, count]) => `- ${dir}/ (${count} file${count === 1 ? "" : "s"})`);
-  return ["## Repository Folder Structure (compact tree)", ...treeLines].join("\n");
 }

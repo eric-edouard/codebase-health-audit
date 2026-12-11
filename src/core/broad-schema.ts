@@ -53,8 +53,27 @@ export const BroadReadSchema = z
     limits: z.string().default(""),
   })
   .transform((raw) => {
-    const byLinesDesc = <T extends { estimatedLines: number; what: string }>(a: T, b: T) =>
-      b.estimatedLines - a.estimatedLines || a.what.localeCompare(b.what);
+    const byLinesDesc = <
+      T extends {
+        tag: string;
+        estimatedLines: number;
+        what: string;
+        paths: string[];
+        replacement: string;
+        estimatedDeps: number;
+        writtenDecision?: string;
+      },
+    >(
+      a: T,
+      b: T,
+    ) =>
+      b.estimatedLines - a.estimatedLines ||
+      a.what.localeCompare(b.what) ||
+      a.tag.localeCompare(b.tag) ||
+      a.paths.join(",").localeCompare(b.paths.join(",")) ||
+      a.replacement.localeCompare(b.replacement) ||
+      a.estimatedDeps - b.estimatedDeps ||
+      (a.writtenDecision ?? "").localeCompare(b.writtenDecision ?? "");
     const cleanCuts = [...raw.cleanCuts].sort(byLinesDesc);
     const needsOwnerDecision = [...raw.needsOwnerDecision].sort(byLinesDesc);
     const cleanLines = cleanCuts.reduce((s, c) => s + c.estimatedLines, 0);

@@ -298,12 +298,11 @@ async function initRunContext(opts: RunOptions) {
   return { fullMap, filteredInitMap, scopedOpts, slug, runId, runDir, srcDir, events };
 }
 
-async function executePipelineBody(
+async function prepareRunArtifacts(
   opts: RunOptions,
   ctx: Awaited<ReturnType<typeof initRunContext>>,
   runsDir: string,
-  startedAt: number,
-): Promise<RunOutcome> {
+) {
   const sha = await resolveHeadSha(opts.repo, opts.ref ?? "HEAD");
   const commitUrl = await resolveCommitUrl(opts.repo, sha);
   const estimates = await estimateRunTimings(runsDir, ctx.slug, ctx.runId);
@@ -339,6 +338,36 @@ async function executePipelineBody(
     ctx.events,
     runOpts,
   );
+  return {
+    sha,
+    commitUrl,
+    activeMap,
+    runOpts,
+    staticDossier,
+    graphSummary,
+    staticByCriterion,
+    chunksByArea,
+    tasks,
+  };
+}
+
+async function executePipelineBody(
+  opts: RunOptions,
+  ctx: Awaited<ReturnType<typeof initRunContext>>,
+  runsDir: string,
+  startedAt: number,
+): Promise<RunOutcome> {
+  const {
+    sha,
+    commitUrl,
+    activeMap,
+    runOpts,
+    staticDossier,
+    graphSummary,
+    staticByCriterion,
+    chunksByArea,
+    tasks,
+  } = await prepareRunArtifacts(opts, ctx, runsDir);
   const usageEntries: Array<{ model: string; usage: TokenUsage }> = [];
   const { slotA, slotB, rulings } = await runLlmStages({
     runOpts,
@@ -350,12 +379,13 @@ async function executePipelineBody(
     onUsage: (model, usage) => usageEntries.push({ model, usage }),
   });
   const { merged, unruled } = mergeAllCriteria(activeMap, staticByCriterion, slotA, slotB, rulings);
+  const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const fullMerged = await carryForwardUntouched(
     merged,
     runsDir,
     ctx.slug,
     ctx.runId,
-    Boolean(opts.areas?.length || opts.angles?.length),
+    isPartial,
     ctx.fullMap,
   );
   const totals = await finalizeScoreboard({
@@ -403,6 +433,10 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
     });
     throw err;
   } finally {
-    await removeWorktreeSnapshot(opts.repo, ctx.srcDir);
+    try {
+      await removeWorktreeSnapshot(opts.repo, ctx.srcDir);
+    } catch {
+      // best-effort snapshot cleanup after run completes
+    }
   }
 }

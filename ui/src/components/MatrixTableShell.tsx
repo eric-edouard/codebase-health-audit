@@ -18,6 +18,7 @@ interface GradeTileProps {
   tone: string;
   dots: TileDot[];
   title: string;
+  ariaLabel: string;
   /** Changing this replays the settle animation (live state or grade changes). */
   settleKey?: string;
   muted?: boolean;
@@ -33,6 +34,7 @@ export function GradeTile({
   tone,
   dots,
   title,
+  ariaLabel,
   settleKey,
   muted,
   emphasized,
@@ -43,6 +45,7 @@ export function GradeTile({
     <button
       type="button"
       data-cell={cellId}
+      aria-label={ariaLabel}
       onClick={onSelect}
       title={title}
       class={`group inline-flex flex-col items-center gap-1 p-0.5 transition duration-300 ${

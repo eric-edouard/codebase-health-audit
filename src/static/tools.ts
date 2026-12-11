@@ -57,7 +57,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: "swiftlint",
     languages: ["swift"],
-    command: () => ["swiftlint", "lint", "--reporter", "json", "--quiet"],
+    command: () => ["swiftlint", "lint", "--no-cache", "--reporter", "json", "--quiet"],
     parse: (stdout) => parseSwiftLintFindings(stdout),
     timeoutMs: 45_000,
   },
@@ -168,6 +168,7 @@ export async function runStaticEngine(
     const failed =
       res.timedOut ||
       parseError !== null ||
+      (res.exitCode !== 0 && !res.stdout.trim()) ||
       (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
     const reason = parseError ?? (res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}`);
     const summary: StaticToolRun = {
