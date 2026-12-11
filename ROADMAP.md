@@ -74,6 +74,7 @@ Auditing `health.py` and Life's `scoreboard.json` revealed why builder agents st
 ## 3. Live Visual Web UI (`localhost`)
 - Replace terminal-only progress with a thin, auto-launched local web UI (Preact + Vite).
 - Stream live progress continuously via SSE/WebSocket as static analyzers, area scorers, checker batches, and verdicts land — no waiting 20+ minutes in the dark.
+- **Run history & 1-click commit links:** compare any two runs side by side with dates and commit SHAs, plus 1-click links to the exact commit (e.g. GitHub commit URL) to inspect the codebase state when that audit ran.
 
 ---
 
