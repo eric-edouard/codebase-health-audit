@@ -1,6 +1,6 @@
 import type { TokenUsage } from "../../../src/core/usage";
 import type { AuditEvent } from "../../../src/shared/types";
-import { modalBackdropKeyDown, useDialogFocus } from "../styles";
+import { clauseTextClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
 
 interface ClauseDot {
   id: string;
@@ -96,19 +96,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
                     <span class="text-stone-600 dark:text-stone-400 mr-2">[{cl.tier}]</span>
                     {cl.id}
                   </span>
-                  <span
-                    class={
-                      cl.status === "pass"
-                        ? "text-good-600 dark:text-good-400"
-                        : cl.status === "fail"
-                          ? "text-bad-600 dark:text-bad-400"
-                          : cl.status === "disputed"
-                            ? "text-warn-600 dark:text-warn-400"
-                            : "text-stone-600 dark:text-stone-400"
-                    }
-                  >
-                    {cl.status}
-                  </span>
+                  <span class={clauseTextClass(cl.status)}>{cl.status}</span>
                 </div>
               ))}
             </div>

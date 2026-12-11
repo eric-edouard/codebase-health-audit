@@ -11,6 +11,7 @@ import {
   defaultRunsDir,
   listRuns,
   loadRunDetail,
+  resolveLatestRunId,
   resolveRepoSlug,
 } from "../engine/store";
 import { runStreamUrl, suitabilityWarnings } from "../shared/policy";
@@ -250,31 +251,46 @@ async function handleLaunchRun(
   return json({ runId, repoSlug, streamUrl });
 }
 
+async function handleStreamRoute(runsDir: string, repoSlug: string, rawRunId: string): Promise<Response> {
+  const runId = rawRunId === "latest" ? await resolveLatestRunId(runsDir, repoSlug) : rawRunId;
+  if (!runId) return json({ error: "Run not found" }, 404);
+  const runDir = join(runsDir, repoSlug, runId);
+  const eventsPath = join(runDir, "events.jsonl");
+  if (!existsSync(runDir) && !existsSync(eventsPath)) return json({ error: "Run not found" }, 404);
+  return streamEventsFile(eventsPath);
+}
+
+async function handleCompareRoute(
+  runsDir: string,
+  repoSlug: string,
+  baseId: string,
+  headId: string,
+): Promise<Response> {
+  const [base, head] = await Promise.all([
+    loadRunDetail(runsDir, repoSlug, baseId),
+    loadRunDetail(runsDir, repoSlug, headId),
+  ]);
+  if (!base?.scoreboard || !head?.scoreboard) return json({ error: "Run not found" }, 404);
+  return json(compareScoreboards(baseId, base.scoreboard, headId, head.scoreboard));
+}
+
 async function handleRunItemRoutes(pathname: string, runsDir: string): Promise<Response | null> {
   if (pathname.split("/").some((p) => unsafeSegment(decodeURIComponent(p)))) {
     return json({ error: "Invalid run path" }, 400);
   }
   const streamMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/stream$/);
   if (streamMatch?.[1] && streamMatch[2]) {
-    const runDir = join(runsDir, decodeURIComponent(streamMatch[1]), decodeURIComponent(streamMatch[2]));
-    const eventsPath = join(runDir, "events.jsonl");
-    if (!existsSync(runDir) && !existsSync(eventsPath)) return json({ error: "Run not found" }, 404);
-    return streamEventsFile(eventsPath);
+    return handleStreamRoute(runsDir, decodeURIComponent(streamMatch[1]), decodeURIComponent(streamMatch[2]));
   }
-
   const compareMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/compare\/([^/]+)$/);
   if (compareMatch?.[1] && compareMatch[2] && compareMatch[3]) {
-    const repoSlug = decodeURIComponent(compareMatch[1]);
-    const baseId = decodeURIComponent(compareMatch[2]);
-    const headId = decodeURIComponent(compareMatch[3]);
-    const [base, head] = await Promise.all([
-      loadRunDetail(runsDir, repoSlug, baseId),
-      loadRunDetail(runsDir, repoSlug, headId),
-    ]);
-    if (!base?.scoreboard || !head?.scoreboard) return json({ error: "Run not found" }, 404);
-    return json(compareScoreboards(baseId, base.scoreboard, headId, head.scoreboard));
+    return handleCompareRoute(
+      runsDir,
+      decodeURIComponent(compareMatch[1]),
+      decodeURIComponent(compareMatch[2]),
+      decodeURIComponent(compareMatch[3]),
+    );
   }
-
   const detailMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)$/);
   if (detailMatch?.[1] && detailMatch[2]) {
     const detail = await loadRunDetail(
@@ -284,7 +300,6 @@ async function handleRunItemRoutes(pathname: string, runsDir: string): Promise<R
     );
     return detail ? json(detail) : json({ error: "Run not found" }, 404);
   }
-
   return null;
 }
 

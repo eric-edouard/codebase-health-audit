@@ -156,14 +156,14 @@ function TopNav({
   onOpenRuns: () => void;
 }) {
   return (
-    <div class="fixed top-5 right-6 z-40 flex items-center gap-2">
+    <nav class="max-w-6xl mx-auto px-6 lg:px-10 pt-4 flex items-center justify-end gap-2">
       {liveRun && screen !== "running" && (
         <button
           type="button"
           onClick={onOpenLive}
-          class="bg-live-500/12 text-live-700 dark:text-live-300 px-3.5 py-1.5 text-sm font-medium flex items-center gap-2 hover:bg-live-500/20 transition"
+          class="bg-live-500/12 text-live-700 dark:text-live-300 px-3 py-1.5 text-xs font-medium flex items-center gap-2 hover:bg-live-500/20 transition cursor-pointer"
         >
-          <span class="w-1.5 h-1.5 bg-live-500 animate-pulse" />
+          <span class="w-1.5 h-1.5 bg-live-500 animate-breathe" />
           Live Run
         </button>
       )}
@@ -171,7 +171,7 @@ function TopNav({
         <button
           type="button"
           onClick={onOpenRuns}
-          class="px-3.5 py-1.5 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition"
+          class="px-3 py-1.5 text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition cursor-pointer"
         >
           Previous Runs ({runsCount})
         </button>
@@ -179,11 +179,11 @@ function TopNav({
       <button
         type="button"
         onClick={onToggleDark}
-        class="px-3.5 py-1.5 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition"
+        class="px-3 py-1.5 text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition cursor-pointer"
       >
         {dark ? "Light" : "Dark"}
       </button>
-    </div>
+    </nav>
   );
 }
 
@@ -257,10 +257,18 @@ function useDiscoveryStream(onReady: (payload: DiscoveryPayload) => void) {
   return { probing, providers, discovery, error };
 }
 
+function findRunByNav(runs: RunListEntry[], repo: string | null, run: string | null): RunListEntry | null {
+  if (!run) return null;
+  if (run === "latest") {
+    return repo ? (runs.find((r) => r.repo === repo) ?? null) : (runs[0] ?? null);
+  }
+  return runs.find((r) => (!repo || r.repo === repo) && r.runId === run) ?? null;
+}
+
 function pickRunFromNav(runs: RunListEntry[], selectFirst: boolean): RunListEntry | null {
   const url = readUrlNav();
-  if (url.view === "run" && url.repo && url.run) {
-    return runs.find((r) => r.repo === url.repo && r.runId === url.run) ?? null;
+  if (url.view === "run" && url.run) {
+    return findRunByNav(runs, url.repo, url.run);
   }
   return selectFirst ? (runs[0] ?? null) : null;
 }
@@ -316,8 +324,8 @@ function usePopStateSync(opts: {
       if (nav.view === "live" && nav.repo && nav.run) {
         setLiveRun(initialLiveOf(nav));
         setScreen("running");
-      } else if (nav.view === "run" && nav.repo && nav.run) {
-        setSelectedRun(runs.find((r) => r.repo === nav.repo && r.runId === nav.run) ?? null);
+      } else if (nav.view === "run" && nav.run) {
+        setSelectedRun(findRunByNav(runs, nav.repo, nav.run));
         setScreen("reader");
       } else {
         setScreen(hasDiscovery ? "configure" : "discovering");
@@ -380,6 +388,39 @@ function useNavigateTo(
   );
 }
 
+function currentRepoOf(
+  screen: Screen,
+  liveRun: LiveRunRef | null,
+  selectedRun: RunListEntry | null,
+  discovery: DiscoveryPayload | null,
+): string | null {
+  if (screen === "running") return liveRun?.repoSlug ?? null;
+  if (screen === "reader") return selectedRun?.repo ?? null;
+  return discovery?.repoSlug ?? null;
+}
+
+function useLiveFinished(
+  liveRun: LiveRunRef | null,
+  setLiveRun: (l: LiveRunRef | null) => void,
+  refreshRuns: (selectFirst?: boolean) => Promise<RunListEntry[]>,
+  navigateTo: (next: NavUpdate) => void,
+) {
+  return useCallback(
+    (resolvedRunId?: string) => {
+      if (!liveRun) return;
+      const targetId = resolvedRunId ?? liveRun.runId;
+      const { repoSlug } = liveRun;
+      setLiveRun(null);
+      void refreshRuns(false).then((list) => {
+        const repoList = list.filter((r) => r.repo === repoSlug);
+        const matched = repoList.find((r) => r.runId === targetId) ?? repoList[0] ?? null;
+        navigateTo({ screen: "reader", run: matched, live: null, cell: null, replace: true });
+      });
+    },
+    [liveRun, setLiveRun, refreshRuns, navigateTo],
+  );
+}
+
 export function App() {
   const initialNav = readUrlNav();
   const { dark, toggleDark } = useDarkMode();
@@ -394,7 +435,6 @@ export function App() {
   );
   const { probing, providers, discovery, error } = useDiscoveryStream(onDiscoveryReady);
   const { runs, runsLoaded, runsError, refreshRuns } = useRunList(setLiveRun, setSelectedRun);
-
   const navigateTo = useNavigateTo(
     { selectedRun, liveRun, selectedCellId },
     { setScreen, setSelectedRun, setLiveRun, setSelectedCellId },
@@ -409,17 +449,18 @@ export function App() {
     setScreen,
   });
 
+  const currentRepo = currentRepoOf(screen, liveRun, selectedRun, discovery);
+  const scopedRuns = currentRepo ? runs.filter((r) => r.repo === currentRepo) : runs;
   const latestRepoRun = discovery ? (runs.find((r) => r.repo === discovery.repoSlug) ?? null) : null;
+  const handleLiveFinished = useLiveFinished(liveRun, setLiveRun, refreshRuns, navigateTo);
 
-  const handleLiveFinished = useCallback(() => {
-    if (!liveRun) return;
-    const { runId, repoSlug } = liveRun;
-    setLiveRun(null);
-    void refreshRuns(false).then((list) => {
-      const matched = list.find((r) => r.runId === runId && r.repo === repoSlug) ?? list[0] ?? null;
-      navigateTo({ screen: "reader", run: matched, live: null, cell: null, replace: true });
-    });
-  }, [liveRun, refreshRuns, navigateTo]);
+  const openScopedRuns = () => {
+    const target =
+      (selectedRun && (!currentRepo || selectedRun.repo === currentRepo) ? selectedRun : null) ??
+      scopedRuns[0] ??
+      null;
+    if (target) navigateTo({ screen: "reader", run: target, cell: null });
+  };
 
   return (
     <div class="min-h-screen bg-[var(--surface)] text-[var(--fg)] transition-colors">
@@ -427,10 +468,10 @@ export function App() {
         dark={dark}
         screen={screen}
         liveRun={liveRun}
-        runsCount={runs.length}
+        runsCount={scopedRuns.length}
         onToggleDark={toggleDark}
         onOpenLive={() => navigateTo({ screen: "running", cell: null })}
-        onOpenRuns={() => navigateTo({ screen: "reader", run: selectedRun ?? runs[0] ?? null, cell: null })}
+        onOpenRuns={openScopedRuns}
       />
       {runsError && (
         <div class="max-w-5xl mx-auto px-6 pt-4 text-xs text-bad-700 dark:text-bad-300">

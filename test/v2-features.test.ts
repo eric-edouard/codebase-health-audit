@@ -13,7 +13,7 @@ import { runAuditPipeline } from "../src/engine/pipeline";
 import { carryForwardUntouched } from "../src/engine/pipeline-settle";
 import { resolveEffectiveChunkBudget, validateChunkPreflight } from "../src/engine/scoring";
 import { evaluateMeasuredCriteria, evaluateStaticClauses } from "../src/engine/static-clauses";
-import { compareScoreboards } from "../src/engine/store";
+import { compareScoreboards, resolveLatestRunId } from "../src/engine/store";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";
 import { parseCliEnvelope } from "../src/llm/envelope";
@@ -794,5 +794,20 @@ describe("Resilient grades and measured criteria", () => {
     });
     expect(merged.record.grade).toBe("B");
     expect(merged.record.single).toBe(false);
+  });
+
+  test("resolveLatestRunId resolves the latest stream alias to the newest events.jsonl", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-latest-"));
+    try {
+      await mkdir(join(dir, "life/2026-12-11T10-00-00-000Z"), { recursive: true });
+      await writeFile(join(dir, "life/2026-12-11T10-00-00-000Z/events.jsonl"), "");
+      await mkdir(join(dir, "life/2026-12-11T22-00-00-000Z"), { recursive: true });
+      await writeFile(join(dir, "life/2026-12-11T22-00-00-000Z/events.jsonl"), "");
+
+      expect(await resolveLatestRunId(dir, "life")).toBe("2026-12-11T22-00-00-000Z");
+      expect(await resolveLatestRunId(dir, "missing")).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

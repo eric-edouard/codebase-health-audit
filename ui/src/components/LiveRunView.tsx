@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Grade } from "../../../src/core/schemas";
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
 import type { AuditEvent } from "../../../src/shared/types";
-import { clauseDotClass, gradeBadgeClass } from "../styles";
-import { type CellLive, LiveCellModal } from "./LiveCellModal";
+import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
+import { type CellLive, type JobLive, LiveCellModal } from "./LiveCellModal";
+import { LiveHeader, ProgressBar } from "./LiveHeader";
 import { applyLiveEvent, initialLiveState } from "./liveEvents";
 import { GradeTile, MatrixTableShell } from "./MatrixTableShell";
 
@@ -13,20 +14,20 @@ interface LiveRunViewProps {
   streamUrl: string;
   selectedCellId: string | null;
   onSelectCell: (criterionId: string | null) => void;
-  onFinished: () => void;
+  onFinished: (resolvedRunId?: string) => void;
 }
 
-/** Tone for cells that have no grade yet; graded and provisional cells use the grade ramp. */
+/** Live cell tones; active/provisional cells use a moving shimmer overlay (::after) over their flat fill. */
 const CELL_STATE_STYLE: Record<string, string> = {
   queued: "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/70",
-  "static-running": "bg-stone-200/60 dark:bg-stone-800/70 live-shimmer",
-  "static-pass": "bg-good-100 text-good-800 dark:bg-good-900 dark:text-good-200",
-  "static-fail": "bg-bad-500/15 text-bad-600 dark:text-bad-300",
-  "scorer-a": "bg-live-500/10 text-live-700 dark:text-live-300 live-shimmer",
-  "scorer-b": "bg-live-500/10 text-live-700 dark:text-live-300 live-shimmer",
-  "cross-checking": "bg-warn-500/15 text-warn-700 dark:text-warn-300 live-shimmer",
+  "static-running": "bg-stone-200/80 text-[var(--fg-muted)] dark:bg-stone-800 live-shimmer",
+  "static-pass": "bg-good-100 text-good-800 dark:bg-good-500/20 dark:text-good-300",
+  "static-fail": "bg-bad-600/15 text-bad-700 dark:text-bad-300",
+  "scorer-a": "bg-stone-200/90 text-[var(--fg)] dark:bg-stone-800 live-shimmer",
+  "scorer-b": "bg-stone-200/90 text-[var(--fg)] dark:bg-stone-800 live-shimmer",
+  "cross-checking": "bg-warn-100 text-warn-800 dark:bg-warn-500/25 dark:text-warn-200 live-shimmer",
   settled: "bg-stone-200/60 dark:bg-stone-800/70",
-  failed: "bg-bad-500/15 text-bad-600 dark:text-bad-300",
+  failed: "bg-bad-600/15 text-bad-700 dark:text-bad-300",
 };
 
 const STATE_GLYPH: Record<string, string> = {
@@ -38,30 +39,85 @@ const STATE_GLYPH: Record<string, string> = {
 
 function liveTone(cell: CellLive): string {
   if (cell.grade) return gradeBadgeClass(cell.grade as Grade);
-  if (cell.provisionalGrade) return `${gradeBadgeClass(cell.provisionalGrade as Grade)} opacity-60`;
+  if (cell.provisionalGrade)
+    return `${gradeBadgeClass(cell.provisionalGrade as Grade)} opacity-75 live-shimmer`;
   return CELL_STATE_STYLE[cell.state] ?? "";
+}
+
+function jobsOfArea(jobList: JobLive[], area: string): JobLive[] {
+  return jobList.filter((j) => j.key.startsWith(`${area}:`) || j.key.startsWith(`${area}-`));
+}
+
+function LiveCellPreview({ cell, areaJobs }: { cell: CellLive; areaJobs: JobLive[] }) {
+  return (
+    <div class="space-y-2.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[11px] font-medium text-[var(--fg-muted)]">
+            {cell.area} · {cell.angle}
+          </div>
+          <div class="text-xs font-mono font-medium truncate">{cell.criterionId}</div>
+        </div>
+        <span class={`px-2 py-0.5 text-xs font-semibold tabular-nums shrink-0 ${liveTone(cell)}`}>
+          {cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}*` : cell.state)}
+        </span>
+      </div>
+      {cell.clauses && cell.clauses.length > 0 && (
+        <div class="space-y-1">
+          {cell.clauses.map((cl) => (
+            <div
+              key={cl.id}
+              class="flex items-center justify-between gap-2 bg-stone-100/80 dark:bg-stone-800/60 px-2.5 py-1 text-[11px] font-mono"
+            >
+              <span class="truncate">
+                <span class="text-[var(--fg-muted)] mr-1.5">[{cl.tier}]</span>
+                {cl.id}
+              </span>
+              <span class={`shrink-0 ${clauseTextClass(cl.status)}`}>{cl.status}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {areaJobs.length > 0 && (
+        <div class="space-y-1 pt-1 border-t border-stone-200/70 dark:border-stone-800">
+          {areaJobs.slice(0, 3).map((j) => (
+            <div key={j.key} class="flex items-center justify-between gap-2 text-[11px] font-mono">
+              <span class="truncate text-[var(--fg-muted)]">{j.model}</span>
+              <span class="shrink-0 text-[var(--fg)]">{j.status}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function LiveMatrixSection({
   areas,
   angles,
   cellList,
+  jobList,
   onSelectCell,
 }: {
   areas: string[];
   angles: string[];
   cellList: CellLive[];
+  jobList: JobLive[];
   onSelectCell: (id: string) => void;
 }) {
   return (
-    <section class="space-y-3 animate-enter">
-      <h2 class="section-label">Live Matrix</h2>
+    <section class="space-y-2 animate-enter">
+      <div class="flex items-center justify-between gap-2 section-label">
+        <span>Live Matrix</span>
+        <span class="text-xs font-normal">Hover to preview · click for full live log</span>
+      </div>
       <MatrixTableShell
         areas={areas}
         angles={angles}
         renderCell={(area, angle) => {
           const cell = cellList.find((c) => c.area === area && c.angle === angle);
           if (!cell) return null;
+          const areaJobs = jobsOfArea(jobList, cell.area);
           return (
             <GradeTile
               cellId={cell.criterionId}
@@ -72,21 +128,18 @@ function LiveMatrixSection({
               tone={liveTone(cell)}
               settleKey={`${cell.state}:${cell.grade ?? cell.provisionalGrade ?? ""}`}
               ariaLabel={`${cell.area} ${cell.angle}: ${cell.grade ?? cell.provisionalGrade ?? cell.state}`}
-              title={
-                cell.provisionalGrade && !cell.grade
-                  ? `Provisional static: ${cell.provisionalGrade} · ${cell.state} (click to inspect live)`
-                  : `${cell.state} (click to inspect live)`
-              }
+              title={`${cell.area} · ${cell.angle}`}
               dots={(cell.clauses ?? []).map((cl) => ({
                 id: cl.id,
                 title: `${cl.tier}: ${cl.id} (${cl.status})`,
                 class:
                   cl.status === "disputed"
-                    ? "bg-warn-400 animate-pulse"
+                    ? "bg-warn-500 animate-breathe"
                     : cl.status === "running"
-                      ? "bg-live-400 animate-pulse"
+                      ? "bg-live-400 animate-breathe"
                       : clauseDotClass(cl.status),
               }))}
+              preview={<LiveCellPreview cell={cell} areaJobs={areaJobs} />}
               onSelect={() => onSelectCell(cell.criterionId)}
             />
           );
@@ -96,39 +149,9 @@ function LiveMatrixSection({
   );
 }
 
-/** Time against the usual time; past the estimate it eases into an indeterminate sweep. */
-function ProgressBar({ elapsedMs, expectedMs }: { elapsedMs: number; expectedMs: number }) {
-  const ratio = expectedMs > 0 ? elapsedMs / expectedMs : 1;
-  const overtime = ratio >= 1;
-  const pct = Math.min(98, Math.max(4, Math.round(ratio * 100)));
-  const label = overtime
-    ? `${Math.round(elapsedMs / 1000)}s · taking longer than usual…`
-    : `${Math.round(elapsedMs / 1000)}s / ~${Math.round(expectedMs / 1000)}s`;
-  return (
-    <div class="space-y-1.5">
-      <div class="relative h-1.5 w-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
-        {overtime ? (
-          <div class="absolute inset-y-0 w-2/5 bg-warn-400 animate-indeterminate" />
-        ) : (
-          <div
-            class="h-full bg-live-500 transition-[width] duration-1000 ease-linear"
-            style={{ width: `${pct}%` }}
-          />
-        )}
-      </div>
-      <div
-        class={`text-xs tabular-nums transition-colors ${overtime ? "text-warn-600 dark:text-warn-300" : "text-[var(--fg-muted)]"}`}
-      >
-        {label}
-      </div>
-    </div>
-  );
-}
-
 type LiveState = ReturnType<typeof initialLiveState>;
-type JobItem = LiveState["jobs"][string];
 
-function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: number }) {
+function ActiveJobsSection({ jobList, nowMs }: { jobList: JobLive[]; nowMs: number }) {
   if (jobList.length === 0) return null;
   return (
     <section class="space-y-3">
@@ -145,7 +168,13 @@ function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: numb
                   </div>
                   <div class="text-xs text-[var(--fg-muted)] truncate">{j.detail}</div>
                 </div>
-                <span class="text-xs font-mono shrink-0 text-stone-600 dark:text-stone-400">{j.status}</span>
+                <span
+                  class={`text-xs font-mono shrink-0 text-stone-600 dark:text-stone-400 ${
+                    running ? "animate-breathe" : ""
+                  }`}
+                >
+                  {j.status}
+                </span>
               </div>
               {running && j.startedAtMs && j.expectedMs && (
                 <ProgressBar elapsedMs={Math.max(0, nowMs - j.startedAtMs)} expectedMs={j.expectedMs} />
@@ -157,8 +186,8 @@ function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: numb
                     ? ` · ${formatTokens(j.usage.cachedInputTokens)} cached`
                     : ""}
                   {" · "}
-                  {formatTokens(j.usage.outputTokens)} out ·{" "}
-                  {formatCostUsd(j.usage.costUsd, j.usage.estimated)}
+                  {formatTokens(j.usage.outputTokens)} out{" "}
+                  <span class="opacity-65">· {formatCostUsd(j.usage.costUsd, j.usage.estimated)}</span>
                 </div>
               )}
             </div>
@@ -179,7 +208,9 @@ function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string]
           <div key={t.tool} style={{ "--i": i }} class="glass p-4 space-y-1.5 animate-enter">
             <div class="flex items-center justify-between">
               <span class="font-medium text-sm">{t.tool}</span>
-              <span class="text-xs font-mono text-[var(--fg-muted)]">
+              <span
+                class={`text-xs font-mono text-[var(--fg-muted)] ${t.status === "running" ? "animate-breathe" : ""}`}
+              >
                 {t.status === "running"
                   ? "running…"
                   : t.status === "skipped"
@@ -204,10 +235,6 @@ function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string]
   );
 }
 
-function formatUsageSummary(u: NonNullable<ReturnType<typeof initialLiveState>["usage"]>): string {
-  return `${formatTokens(u.inputTokens + u.cachedInputTokens)} in (${formatTokens(u.cachedInputTokens)} cached) · ${formatTokens(u.outputTokens)} out · ${formatCostUsd(u.costUsd, u.estimated)}`;
-}
-
 export function LiveRunView({
   repoSlug,
   runId,
@@ -220,6 +247,7 @@ export function LiveRunView({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const finishedRef = useRef(onFinished);
   finishedRef.current = onFinished;
+  const resolvedIdRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (live.terminal) return;
@@ -229,13 +257,15 @@ export function LiveRunView({
 
   useEffect(() => {
     setLive(initialLiveState());
+    resolvedIdRef.current = undefined;
     const es = new EventSource(streamUrl);
     es.onmessage = (msg) => {
       const ev = JSON.parse(msg.data) as AuditEvent;
+      if (ev.type === "run.started") resolvedIdRef.current = ev.runId;
       setLive((prev) => applyLiveEvent(prev, ev));
       if (ev.type === "run.done") {
         es.close();
-        setTimeout(() => finishedRef.current(), 800);
+        setTimeout(() => finishedRef.current(resolvedIdRef.current), 800);
       } else if (ev.type === "run.failed") {
         es.close();
       }
@@ -255,7 +285,7 @@ export function LiveRunView({
     return () => es.close();
   }, [streamUrl]);
 
-  const { phase, phaseDetail, tools, cells, jobs, graphInfo, doneSummary, runError, eventLog } = live;
+  const { tools, cells, jobs, eventLog } = live;
   const cellList = Object.values(cells);
   const areas = [...new Set(cellList.map((c) => c.area))];
   const angles = [...new Set(cellList.map((c) => c.angle))];
@@ -264,38 +294,17 @@ export function LiveRunView({
   const selectedCell = selectedCellId ? cells[selectedCellId] : undefined;
 
   return (
-    <div class="max-w-6xl mx-auto py-12 px-6 lg:px-10 space-y-10">
-      <header class="space-y-3">
-        <div class="flex items-center gap-3 section-label">
-          <span class="inline-block w-2 h-2 bg-live-500 animate-pulse" />
-          <span>{repoSlug}</span>
-          <span>·</span>
-          <span class="font-mono">{runId}</span>
-        </div>
-        <h1
-          key={phaseDetail}
-          style={{ viewTransitionName: "hero" }}
-          class="text-3xl font-semibold tracking-[-0.03em] animate-enter"
-        >
-          {phaseDetail}
-        </h1>
-        <p class="text-sm text-[var(--fg-muted)]">
-          Phase: <span class="font-mono text-stone-700 dark:text-stone-300">{phase}</span>
-          {graphInfo ? ` · ${graphInfo}` : ""}
-          {doneSummary ? ` · ${doneSummary}` : ""}
-          {live.usage ? ` · ${formatUsageSummary(live.usage)}` : ""}
-        </p>
-        {!live.terminal && live.startedAtMs && live.estimates?.totalMs && (
-          <ProgressBar
-            elapsedMs={Math.max(0, nowMs - live.startedAtMs)}
-            expectedMs={live.estimates.totalMs}
-          />
-        )}
-        {runError && <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-sm">{runError}</div>}
-      </header>
+    <div class="max-w-6xl mx-auto pt-3 pb-12 px-6 lg:px-10 space-y-6">
+      <LiveHeader repoSlug={repoSlug} runId={runId} live={live} nowMs={nowMs} />
 
       {areas.length > 0 && (
-        <LiveMatrixSection areas={areas} angles={angles} cellList={cellList} onSelectCell={onSelectCell} />
+        <LiveMatrixSection
+          areas={areas}
+          angles={angles}
+          cellList={cellList}
+          jobList={jobList}
+          onSelectCell={onSelectCell}
+        />
       )}
 
       <ActiveJobsSection jobList={jobList} nowMs={nowMs} />
@@ -316,10 +325,8 @@ export function LiveRunView({
       {selectedCell && (
         <LiveCellModal
           cell={selectedCell}
-          stateBadgeClass={CELL_STATE_STYLE[selectedCell.state] ?? ""}
-          areaJobs={jobList.filter(
-            (j) => j.key.startsWith(`${selectedCell.area}:`) || j.key.startsWith(`${selectedCell.area}-`),
-          )}
+          stateBadgeClass={liveTone(selectedCell)}
+          areaJobs={jobsOfArea(jobList, selectedCell.area)}
           cellEvents={eventLog.filter(
             (e) =>
               ("criterionId" in e && e.criterionId === selectedCell.criterionId) ||

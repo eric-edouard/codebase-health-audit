@@ -29,16 +29,32 @@ interface RunEstimates {
   totalMs?: number;
 }
 
+interface LiveGraphStats {
+  fileCount: number;
+  edgeCount: number;
+  cycleCount: number;
+}
+
+interface LiveModelsInfo {
+  scorerA?: string | null;
+  scorerB?: string | null;
+  broad?: string | null;
+}
+
 interface LiveStreamState {
+  resolvedRunId: string | null;
   phase: string;
   phaseDetail: string;
+  areas: string[];
+  models: LiveModelsInfo | null;
+  graphStats: LiveGraphStats | null;
+  totalChunks: number;
   tools: Record<string, ToolState>;
   cells: Record<string, CellLive>;
   jobs: Record<string, JobLive>;
   estimates: RunEstimates | null;
   startedAtMs: number | null;
   usage: TokenUsage | null;
-  graphInfo: string | null;
   doneSummary: string | null;
   runError: string | null;
   eventLog: AuditEvent[];
@@ -47,15 +63,19 @@ interface LiveStreamState {
 
 export function initialLiveState(): LiveStreamState {
   return {
+    resolvedRunId: null,
     phase: "starting",
     phaseDetail: "Preparing isolated git snapshot…",
+    areas: [],
+    models: null,
+    graphStats: null,
+    totalChunks: 0,
     tools: {},
     cells: {},
     jobs: {},
     estimates: null,
     startedAtMs: null,
     usage: null,
-    graphInfo: null,
     doneSummary: null,
     runError: null,
     eventLog: [],
@@ -151,6 +171,9 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
   if (ev.type === "run.started") {
     return {
       ...state,
+      resolvedRunId: ev.runId,
+      areas: ev.areas,
+      models: ev.models ?? state.models,
       estimates: ev.estimates ?? state.estimates,
       startedAtMs: eventTimeMs(ev),
       eventLog,
@@ -192,7 +215,17 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
     case "graph.done":
       return {
         ...state,
-        graphInfo: `${ev.fileCount} files · ${ev.edgeCount} edges · ${ev.cycleCount} cycle(s) · ${ev.twoWayPairCount} two-way pair(s)`,
+        graphStats: {
+          fileCount: ev.fileCount,
+          edgeCount: ev.edgeCount,
+          cycleCount: ev.cycleCount,
+        },
+        eventLog,
+      };
+    case "area.split":
+      return {
+        ...state,
+        totalChunks: state.totalChunks + ev.chunks.length,
         eventLog,
       };
     case "cell.state": {

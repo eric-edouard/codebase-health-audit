@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import type { FixPacket, MergedCriterion } from "../../../src/core/scoreboard-schema";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
-import { clauseDotClass, clauseLabel, gradeBadgeClass } from "../styles";
+import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
 import { GradeTile, MatrixTableShell } from "./MatrixTableShell";
@@ -19,6 +19,44 @@ interface ReaderViewProps {
   onSelectRun: (run: RunListEntry) => void;
   onOpenLiveRun: () => void;
   onStartNewRun: () => void;
+}
+
+function ReaderCellPreview({ c }: { c: MergedCriterion }) {
+  return (
+    <div class="space-y-2.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[11px] font-medium text-[var(--fg-muted)]">
+            {c.area} · {c.angle}
+            {c.trend === "carried" ? " · carried" : ""}
+          </div>
+          <div class="text-xs font-medium leading-snug">{c.question}</div>
+        </div>
+        <span
+          class={`w-7 h-7 inline-flex items-center justify-center text-sm font-semibold shrink-0 ${gradeBadgeClass(c.grade)}`}
+        >
+          {c.grade ?? "?"}
+        </span>
+      </div>
+      <div class="space-y-1">
+        {Object.entries(c.checks).map(([id, passed]) => (
+          <div
+            key={id}
+            class="flex items-center justify-between gap-2 bg-stone-100/80 dark:bg-stone-800/60 px-2.5 py-1 text-[11px] font-mono"
+          >
+            <span class="truncate">{id}</span>
+            <span class={`shrink-0 ${clauseTextClass(passed)}`}>{clauseLabel(passed)}</span>
+          </div>
+        ))}
+      </div>
+      {(c.a || c.b) && (
+        <div class="flex items-center gap-3 pt-1 border-t border-stone-200/70 dark:border-stone-800 text-[11px] text-[var(--fg-muted)]">
+          {c.a && <span>Slot A: {c.a.grade ?? "—"}</span>}
+          {c.b && <span>Slot B: {c.b.grade ?? "—"}</span>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function MatrixCell({
@@ -47,6 +85,7 @@ function MatrixCell({
       muted={isCarried}
       emphasized={hasCarried && !isCarried}
       defect={c.defects.some((d) => d.confirmed)}
+      preview={<ReaderCellPreview c={c} />}
       onSelect={onSelect}
     />
   );
@@ -288,7 +327,7 @@ export function ReaderView({
   };
 
   return (
-    <div class="max-w-6xl mx-auto py-12 px-6 lg:px-10 space-y-12">
+    <div class="max-w-6xl mx-auto pt-4 pb-12 px-6 lg:px-10 space-y-10">
       <ReaderHeader
         runs={runs}
         runsLoaded={runsLoaded}
