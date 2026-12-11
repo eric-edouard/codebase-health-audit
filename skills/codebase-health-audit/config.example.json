@@ -1,0 +1,55 @@
+{
+  "runsDir": "~/.local/share/codebase-health-audit",
+  "scorers": {
+    "claude": {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-6",
+      "label": "Claude Sonnet"
+    },
+    "gemini": {
+      "provider": "google",
+      "model": "gemini-2.5-pro",
+      "label": "Gemini Pro"
+    },
+    "openai": {
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "label": "GPT-5.4",
+      "options": {
+        "reasoningEffort": "medium"
+      }
+    }
+  },
+  "orchestrator": {
+    "broad": [
+      {
+        "provider": "anthropic",
+        "model": "claude-opus-4-6",
+        "label": "Claude Opus",
+        "options": {
+          "effort": "high"
+        }
+      }
+    ],
+    "incremental": {
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5",
+      "label": "Claude Haiku"
+    }
+  },
+  "runner": {
+    "provider": "anthropic",
+    "model": "claude-haiku-4-5",
+    "label": "Claude Haiku"
+  },
+  "wheels": {
+    "prefer": ["gemini", "openai"]
+  },
+  "profiles": {
+    "fast": {
+      "scorers": ["claude", "gemini"],
+      "skipWheels": true
+    }
+  },
+  "quotaCommand": null
+}
