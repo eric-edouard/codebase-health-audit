@@ -2,7 +2,7 @@ import { buildFixPackets } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
 import { type MeasuredOutcome, mergeCriterion } from "../core/merge";
-import type { Criterion, HealthMap } from "../core/schemas";
+import type { ClauseCheck, Criterion, HealthMap } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { clauseStateOf } from "../shared/policy";
 import type { EventLog } from "./events";
@@ -35,6 +35,10 @@ export function mergeAllCriteria(
   return { merged, unruled: allUnruled };
 }
 
+function clauseStates<S>(checks: readonly ClauseCheck[], statusOf: (clauseId: string) => S) {
+  return checks.map((ch) => ({ id: ch.id, tier: ch.grade, status: statusOf(ch.id) }));
+}
+
 export function emitStaticCellEvents(
   map: HealthMap | undefined,
   staticByCriterion: Record<string, Record<string, boolean>>,
@@ -57,11 +61,7 @@ export function emitStaticCellEvents(
       continue;
     }
     const answers = staticByCriterion[c.id] ?? {};
-    const clauses = checks.map((ch) => ({
-      id: ch.id,
-      tier: ch.grade,
-      status: clauseStateOf(ch.id in answers ? answers[ch.id] : undefined),
-    }));
+    const clauses = clauseStates(checks, (id) => clauseStateOf(id in answers ? answers[id] : undefined));
     const anyFail = clauses.some((cl) => cl.status === "fail");
     const anyStatic = clauses.some((cl) => cl.status === "pass" || cl.status === "fail");
     const provisionalGrade = anyStatic ? ladder(checks, answers) : null;
@@ -103,16 +103,11 @@ export function emitProvisionalCellEvents(
     });
     const unruledSet = new Set(unruled);
     const provisionalGrade = record.grade ?? record.a?.grade ?? record.b?.grade ?? null;
-    const clauses = criterion.checks.map((ch) => {
-      const disputed =
-        unruledSet.has(`${criterion.id}|${ch.id}|a`) || unruledSet.has(`${criterion.id}|${ch.id}|b`);
-      const val = record.checks[ch.id] ?? record.a?.answers[ch.id] ?? record.b?.answers[ch.id];
-      return {
-        id: ch.id,
-        tier: ch.grade,
-        status: disputed ? ("disputed" as const) : clauseStateOf(val),
-      };
-    });
+    const clauses = clauseStates(criterion.checks, (id) =>
+      unruledSet.has(`${criterion.id}|${id}|a`) || unruledSet.has(`${criterion.id}|${id}|b`)
+        ? ("disputed" as const)
+        : clauseStateOf(record.checks[id] ?? record.a?.answers[id] ?? record.b?.answers[id]),
+    );
     events.emit({
       type: "cell.state",
       at: now,
@@ -135,11 +130,7 @@ export function emitSettledCellEvents(
   const byId = new Map((map?.criteria ?? []).map((c) => [c.id, c]));
   for (const c of merged) {
     const checks = byId.get(c.id)?.checks ?? [];
-    const clauses = checks.map((ch) => ({
-      id: ch.id,
-      tier: ch.grade,
-      status: clauseStateOf(c.checks[ch.id]),
-    }));
+    const clauses = clauseStates(checks, (id) => clauseStateOf(c.checks[id]));
     events.emit({
       type: "cell.state",
       at: new Date().toISOString(),

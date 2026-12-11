@@ -80,13 +80,9 @@ export async function evaluateMeasuredCriteria(
     if (!lastLine) return;
     const value = Number(lastLine);
     if (!Number.isFinite(value)) return;
-    const max: Record<string, number> = {};
-    for (const [k, v] of Object.entries(measured.max)) {
-      if (typeof v === "number") max[k] = v;
-    }
     outcomes[criterion.id] = {
       grade: gradeFromMeasuredMax(value, measured.max),
-      measured: { value, command: measured.command, max },
+      measured: { value, command: measured.command, max: measured.max },
     };
   });
   return outcomes;

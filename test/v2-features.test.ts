@@ -799,6 +799,21 @@ describe("Resilient grades and measured criteria", () => {
     expect(merged.record.measured?.value).toBe(2);
     expect(merged.record.single).toBe(false);
   });
+
+  test("resolveLatestRunId resolves the latest stream alias to the newest events.jsonl", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-latest-"));
+    try {
+      await mkdir(join(dir, "life/2026-12-11T10-00-00-000Z"), { recursive: true });
+      await writeFile(join(dir, "life/2026-12-11T10-00-00-000Z/events.jsonl"), "");
+      await mkdir(join(dir, "life/2026-12-11T22-00-00-000Z"), { recursive: true });
+      await writeFile(join(dir, "life/2026-12-11T22-00-00-000Z/events.jsonl"), "");
+
+      expect(await resolveLatestRunId(dir, "life")).toBe("2026-12-11T22-00-00-000Z");
+      expect(await resolveLatestRunId(dir, "missing")).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Provisional live cell states", () => {
@@ -859,21 +874,6 @@ describe("Provisional live cell states", () => {
         expect(first.provisionalGrade).toBe("A");
         expect(first.clauses?.map((c) => c.status)).toEqual(["pass", "pass", "pass"]);
       }
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("resolveLatestRunId resolves the latest stream alias to the newest events.jsonl", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "health-latest-"));
-    try {
-      await mkdir(join(dir, "life/2026-12-11T10-00-00-000Z"), { recursive: true });
-      await writeFile(join(dir, "life/2026-12-11T10-00-00-000Z/events.jsonl"), "");
-      await mkdir(join(dir, "life/2026-12-11T22-00-00-000Z"), { recursive: true });
-      await writeFile(join(dir, "life/2026-12-11T22-00-00-000Z/events.jsonl"), "");
-
-      expect(await resolveLatestRunId(dir, "life")).toBe("2026-12-11T22-00-00-000Z");
-      expect(await resolveLatestRunId(dir, "missing")).toBeNull();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

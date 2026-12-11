@@ -1,17 +1,11 @@
 import type { StaticFinding } from "../../../src/core/schemas";
-import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
+import type { MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
 import { GRADE_ORDER, gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
-import { splitModelId } from "./liveEvents";
-
-interface ModelsInfo {
-  scorerA?: string | null;
-  scorerB?: string | null;
-  broad?: string | null;
-}
+import { scorerLabel } from "./liveEvents";
 
 interface CellModalProps {
   criterion: MergedCriterion;
-  models?: ModelsInfo;
+  models?: StoredScoreboard["models"];
   staticFindings: StaticFinding[];
   onClose: () => void;
 }
@@ -129,12 +123,6 @@ function DefectsSection({ defects }: { defects: MergedCriterion["defects"] }) {
   );
 }
 
-function scorerTitle(slot: "A" | "B", model: string | null | undefined, grade: string | null): string {
-  const name = model ? splitModelId(model).name : null;
-  const label = name ? `${slot} · ${name}` : `Scorer ${slot}`;
-  return `${label} · ${grade ?? "—"}`;
-}
-
 export function CellModal({ criterion, models, staticFindings, onClose }: CellModalProps) {
   const dialogRef = useDialogFocus(onClose);
   const gradeClass = gradeBadgeClass(criterion.grade);
@@ -244,7 +232,7 @@ export function CellModal({ criterion, models, staticFindings, onClose }: CellMo
             {criterion.a && (
               <div class="bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-1.5">
                 <div class="section-label font-mono">
-                  {scorerTitle("A", models?.scorerA, criterion.a.grade)}
+                  {scorerLabel("A", models?.scorerA)} · {criterion.a.grade ?? "—"}
                 </div>
                 <p class="text-sm text-stone-700 dark:text-stone-300">{criterion.a.why}</p>
                 {criterion.a.fix && <p class="text-xs text-[var(--fg-muted)]">Fix: {criterion.a.fix}</p>}
@@ -253,7 +241,7 @@ export function CellModal({ criterion, models, staticFindings, onClose }: CellMo
             {criterion.b && (
               <div class="bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-1.5">
                 <div class="section-label font-mono">
-                  {scorerTitle("B", models?.scorerB, criterion.b.grade)}
+                  {scorerLabel("B", models?.scorerB)} · {criterion.b.grade ?? "—"}
                 </div>
                 <p class="text-sm text-stone-700 dark:text-stone-300">{criterion.b.why}</p>
                 {criterion.b.fix && <p class="text-xs text-[var(--fg-muted)]">Fix: {criterion.b.fix}</p>}

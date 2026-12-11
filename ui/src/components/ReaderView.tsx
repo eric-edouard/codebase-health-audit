@@ -1,11 +1,11 @@
 import { useState } from "preact/hooks";
-import type { FixPacket, MergedCriterion } from "../../../src/core/scoreboard-schema";
+import type { FixPacket, MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
 import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
-import { splitModelId } from "./liveEvents";
+import { scorerLabel } from "./liveEvents";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 import { RunTimeline, shortDate } from "./RunTimeline";
 import { useRunDetail } from "./runDetailCache";
@@ -22,13 +22,7 @@ interface ReaderViewProps {
   onStartNewRun: () => void;
 }
 
-function ReaderCellPreview({
-  c,
-  models,
-}: {
-  c: MergedCriterion;
-  models?: { scorerA?: string | null; scorerB?: string | null };
-}) {
+function ReaderCellPreview({ c, models }: { c: MergedCriterion; models?: StoredScoreboard["models"] }) {
   const checkEntries = Object.entries(c.checks);
   return (
     <div class="space-y-2.5">
@@ -71,12 +65,12 @@ function ReaderCellPreview({
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-stone-200/70 dark:border-stone-800 text-[11px] font-mono text-[var(--fg-muted)]">
           {c.a && (
             <span>
-              A{models?.scorerA ? ` · ${splitModelId(models.scorerA).name}` : ""}: {c.a.grade ?? "—"}
+              {scorerLabel("A", models?.scorerA)}: {c.a.grade ?? "—"}
             </span>
           )}
           {c.b && (
             <span>
-              B{models?.scorerB ? ` · ${splitModelId(models.scorerB).name}` : ""}: {c.b.grade ?? "—"}
+              {scorerLabel("B", models?.scorerB)}: {c.b.grade ?? "—"}
             </span>
           )}
         </div>
@@ -92,7 +86,7 @@ function MatrixCell({
   onSelect,
 }: {
   c: MergedCriterion;
-  models?: { scorerA?: string | null; scorerB?: string | null };
+  models?: StoredScoreboard["models"];
   hasCarried: boolean;
   onSelect: () => void;
 }) {
@@ -129,7 +123,7 @@ function HealthMatrixTable({
   areas: string[];
   angles: string[];
   criteria: MergedCriterion[];
-  models?: { scorerA?: string | null; scorerB?: string | null };
+  models?: StoredScoreboard["models"];
   onSelectCell: (id: string) => void;
 }) {
   const hasCarried = criteria.some((c) => c.trend === "carried");
