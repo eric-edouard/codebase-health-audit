@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { extname } from "node:path";
 import { runCommand } from "../static/exec";
@@ -30,6 +32,36 @@ const BINARY_OR_VENDORED_EXTS = new Set([
 const BINARY_OR_VENDORED_RE =
   /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|uv\.lock)$|\.min\.(?:js|css)$/i;
 
+const activeWorktrees = new Map<string, string>();
+let signalHooksInstalled = false;
+
+function cleanupActiveWorktreesSync(): void {
+  for (const [dest, repo] of activeWorktrees.entries()) {
+    spawnSync("git", ["-C", repo, "worktree", "remove", "--force", dest], {
+      cwd: repo,
+      stdio: "ignore",
+      timeout: 5_000,
+    });
+    try {
+      rmSync(dest, { recursive: true, force: true });
+    } catch {
+      // best effort during signal shutdown
+    }
+  }
+  activeWorktrees.clear();
+}
+
+function ensureSignalCleanup(): void {
+  if (signalHooksInstalled) return;
+  signalHooksInstalled = true;
+  const onSignal = (code: number): void => {
+    cleanupActiveWorktreesSync();
+    process.exit(code);
+  };
+  process.once("SIGINT", () => onSignal(130));
+  process.once("SIGTERM", () => onSignal(143));
+}
+
 function isExcludedAsset(path: string): boolean {
   return BINARY_OR_VENDORED_EXTS.has(extname(path).toLowerCase()) || BINARY_OR_VENDORED_RE.test(path);
 }
@@ -56,7 +88,7 @@ export async function listTrackedFiles(repo: string, sha?: string): Promise<stri
 }
 
 /** Convert origin remote URL + commit SHA into a 1-click browser commit URL (GitHub/GitLab). */
-export function buildCommitUrl(remoteUrl: string, sha: string): string | null {
+function buildCommitUrl(remoteUrl: string, sha: string): string | null {
   const trimmed = remoteUrl.trim().replace(/\.git$/, "");
   const ssh = trimmed.match(/^git@([^:]+):(.+)$/);
   if (ssh?.[1] && ssh[2]) {
@@ -78,10 +110,13 @@ export async function resolveCommitUrl(repo: string, sha: string): Promise<strin
 }
 
 export async function createWorktreeSnapshot(repo: string, dest: string, sha: string): Promise<void> {
+  ensureSignalCleanup();
   await git(repo, ["worktree", "add", "-q", "--detach", dest, sha]);
+  activeWorktrees.set(dest, repo);
 }
 
 export async function removeWorktreeSnapshot(repo: string, dest: string): Promise<void> {
+  activeWorktrees.delete(dest);
   await runCommand(["git", "-C", repo, "worktree", "remove", "--force", dest], {
     cwd: repo,
     timeoutMs: 15_000,

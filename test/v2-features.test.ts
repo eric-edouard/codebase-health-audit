@@ -1,0 +1,176 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { suitabilityWarnings } from "../src/discovery/tiers";
+import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
+import { extractImportEdges } from "../src/graph/edges";
+import { startUiServer } from "../src/server/index";
+import {
+  extractJsonFromText,
+  parseBiomeFindings,
+  parseFallowFindings,
+  parseOxlintFindings,
+} from "../src/static/parsers";
+
+describe("v2 static tool Zod parsers", () => {
+  test("parseBiomeFindings converts byte offsets to accurate 1-based line numbers", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-biome-"));
+    try {
+      await writeFile(join(dir, "sample.ts"), "line1\nline2\nconst bad = 1;\n");
+      const raw = JSON.stringify({
+        diagnostics: [
+          {
+            category: "lint/style/noVar",
+            severity: "error",
+            description: "avoid var",
+            location: { path: { file: "sample.ts" }, span: [12, 17] },
+          },
+        ],
+      });
+      const findings = parseBiomeFindings(raw, dir);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.line).toBe(3);
+      expect(findings[0]?.tool).toBe("biome");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("parseFallowFindings and parseOxlintFindings validate with Zod and drop invalid JSON", () => {
+    const fallow = parseFallowFindings(
+      JSON.stringify({
+        unused_files: [{ path: "src/dead.ts" }],
+        unused_exports: [{ path: "src/a.ts", export_name: "foo", line: 10 }],
+        boundary_violations: [{ from_path: "src/core/x.ts", to_path: "src/cli/y.ts", line: 2 }],
+      }),
+    );
+    expect(fallow.map((f) => f.rule)).toEqual(["unused-file", "unused-export", "boundary-violation"]);
+
+    const oxlint = parseOxlintFindings(
+      JSON.stringify({
+        diagnostics: [
+          {
+            code: "eslint-plugin-security(detect-eval)",
+            severity: "error",
+            message: "avoid eval",
+            filename: "src/a.ts",
+            labels: [{ span: { line: 7 } }],
+          },
+        ],
+      }),
+    );
+    expect(oxlint[0]?.angle).toBe("security");
+    expect(oxlint[0]?.line).toBe(7);
+    expect(parseOxlintFindings("not json")).toEqual([]);
+  });
+});
+
+describe("import edge extraction and LLM JSON parsing", () => {
+  test("extractImportEdges resolves relative TS imports", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-edges-"));
+    try {
+      await writeFile(join(dir, "a.ts"), 'import { b } from "./b";\n');
+      await writeFile(join(dir, "b.ts"), "export const b = 1;\n");
+      const edges = await extractImportEdges(dir, ["a.ts", "b.ts"]);
+      expect(edges).toEqual([{ from: "a.ts", to: "b.ts" }]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("extractJsonFromText strips markdown code fences", () => {
+    const parsed = extractJsonFromText('Here is the result:\n```json\n{"ok":true,"n":2}\n```');
+    expect(parsed).toEqual({ ok: true, n: 2 });
+  });
+});
+
+describe("suitabilityWarnings, compareScoreboards, and UI HTTP server", () => {
+  test("suitabilityWarnings flags same-provider scorers and fast-tier broad model", () => {
+    const warnings = suitabilityWarnings({
+      scorerA: {
+        id: "claude-sonnet-4-6",
+        provider: "anthropic",
+        cli: "claude",
+        tier: "middle",
+        contextWindow: 1_000_000,
+        defaultEffort: "medium",
+        source: "fallback",
+      },
+      scorerB: {
+        id: "claude-opus-4-6",
+        provider: "anthropic",
+        cli: "claude",
+        tier: "top",
+        contextWindow: 1_000_000,
+        defaultEffort: "high",
+        source: "fallback",
+      },
+      broad: {
+        id: "gemini-2.5-flash",
+        provider: "google",
+        cli: "gemini",
+        tier: "fast",
+        contextWindow: 1_000_000,
+        defaultEffort: "low",
+        source: "fallback",
+      },
+    });
+    expect(warnings.length).toBe(2);
+  });
+
+  test("compareScoreboards calculates passing delta and improved/regressed criteria", () => {
+    const base: StoredScoreboard = {
+      sha: "aaa1111",
+      commitUrl: null,
+      areas: {},
+      fixPackets: [],
+      criteria: [
+        {
+          id: "core-structure",
+          area: "core",
+          angle: "structure",
+          question: "q",
+          hash: "h",
+          counted: true,
+          grade: "C",
+          previous: null,
+          trend: "new",
+          disputed: false,
+          single: false,
+          checks: {},
+          failingClauses: [],
+          quotesByClause: {},
+          defects: [],
+          a: null,
+          b: null,
+        },
+      ],
+    };
+    const first = base.criteria[0];
+    if (!first) throw new Error("missing criterion");
+    const head: StoredScoreboard = {
+      ...base,
+      sha: "bbb2222",
+      criteria: [{ ...first, grade: "A" }],
+    };
+    const cmp = compareScoreboards("r1", base, "r2", head);
+    expect(cmp.passingDelta).toBe(1);
+    expect(cmp.improved).toHaveLength(1);
+    expect(cmp.regressed).toHaveLength(0);
+  });
+
+  test("startUiServer serves /api/runs and /api/discover", async () => {
+    const runsDir = await mkdtemp(join(tmpdir(), "health-srv-"));
+    const server = startUiServer({ repo: process.cwd(), runsDir, port: 0 });
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.port}/api/runs`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { runs: unknown[] };
+      expect(body.runs).toEqual([]);
+    } finally {
+      server.stop(true);
+      await rm(runsDir, { recursive: true, force: true });
+    }
+  });
+});

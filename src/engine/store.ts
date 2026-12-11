@@ -1,0 +1,175 @@
+import { readdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { gradeIndex } from "../core/ladder";
+import type { MergedCriterion } from "../core/merge";
+import type { FixPacket, Grade, StaticDossier } from "../core/schemas";
+import { EventLog } from "./events";
+
+export interface StoredScoreboard {
+  runId?: string;
+  repo?: string;
+  at?: string;
+  sha: string;
+  commitUrl: string | null;
+  models?: { scorerA: string | null; scorerB: string | null; broad: string | null };
+  areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
+  criteria: MergedCriterion[];
+  fixPackets: FixPacket[];
+}
+
+interface RunListEntry {
+  runId: string;
+  repo: string;
+  at: string;
+  sha: string;
+  commitUrl: string | null;
+  passing: number;
+  counted: number;
+  fixPacketCount: number;
+  areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
+}
+
+interface RunDetail {
+  runId: string;
+  repo: string;
+  scoreboard: StoredScoreboard | null;
+  staticDossier: StaticDossier | null;
+  graphSummary: {
+    cycles: string[][];
+    twoWayAreaPairs: { a: string; b: string; aToB: number; bToA: number }[];
+    callersByFile: Record<string, string[]>;
+  } | null;
+  broadRead: string | null;
+  events: Awaited<ReturnType<EventLog["readAll"]>>;
+}
+
+interface RunComparison {
+  baseRunId: string;
+  headRunId: string;
+  baseSha: string;
+  headSha: string;
+  baseCommitUrl: string | null;
+  headCommitUrl: string | null;
+  passingDelta: number;
+  improved: { id: string; area: string; angle: string; from: Grade | null; to: Grade | null }[];
+  regressed: { id: string; area: string; angle: string; from: Grade | null; to: Grade | null }[];
+  unchanged: number;
+}
+
+export function defaultRunsDir(): string {
+  return process.env.HEALTH_RUNS_DIR ?? join(homedir(), ".local/share/codebase-health-audit");
+}
+
+async function readJsonSafe<T>(path: string): Promise<T | null> {
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function readTextSafe(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunListEntry[]> {
+  const entries: RunListEntry[] = [];
+  let repos: string[];
+  try {
+    repos = repoSlug ? [repoSlug] : await readdir(runsDir);
+  } catch {
+    return [];
+  }
+
+  for (const repo of repos) {
+    if (repo.startsWith(".")) continue;
+    let runIds: string[];
+    try {
+      runIds = await readdir(join(runsDir, repo));
+    } catch {
+      continue;
+    }
+    for (const runId of runIds) {
+      const board = await readJsonSafe<StoredScoreboard>(join(runsDir, repo, runId, "scoreboard.json"));
+      if (!board) continue;
+      const counted = board.criteria.filter((c) => c.counted);
+      const passing = counted.filter((c) => c.grade === "A" || c.grade === "B").length;
+      entries.push({
+        runId,
+        repo,
+        at: board.at ?? runId,
+        sha: board.sha,
+        commitUrl: board.commitUrl,
+        passing,
+        counted: counted.length,
+        fixPacketCount: board.fixPackets.length,
+        areas: board.areas,
+      });
+    }
+  }
+  return entries.sort((a, b) => b.runId.localeCompare(a.runId));
+}
+
+export async function loadRunDetail(
+  runsDir: string,
+  repoSlug: string,
+  runId: string,
+): Promise<RunDetail | null> {
+  const dir = join(runsDir, repoSlug, runId);
+  const scoreboard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
+  const staticDossier = await readJsonSafe<StaticDossier>(join(dir, "static-dossier.json"));
+  const graphSummary = await readJsonSafe<RunDetail["graphSummary"]>(join(dir, "graph-summary.json"));
+  const broadRead = await readTextSafe(join(dir, "broad.md"));
+  const events = await new EventLog(join(dir, "events.jsonl")).readAll();
+  if (!scoreboard && events.length === 0) return null;
+  return { runId, repo: repoSlug, scoreboard, staticDossier, graphSummary, broadRead, events };
+}
+
+export function compareScoreboards(
+  baseId: string,
+  base: StoredScoreboard,
+  headId: string,
+  head: StoredScoreboard,
+): RunComparison {
+  const baseById = new Map(base.criteria.map((c) => [c.id, c]));
+  const improved: RunComparison["improved"] = [];
+  const regressed: RunComparison["regressed"] = [];
+  let unchanged = 0;
+
+  for (const c of head.criteria) {
+    if (!c.counted) continue;
+    const prev = baseById.get(c.id);
+    if (!prev || prev.grade === c.grade) {
+      unchanged++;
+      continue;
+    }
+    if (prev.grade && c.grade) {
+      if (gradeIndex(c.grade) < gradeIndex(prev.grade)) {
+        improved.push({ id: c.id, area: c.area, angle: c.angle, from: prev.grade, to: c.grade });
+      } else {
+        regressed.push({ id: c.id, area: c.area, angle: c.angle, from: prev.grade, to: c.grade });
+      }
+    }
+  }
+
+  const basePassing = base.criteria.filter((c) => c.counted && (c.grade === "A" || c.grade === "B")).length;
+  const headPassing = head.criteria.filter((c) => c.counted && (c.grade === "A" || c.grade === "B")).length;
+
+  return {
+    baseRunId: baseId,
+    headRunId: headId,
+    baseSha: base.sha,
+    headSha: head.sha,
+    baseCommitUrl: base.commitUrl,
+    headCommitUrl: head.commitUrl,
+    passingDelta: headPassing - basePassing,
+    improved,
+    regressed,
+    unchanged,
+  };
+}

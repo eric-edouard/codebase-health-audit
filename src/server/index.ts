@@ -1,0 +1,300 @@
+import { existsSync, mkdirSync, readFileSync, watch } from "node:fs";
+import { join, resolve } from "node:path";
+import { z } from "zod";
+import { MapSchema } from "../core/schemas";
+import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
+import { recommendModels, resolveRunModels, suitabilityWarnings } from "../discovery/tiers";
+import { EventLog } from "../engine/events";
+import { runAuditPipeline } from "../engine/pipeline";
+import { compareScoreboards, defaultRunsDir, listRuns, loadRunDetail } from "../engine/store";
+
+export interface ServerOptions {
+  repo: string;
+  runsDir?: string;
+  port?: number;
+  uiDistDir?: string;
+}
+
+const LaunchRunSchema = z.object({
+  ref: z.string().min(1).optional(),
+  scorerA: z.string().min(1).optional(),
+  scorerB: z.string().min(1).optional(),
+  broadModel: z.string().min(1).nullable().optional(),
+  effort: z.enum(["low", "medium", "high"]).optional(),
+  staticOnly: z.boolean().default(false),
+});
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+function sseResponse(stream: ReadableStream<Uint8Array>): Response {
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache",
+      connection: "keep-alive",
+    },
+  });
+}
+
+/** Only loopback Host (blocks DNS rebinding) and same-origin browser calls (blocks cross-site run launches). */
+function isLocalRequest(req: Request): boolean {
+  const host = req.headers.get("host") ?? "";
+  const origin = req.headers.get("origin");
+  return /^(?:127\.0\.0\.1|localhost):\d+$/.test(host) && (!origin || origin === `http://${host}`);
+}
+
+/** A decoded run-path segment that could escape the runs dir. */
+function unsafeSegment(seg: string): boolean {
+  return seg.startsWith(".") || /[/\\]/.test(seg);
+}
+
+async function loadRepoMap(repo: string) {
+  const mapFile = Bun.file(join(repo, "docs/health/map.json"));
+  return (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
+}
+
+function streamDiscovery(repo: string): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, data: unknown) => {
+        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      };
+      try {
+        const map = await loadRepoMap(repo);
+        const repoSlug = map?.repo ?? repo.split("/").filter(Boolean).pop() ?? "repo";
+        send("init", { repo, repoSlug, hasMap: Boolean(map) });
+
+        const providers = await discoverLocalProviders({
+          onProviderStart: (provider, cli) => send("provider.probing", { provider, cli }),
+          onProviderDone: (result) => send("provider.done", result),
+        });
+        const models = flattenDiscoveredModels(providers);
+        const recommended = recommendModels(models);
+        const warnings = recommended
+          ? suitabilityWarnings({
+              scorerA: recommended.scorerA.model,
+              scorerB: recommended.scorerB.model,
+              broad: recommended.broad?.model,
+            })
+          : [];
+        send("discover.done", {
+          providers,
+          models,
+          recommended,
+          warnings,
+          repo,
+          repoSlug,
+          hasMap: Boolean(map),
+        });
+      } catch (err) {
+        send("error", { message: err instanceof Error ? err.message : String(err) });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return sseResponse(stream);
+}
+
+function streamEventsFile(eventsPath: string): Response {
+  const encoder = new TextEncoder();
+  let watcher: ReturnType<typeof watch> | null = null;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let sentLines = 0;
+      let closed = false;
+
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        watcher?.close();
+        if (pollTimer) clearInterval(pollTimer);
+        try {
+          controller.close();
+        } catch {
+          // already closed
+        }
+      };
+
+      const flush = () => {
+        if (closed || !existsSync(eventsPath)) return;
+        const lines = readFileSync(eventsPath, "utf8").split(/\r?\n/).filter(Boolean);
+        while (sentLines < lines.length) {
+          const line = lines[sentLines++];
+          if (!line) continue;
+          controller.enqueue(encoder.encode(`data: ${line}\n\n`));
+          if (line.includes('"type":"run.done"') || line.includes('"type":"run.failed"')) {
+            cleanup();
+            return;
+          }
+        }
+      };
+
+      flush();
+      if (!closed) {
+        const dir = resolve(eventsPath, "..");
+        if (existsSync(dir)) {
+          watcher = watch(dir, () => flush());
+        }
+        pollTimer = setInterval(flush, 500);
+      }
+    },
+    cancel() {
+      watcher?.close();
+      if (pollTimer) clearInterval(pollTimer);
+    },
+  });
+
+  return sseResponse(stream);
+}
+
+async function handleLaunchRun(req: Request, repo: string, runsDir: string): Promise<Response> {
+  const body = LaunchRunSchema.safeParse(await req.json().catch(() => null));
+  if (!body.success) return json({ error: body.error.issues[0]?.message ?? "Invalid request" }, 400);
+
+  const opts = body.data;
+  const map = await loadRepoMap(repo);
+  const repoSlug = map?.repo ?? repo.split("/").filter(Boolean).pop() ?? "repo";
+  const runId = new Date().toISOString().replace(/[:.]/g, "-");
+
+  let resolved: Awaited<ReturnType<typeof resolveRunModels>>;
+  try {
+    resolved = await resolveRunModels(opts);
+  } catch (err) {
+    return json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+
+  void runAuditPipeline({
+    repo,
+    ref: opts.ref,
+    runsDir,
+    runId,
+    staticOnly: opts.staticOnly,
+    map,
+    ...resolved,
+  }).catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[run ${runId}] failed:`, message);
+    const runDir = join(runsDir, repoSlug, runId);
+    mkdirSync(runDir, { recursive: true });
+    const eventsPath = join(runDir, "events.jsonl");
+    if (!existsSync(eventsPath) || !readFileSync(eventsPath, "utf8").includes('"type":"run.failed"')) {
+      new EventLog(eventsPath).emit({ type: "run.failed", at: new Date().toISOString(), error: message });
+    }
+  });
+
+  return json({
+    runId,
+    repoSlug,
+    streamUrl: `/api/runs/${encodeURIComponent(repoSlug)}/${encodeURIComponent(runId)}/stream`,
+  });
+}
+
+async function handleRunItemRoutes(pathname: string, runsDir: string): Promise<Response | null> {
+  if (pathname.split("/").some((p) => unsafeSegment(decodeURIComponent(p)))) {
+    return json({ error: "Invalid run path" }, 400);
+  }
+  const streamMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/stream$/);
+  if (streamMatch?.[1] && streamMatch[2]) {
+    const eventsPath = join(
+      runsDir,
+      decodeURIComponent(streamMatch[1]),
+      decodeURIComponent(streamMatch[2]),
+      "events.jsonl",
+    );
+    return streamEventsFile(eventsPath);
+  }
+
+  const compareMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/compare\/([^/]+)$/);
+  if (compareMatch?.[1] && compareMatch[2] && compareMatch[3]) {
+    const repoSlug = decodeURIComponent(compareMatch[1]);
+    const baseId = decodeURIComponent(compareMatch[2]);
+    const headId = decodeURIComponent(compareMatch[3]);
+    const [base, head] = await Promise.all([
+      loadRunDetail(runsDir, repoSlug, baseId),
+      loadRunDetail(runsDir, repoSlug, headId),
+    ]);
+    if (!base?.scoreboard || !head?.scoreboard) return json({ error: "Run not found" }, 404);
+    return json(compareScoreboards(baseId, base.scoreboard, headId, head.scoreboard));
+  }
+
+  const detailMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)$/);
+  if (detailMatch?.[1] && detailMatch[2]) {
+    const detail = await loadRunDetail(
+      runsDir,
+      decodeURIComponent(detailMatch[1]),
+      decodeURIComponent(detailMatch[2]),
+    );
+    return detail ? json(detail) : json({ error: "Run not found" }, 404);
+  }
+
+  return null;
+}
+
+async function handleApi(req: Request, url: URL, repo: string, runsDir: string): Promise<Response | null> {
+  const { pathname } = url;
+  if (pathname === "/api/discover/stream" && req.method === "GET") return streamDiscovery(repo);
+  if (pathname === "/api/discover" && req.method === "GET") {
+    const map = await loadRepoMap(repo);
+    const repoSlug = map?.repo ?? repo.split("/").filter(Boolean).pop() ?? "repo";
+    const providers = await discoverLocalProviders();
+    const models = flattenDiscoveredModels(providers);
+    return json({
+      providers,
+      models,
+      recommended: recommendModels(models),
+      repo,
+      repoSlug,
+      hasMap: Boolean(map),
+    });
+  }
+  if (pathname === "/api/runs" && req.method === "GET") {
+    const repoParam = url.searchParams.get("repo") ?? undefined;
+    if (repoParam && unsafeSegment(repoParam)) return json({ error: "Invalid repo" }, 400);
+    return json({ runs: await listRuns(runsDir, repoParam) });
+  }
+  if (pathname === "/api/runs" && req.method === "POST") {
+    return handleLaunchRun(req, repo, runsDir);
+  }
+  if (req.method === "GET") {
+    return handleRunItemRoutes(pathname, runsDir);
+  }
+  return null;
+}
+
+/** Start the local HTTP + SSE server for live audit streaming and run exploration. */
+export function startUiServer(opts: ServerOptions): ReturnType<typeof Bun.serve> {
+  const repo = resolve(opts.repo);
+  const runsDir = opts.runsDir ?? defaultRunsDir();
+  const uiDistDir = opts.uiDistDir ?? resolve(import.meta.dir, "../../ui/dist");
+
+  return Bun.serve({
+    port: opts.port ?? 4173,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname.startsWith("/api/")) {
+        if (!isLocalRequest(req)) return json({ error: "Forbidden" }, 403);
+        const res = await handleApi(req, url, repo, runsDir);
+        return res ?? json({ error: "Not found" }, 404);
+      }
+
+      const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "");
+      const filePath = join(uiDistDir, rel);
+      const file = Bun.file(filePath);
+      if (await file.exists()) return new Response(file);
+
+      const fallback = Bun.file(join(uiDistDir, "index.html"));
+      if (await fallback.exists()) return new Response(fallback);
+      return new Response("UI bundle not built. Run `bun run ui:build`.", { status: 404 });
+    },
+  });
+}

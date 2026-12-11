@@ -1,87 +1,20 @@
-import { extname } from "node:path";
 import type { StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
 import { runCommand, runPool } from "./exec";
-
-export function detectLanguages(files: readonly string[]): string[] {
-  const langs = new Set<string>();
-  for (const f of files) {
-    const ext = extname(f).toLowerCase();
-    if (ext === ".ts" || ext === ".tsx" || ext === ".js" || ext === ".jsx") langs.add("typescript");
-    else if (ext === ".swift") langs.add("swift");
-    else if (ext === ".py") langs.add("python");
-  }
-  return [...langs].sort();
-}
+import {
+  detectLanguages,
+  parseBiomeFindings,
+  parseFallowFindings,
+  parseOxlintFindings,
+  parseRuffFindings,
+  parseSwiftLintFindings,
+} from "./parsers";
 
 interface ToolSpec {
   name: string;
   languages: readonly string[];
   command: (repo: string) => readonly string[];
-  parse: (stdout: string) => StaticFinding[];
+  parse: (stdout: string, repoDir: string) => StaticFinding[];
   timeoutMs?: number;
-}
-
-function parseJsonSafe(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-function parseBiomeFindings(stdout: string): StaticFinding[] {
-  const parsed = parseJsonSafe(stdout) as { diagnostics?: Array<Record<string, unknown>> } | null;
-  const diags = parsed?.diagnostics ?? [];
-  const out: StaticFinding[] = [];
-  for (const d of diags) {
-    const loc = d.location as { path?: { file?: string }; span?: [number, number] } | undefined;
-    const file = loc?.path?.file;
-    if (!file) continue;
-    out.push({
-      tool: "biome",
-      rule: String(d.category ?? "lint"),
-      angle: "structure",
-      file,
-      line: 1,
-      severity: d.severity === "error" ? "error" : "warning",
-      message: String(d.description ?? d.message ?? "biome diagnostic"),
-    });
-  }
-  return out;
-}
-
-function parseJsonArray(raw: string): Record<string, unknown>[] {
-  const parsed = parseJsonSafe(raw);
-  if (!Array.isArray(parsed)) return [];
-  return parsed.filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null);
-}
-
-function parseRuffFindings(stdout: string): StaticFinding[] {
-  return parseJsonArray(stdout)
-    .map((item) => ({
-      tool: "ruff",
-      rule: String(item.code ?? "ruff"),
-      angle: "structure" as const,
-      file: String(item.filename ?? ""),
-      line: Math.max(1, Number((item.location as { row?: number } | undefined)?.row ?? 1)),
-      severity: "warning" as const,
-      message: String(item.message ?? "ruff finding"),
-    }))
-    .filter((f) => f.file.length > 0);
-}
-
-function parseSwiftLintFindings(stdout: string): StaticFinding[] {
-  return parseJsonArray(stdout)
-    .map((item) => ({
-      tool: "swiftlint",
-      rule: String(item.rule_id ?? "swiftlint"),
-      angle: "native" as const,
-      file: String(item.file ?? ""),
-      line: Math.max(1, Number(item.line ?? 1)),
-      severity: item.severity === "Error" ? ("error" as const) : ("warning" as const),
-      message: String(item.reason ?? "swiftlint finding"),
-    }))
-    .filter((f) => f.file.length > 0);
 }
 
 const TOOL_SPECS: readonly ToolSpec[] = [
@@ -93,24 +26,38 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     timeoutMs: 30_000,
   },
   {
+    name: "fallow",
+    languages: ["typescript"],
+    command: () => ["bunx", "fallow", "dead-code", "--format", "json"],
+    parse: (stdout) => parseFallowFindings(stdout),
+    timeoutMs: 30_000,
+  },
+  {
+    name: "oxlint",
+    languages: ["typescript"],
+    command: () => ["bunx", "oxlint", "--format", "json", "."],
+    parse: (stdout) => parseOxlintFindings(stdout),
+    timeoutMs: 30_000,
+  },
+  {
     name: "swiftlint",
     languages: ["swift"],
     command: () => ["swiftlint", "lint", "--reporter", "json", "--quiet"],
-    parse: parseSwiftLintFindings,
+    parse: (stdout) => parseSwiftLintFindings(stdout),
     timeoutMs: 45_000,
   },
   {
     name: "ruff",
     languages: ["python"],
     command: () => ["uvx", "ruff", "check", "--output-format", "json", "."],
-    parse: parseRuffFindings,
+    parse: (stdout) => parseRuffFindings(stdout),
     timeoutMs: 30_000,
   },
 ];
 
 interface StaticEngineCallbacks {
-  onToolStart?: (tool: string) => void;
-  onToolDone?: (run: StaticToolRun) => void;
+  onToolStart?: (tool: string, command: string) => void;
+  onToolDone?: (run: StaticToolRun, sampleFindings: string[]) => void;
 }
 
 /**
@@ -135,7 +82,7 @@ export async function runStaticEngine(
         findingCount: 0,
         reason: `no ${spec.languages.join("/")} files`,
       };
-      callbacks.onToolDone?.(skipped);
+      callbacks.onToolDone?.(skipped, []);
       return skipped;
     }
 
@@ -149,13 +96,13 @@ export async function runStaticEngine(
         findingCount: 0,
         reason: `${bin} not available`,
       };
-      callbacks.onToolDone?.(skipped);
+      callbacks.onToolDone?.(skipped, []);
       return skipped;
     }
 
-    callbacks.onToolStart?.(spec.name);
+    callbacks.onToolStart?.(spec.name, argv.join(" "));
     const res = await runCommand(argv, { cwd: repoDir, timeoutMs: spec.timeoutMs ?? 30_000 });
-    const parsed = spec.parse(res.stdout);
+    const parsed = spec.parse(res.stdout, repoDir);
     findings.push(...parsed);
 
     const failed = res.timedOut || (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
@@ -166,7 +113,8 @@ export async function runStaticEngine(
       findingCount: parsed.length,
       ...(failed ? { reason: res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}` } : {}),
     };
-    callbacks.onToolDone?.(summary);
+    const samples = parsed.slice(0, 3).map((f) => `${f.file}:${f.line} [${f.rule}] ${f.message}`);
+    callbacks.onToolDone?.(summary, samples);
     return summary;
   });
 

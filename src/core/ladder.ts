@@ -37,15 +37,6 @@ export function worstGrade(grades: readonly (Grade | null)[]): Grade | null {
   return worst;
 }
 
-export function measuredGrade(criterion: Criterion, count: number | null): Grade | null {
-  if (count === null || !criterion.measured) return null;
-  for (const g of GRADES) {
-    const cap = criterion.measured.max[g];
-    if (cap !== undefined && count <= cap) return g;
-  }
-  return "E";
-}
-
 interface AreaPassRatio {
   worst: Grade | null;
   passing: number;
