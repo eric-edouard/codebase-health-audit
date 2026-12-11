@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CutCandidate } from "../core/broad-schema";
-import type { Grade, HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
+import type { MeasuredOutcome } from "../core/merge";
+import type { HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { summarizeRunUsage, type TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
@@ -92,7 +93,7 @@ async function runLlmStages(opts: {
   runOpts: RunOptions;
   tasks: readonly AreaChunkTask[];
   staticByCriterion: Record<string, Record<string, boolean>>;
-  measuredGrades: Record<string, Grade>;
+  measuredOutcomes: Record<string, MeasuredOutcome>;
   srcDir: string;
   runDir: string;
   events: EventLog;
@@ -131,7 +132,7 @@ async function runLlmStages(opts: {
   });
   if (onlySlot && prevBoard) hydrateCarriedSlot(onlySlot, prevBoard, slotA, slotB);
 
-  const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {}, opts.measuredGrades);
+  const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {}, opts.measuredOutcomes);
   let rulings: Record<string, boolean> = {};
   if (firstPass.unruled.length > 0) {
     const claims = buildDisputedClaims(firstPass.unruled, firstPass.merged, map);
@@ -340,8 +341,8 @@ async function prepareRunArtifacts(
     ctx.events,
   );
   const staticByCriterion = activeMap ? evaluateStaticClauses(activeMap, staticDossier) : {};
-  const measuredGrades = activeMap ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir) : {};
-  emitStaticCellEvents(activeMap, staticByCriterion, ctx.events, measuredGrades);
+  const measuredOutcomes = activeMap ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir) : {};
+  emitStaticCellEvents(activeMap, staticByCriterion, ctx.events, measuredOutcomes);
   const effectiveMaxTokens = resolveEffectiveChunkBudget(
     [runOpts.scorerA, runOpts.scorerB],
     runOpts.maxTokensPerChunk,
@@ -364,7 +365,7 @@ async function prepareRunArtifacts(
     staticDossier,
     graphSummary,
     staticByCriterion,
-    measuredGrades,
+    measuredOutcomes,
     chunksByArea,
     tasks,
   };
@@ -384,7 +385,7 @@ async function executePipelineBody(
     staticDossier,
     graphSummary,
     staticByCriterion,
-    measuredGrades,
+    measuredOutcomes,
     chunksByArea,
     tasks,
   } = await prepareRunArtifacts(opts, ctx, runsDir);
@@ -393,7 +394,7 @@ async function executePipelineBody(
     runOpts,
     tasks,
     staticByCriterion,
-    measuredGrades,
+    measuredOutcomes,
     srcDir: ctx.srcDir,
     runDir: ctx.runDir,
     events: ctx.events,
@@ -405,7 +406,7 @@ async function executePipelineBody(
     slotA,
     slotB,
     rulings,
-    measuredGrades,
+    measuredOutcomes,
   );
   const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const fullMerged = await carryForwardUntouched(

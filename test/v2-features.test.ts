@@ -10,7 +10,7 @@ import { summarizeRunUsage } from "../src/core/usage";
 import { probeClaudeModels, probeCodexModels } from "../src/discovery/probes-cache";
 import { EventLog } from "../src/engine/events";
 import { runAuditPipeline } from "../src/engine/pipeline";
-import { carryForwardUntouched } from "../src/engine/pipeline-settle";
+import { carryForwardUntouched, emitProvisionalCellEvents } from "../src/engine/pipeline-settle";
 import { resolveEffectiveChunkBudget, validateChunkPreflight } from "../src/engine/scoring";
 import { evaluateMeasuredCriteria, evaluateStaticClauses } from "../src/engine/static-clauses";
 import { compareScoreboards, resolveLatestRunId } from "../src/engine/store";
@@ -779,20 +779,24 @@ describe("Resilient grades and measured criteria", () => {
         },
       ],
     });
-    const grades = await evaluateMeasuredCriteria(map, process.cwd());
-    expect(grades["core.size-cap"]).toBe("B");
+    const outcomes = await evaluateMeasuredCriteria(map, process.cwd());
+    expect(outcomes["core.size-cap"]).toEqual({
+      grade: "B",
+      measured: { value: 2, command: "echo 2", max: { A: 0, B: 2, C: 5, D: 10, E: 20 } },
+    });
     const crit = map.criteria[0];
     if (!crit) throw new Error("missing criterion");
     const merged = mergeCriterion({
       criterion: crit,
       staticAnswers: {},
-      measuredGrade: grades["core.size-cap"],
+      measuredOutcome: outcomes["core.size-cap"],
       rawA: null,
       rawB: null,
       rulings: {},
       previousGrade: null,
     });
     expect(merged.record.grade).toBe("B");
+    expect(merged.record.measured?.value).toBe(2);
     expect(merged.record.single).toBe(false);
   });
 
@@ -806,6 +810,70 @@ describe("Resilient grades and measured criteria", () => {
 
       expect(await resolveLatestRunId(dir, "life")).toBe("2026-12-11T22-00-00-000Z");
       expect(await resolveLatestRunId(dir, "missing")).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Provisional live cell states", () => {
+  test("emitProvisionalCellEvents emits provisional grade & clauses and skips measured-only criteria", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-prov-"));
+    try {
+      const log = new EventLog(join(dir, "events.jsonl"));
+      const map = MapSchema.parse({
+        repo: "prov-demo",
+        areas: [{ key: "core", scope: ["src/**"] }],
+        criteria: [
+          {
+            id: "core.measured",
+            area: "core",
+            angle: "structure",
+            question: "Measured",
+            labels: { A: "0", B: "1", C: "2", D: "3", E: "4" },
+            measured: { command: "echo 0", max: { A: 0 } },
+          },
+          {
+            id: "core.llm",
+            area: "core",
+            angle: "modularity",
+            question: "Clean modules?",
+            labels: { A: "clean", B: "good", C: "ok", D: "weak", E: "broken" },
+            checks: [
+              { id: "c-c", grade: "C", ask: "Clear boundaries" },
+              { id: "c-b", grade: "B", ask: "No cycles" },
+              { id: "c-a", grade: "A", ask: "Tiny surface" },
+            ],
+          },
+        ],
+      });
+      const slotA = {
+        byCriterion: new Map([
+          [
+            "core.llm",
+            {
+              id: "core.llm",
+              checks: { "c-c": true, "c-b": true, "c-a": true },
+              rows: [],
+              why: "ok",
+              fix: "",
+            },
+          ],
+        ]),
+        defects: [],
+        cuts: [],
+      };
+      const slotB = { byCriterion: new Map(), defects: [], cuts: [] };
+      emitProvisionalCellEvents(map.criteria, {}, slotA, slotB, "a", "claude-sonnet-5-5", log);
+      const emitted = await log.readAll();
+      expect(emitted).toHaveLength(1);
+      const first = emitted[0];
+      expect(first?.type).toBe("cell.state");
+      if (first?.type === "cell.state") {
+        expect(first.criterionId).toBe("core.llm");
+        expect(first.provisionalGrade).toBe("A");
+        expect(first.clauses?.map((c) => c.status)).toEqual(["pass", "pass", "pass"]);
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

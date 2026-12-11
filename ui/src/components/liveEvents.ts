@@ -48,6 +48,10 @@ export function splitModelId(raw: string | null | undefined): { name: string; ac
   return { account: raw.slice(0, sep), name: raw.slice(sep + 2) };
 }
 
+export function scorerLabel(slot: "A" | "B", model: string | null | undefined): string {
+  return model ? `${slot} · ${splitModelId(model).name}` : `Scorer ${slot}`;
+}
+
 type ScorerModels = { scorerA?: string | null; scorerB?: string | null } | null;
 
 /** An area is scored once every expected scorer call (chunks × configured slots) has finished. */

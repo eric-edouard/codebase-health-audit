@@ -1,4 +1,5 @@
 import { matchesAnyGlob } from "../core/batches";
+import type { MeasuredOutcome } from "../core/merge";
 import { GRADES, type Grade, type HealthMap, type StaticDossier } from "../core/schemas";
 import { runCommand, runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
@@ -61,11 +62,11 @@ function gradeFromMeasuredMax(value: number, max: Partial<Record<Grade, number>>
 export async function evaluateMeasuredCriteria(
   map: HealthMap,
   srcDir: string,
-): Promise<Record<string, Grade>> {
+): Promise<Record<string, MeasuredOutcome>> {
   const targets = map.criteria.filter((c) => !c.checks?.length && Boolean(c.measured));
   if (targets.length === 0) return {};
 
-  const grades: Record<string, Grade> = {};
+  const outcomes: Record<string, MeasuredOutcome> = {};
   await runPool(targets, 4, async (criterion) => {
     const measured = criterion.measured;
     if (!measured) return;
@@ -79,7 +80,10 @@ export async function evaluateMeasuredCriteria(
     if (!lastLine) return;
     const value = Number(lastLine);
     if (!Number.isFinite(value)) return;
-    grades[criterion.id] = gradeFromMeasuredMax(value, measured.max);
+    outcomes[criterion.id] = {
+      grade: gradeFromMeasuredMax(value, measured.max),
+      measured: { value, command: measured.command, max: measured.max },
+    };
   });
-  return grades;
+  return outcomes;
 }

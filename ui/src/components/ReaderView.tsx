@@ -1,10 +1,11 @@
 import { useState } from "preact/hooks";
-import type { FixPacket, MergedCriterion } from "../../../src/core/scoreboard-schema";
+import type { FixPacket, MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
 import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
+import { scorerLabel } from "./liveEvents";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 import { RunTimeline, shortDate } from "./RunTimeline";
 import { useRunDetail } from "./runDetailCache";
@@ -21,7 +22,8 @@ interface ReaderViewProps {
   onStartNewRun: () => void;
 }
 
-function ReaderCellPreview({ c }: { c: MergedCriterion }) {
+function ReaderCellPreview({ c, models }: { c: MergedCriterion; models?: StoredScoreboard["models"] }) {
+  const checkEntries = Object.entries(c.checks);
   return (
     <div class="space-y-2.5">
       <div class="flex items-start justify-between gap-2">
@@ -38,21 +40,39 @@ function ReaderCellPreview({ c }: { c: MergedCriterion }) {
           {c.grade ?? "?"}
         </span>
       </div>
-      <div class="space-y-1">
-        {Object.entries(c.checks).map(([id, passed]) => (
-          <div
-            key={id}
-            class="flex items-center justify-between gap-2 bg-stone-100/80 dark:bg-stone-800/60 px-2.5 py-1 text-[11px] font-mono"
-          >
-            <span class="truncate">{id}</span>
-            <span class={`shrink-0 ${clauseTextClass(passed)}`}>{clauseLabel(passed)}</span>
-          </div>
-        ))}
-      </div>
+      {checkEntries.length > 0 ? (
+        <div class="space-y-1">
+          {checkEntries.map(([id, passed]) => (
+            <div
+              key={id}
+              class="flex items-center justify-between gap-2 bg-stone-100/80 dark:bg-stone-800/60 px-2.5 py-1 text-[11px] font-mono"
+            >
+              <span class="truncate">{id}</span>
+              <span class={`shrink-0 ${clauseTextClass(passed)}`}>{clauseLabel(passed)}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div class="bg-stone-100/80 dark:bg-stone-800/60 px-2.5 py-1.5 text-[11px] text-[var(--fg-muted)]">
+          {c.measured ? (
+            <span class="font-mono text-[var(--fg)]">Measured: {c.measured.value}</span>
+          ) : (
+            "Deterministic measured check"
+          )}
+        </div>
+      )}
       {(c.a || c.b) && (
-        <div class="flex items-center gap-3 pt-1 border-t border-stone-200/70 dark:border-stone-800 text-[11px] text-[var(--fg-muted)]">
-          {c.a && <span>Slot A: {c.a.grade ?? "—"}</span>}
-          {c.b && <span>Slot B: {c.b.grade ?? "—"}</span>}
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-stone-200/70 dark:border-stone-800 text-[11px] font-mono text-[var(--fg-muted)]">
+          {c.a && (
+            <span>
+              {scorerLabel("A", models?.scorerA)}: {c.a.grade ?? "—"}
+            </span>
+          )}
+          {c.b && (
+            <span>
+              {scorerLabel("B", models?.scorerB)}: {c.b.grade ?? "—"}
+            </span>
+          )}
         </div>
       )}
     </div>
@@ -61,10 +81,12 @@ function ReaderCellPreview({ c }: { c: MergedCriterion }) {
 
 function MatrixCell({
   c,
+  models,
   hasCarried,
   onSelect,
 }: {
   c: MergedCriterion;
+  models?: StoredScoreboard["models"];
   hasCarried: boolean;
   onSelect: () => void;
 }) {
@@ -85,7 +107,7 @@ function MatrixCell({
       muted={isCarried}
       emphasized={hasCarried && !isCarried}
       defect={c.defects.some((d) => d.confirmed)}
-      preview={<ReaderCellPreview c={c} />}
+      preview={<ReaderCellPreview c={c} models={models} />}
       onSelect={onSelect}
     />
   );
@@ -95,11 +117,13 @@ function HealthMatrixTable({
   areas,
   angles,
   criteria,
+  models,
   onSelectCell,
 }: {
   areas: string[];
   angles: string[];
   criteria: MergedCriterion[];
+  models?: StoredScoreboard["models"];
   onSelectCell: (id: string) => void;
 }) {
   const hasCarried = criteria.some((c) => c.trend === "carried");
@@ -118,7 +142,9 @@ function HealthMatrixTable({
         angles={angles}
         renderCell={(area, angle) => {
           const c = criteria.find((item) => item.area === area && item.angle === angle);
-          return c ? <MatrixCell c={c} hasCarried={hasCarried} onSelect={() => onSelectCell(c.id)} /> : null;
+          return c ? (
+            <MatrixCell c={c} models={models} hasCarried={hasCarried} onSelect={() => onSelectCell(c.id)} />
+          ) : null;
         }}
       />
     </section>
@@ -349,7 +375,13 @@ export function ReaderView({
       {(loading || !runsLoaded) && !detail && <MatrixSkeleton label="Loading audit matrix…" />}
 
       {areas.length > 0 && (
-        <HealthMatrixTable areas={areas} angles={angles} criteria={criteria} onSelectCell={onSelectCell} />
+        <HealthMatrixTable
+          areas={areas}
+          angles={angles}
+          criteria={criteria}
+          models={detail?.scoreboard?.models}
+          onSelectCell={onSelectCell}
+        />
       )}
 
       {detail?.broadRead && (
@@ -369,6 +401,7 @@ export function ReaderView({
       {activeCriterion && (
         <CellModal
           criterion={activeCriterion}
+          models={detail?.scoreboard?.models}
           staticFindings={(detail?.staticDossier?.findings ?? []).filter(
             (f) => f.angle === activeCriterion.angle,
           )}
