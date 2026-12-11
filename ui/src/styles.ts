@@ -55,7 +55,12 @@ const cellTile = (id: string) => document.querySelector<HTMLElement>(`[data-cell
  * morphs into its modal (`morph.to`) or back (`morph.from`). Plain update when unsupported or reduced motion.
  */
 export function transition(update: () => void, morph?: { from: string | null; to: string | null }): void {
-  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  // A hidden tab renders no frames, so a view transition would never run its update; apply it directly.
+  if (
+    !document.startViewTransition ||
+    document.visibilityState !== "visible" ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
     update();
     return;
   }

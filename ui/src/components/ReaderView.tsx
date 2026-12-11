@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { FixPacket, MergedCriterion } from "../../../src/core/scoreboard-schema";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
@@ -6,6 +6,8 @@ import { clauseDotClass, clauseLabel, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
 import { GradeTile, MatrixTableShell } from "./MatrixTableShell";
+import { RunTimeline, shortDate } from "./RunTimeline";
+import { useRunDetail } from "./runDetailCache";
 
 interface ReaderViewProps {
   runs: RunListEntry[];
@@ -141,140 +143,7 @@ function StaticSummarySection({ dossier }: { dossier: NonNullable<RunDetail["sta
   );
 }
 
-function useRunDetail(selectedRun: RunListEntry | null, runs: RunListEntry[]) {
-  const [detail, setDetail] = useState<RunDetail | null>(null);
-  const [comparison, setComparison] = useState<RunComparison | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const repo = selectedRun?.repo ?? null;
-  const runId = selectedRun?.runId ?? null;
-  const prevRunId = (() => {
-    if (!repo || !runId) return null;
-    const idx = runs.findIndex((r) => r.runId === runId && r.repo === repo);
-    const prev = idx >= 0 ? runs[idx + 1] : undefined;
-    return prev && prev.repo === repo ? prev.runId : null;
-  })();
-
-  useEffect(() => {
-    if (!repo || !runId) {
-      setDetail(null);
-      setComparison(null);
-      setLoadError(null);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    setDetail(null);
-    setComparison(null);
-    fetch(`/api/runs/${encodeURIComponent(repo)}/${encodeURIComponent(runId)}`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.json() as Promise<RunDetail>;
-      })
-      .then((d) => {
-        if (!cancelled) setDetail(d);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setLoadError(err instanceof Error ? err.message : "Failed to load run");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    if (prevRunId) {
-      fetch(
-        `/api/runs/${encodeURIComponent(repo)}/${encodeURIComponent(prevRunId)}/compare/${encodeURIComponent(runId)}`,
-      )
-        .then((r) => (r.ok ? (r.json() as Promise<RunComparison>) : null))
-        .then((c) => {
-          if (!cancelled) setComparison(c);
-        })
-        .catch(() => undefined);
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [repo, runId, prevRunId]);
-
-  return { detail, comparison, loading, loadError };
-}
-
-const shortDate = (iso: string) => iso.slice(0, 16).replace("T", " ");
-
 /** Run history as a score line: one dot per run of this repo, height = passing share, click to open. */
-function RunTimeline({
-  runs,
-  selectedRun,
-  onSelectRun,
-}: {
-  runs: RunListEntry[];
-  selectedRun: RunListEntry;
-  onSelectRun: (run: RunListEntry) => void;
-}) {
-  const [hovered, setHovered] = useState<RunListEntry | null>(null);
-  const series = runs.filter((r) => r.repo === selectedRun.repo).reverse();
-  if (series.length < 2) return null;
-  const x = (i: number) => (i / (series.length - 1)) * 100;
-  const y = (r: RunListEntry) => 100 - (r.counted ? (r.passing / r.counted) * 100 : 0);
-  const shown = hovered ?? selectedRun;
-  return (
-    <div class="space-y-2 animate-enter" style={{ "--i": 2 }}>
-      <div class="relative h-16 mx-2">
-        <svg
-          class="absolute inset-0 w-full h-full overflow-visible"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <polyline
-            points={series.map((r, i) => `${x(i)},${y(r)}`).join(" ")}
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            vector-effect="non-scaling-stroke"
-            class="text-live-400/60"
-          />
-        </svg>
-        {series.map((r, i) => {
-          const active = r.runId === selectedRun.runId;
-          return (
-            <button
-              key={r.runId}
-              type="button"
-              aria-label={`${shortDate(r.at)} · ${r.sha.slice(0, 7)} · ${r.passing}/${r.counted}`}
-              aria-current={active}
-              onClick={() => onSelectRun(r)}
-              onMouseEnter={() => setHovered(r)}
-              onMouseLeave={() => setHovered(null)}
-              onFocus={() => setHovered(r)}
-              onBlur={() => setHovered(null)}
-              class="absolute -translate-x-1/2 -translate-y-1/2 p-2 group"
-              style={{ left: `${x(i)}%`, top: `${y(r)}%` }}
-            >
-              <span
-                class={`block transition duration-200 group-hover:scale-150 ${
-                  active
-                    ? "w-3.5 h-3.5 bg-live-500 ring-4 ring-live-500/25"
-                    : "w-2 h-2 bg-live-300 dark:bg-live-400/70"
-                }`}
-              />
-            </button>
-          );
-        })}
-      </div>
-      <div class="flex justify-between gap-3 text-xs text-[var(--fg-muted)] tabular-nums">
-        <span>{shortDate(series[0]?.at ?? "")}</span>
-        <span class="text-[var(--fg)]">
-          <span class="font-mono">{shown.sha.slice(0, 7)}</span> · {shortDate(shown.at)} · {shown.passing}/
-          {shown.counted}
-        </span>
-        <span>{shortDate(series[series.length - 1]?.at ?? "")}</span>
-      </div>
-    </div>
-  );
-}
-
 function ReaderHeader({
   runs,
   runsLoaded,
@@ -282,6 +151,7 @@ function ReaderHeader({
   activeRun,
   comparison,
   onSelectRun,
+  onPreviewRun,
   onOpenLiveRun,
   onStartNewRun,
 }: {
@@ -291,6 +161,7 @@ function ReaderHeader({
   activeRun: { runId: string; repoSlug: string } | null;
   comparison: RunComparison | null;
   onSelectRun: (run: RunListEntry) => void;
+  onPreviewRun: (run: RunListEntry | null) => void;
   onOpenLiveRun: () => void;
   onStartNewRun: () => void;
 }) {
@@ -374,7 +245,14 @@ function ReaderHeader({
           </button>
         </div>
       </div>
-      {selectedRun && <RunTimeline runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />}
+      {selectedRun && (
+        <RunTimeline
+          runs={runs}
+          selectedRun={selectedRun}
+          onSelectRun={onSelectRun}
+          onPreviewRun={onPreviewRun}
+        />
+      )}
     </header>
   );
 }
@@ -390,7 +268,9 @@ export function ReaderView({
   onOpenLiveRun,
   onStartNewRun,
 }: ReaderViewProps) {
-  const { detail, comparison, loading, loadError } = useRunDetail(selectedRun, runs);
+  const [previewRun, setPreviewRun] = useState<RunListEntry | null>(null);
+  const shownRun = previewRun ?? selectedRun;
+  const { detail, comparison, loading, loadError } = useRunDetail(shownRun, runs);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const criteria = detail?.scoreboard?.criteria ?? [];
@@ -408,14 +288,15 @@ export function ReaderView({
   };
 
   return (
-    <div class="max-w-5xl mx-auto py-12 px-6 space-y-12">
+    <div class="max-w-6xl mx-auto py-12 px-6 lg:px-10 space-y-12">
       <ReaderHeader
         runs={runs}
         runsLoaded={runsLoaded}
-        selectedRun={selectedRun}
+        selectedRun={shownRun}
         activeRun={activeRun}
         comparison={comparison}
         onSelectRun={onSelectRun}
+        onPreviewRun={setPreviewRun}
         onOpenLiveRun={onOpenLiveRun}
         onStartNewRun={onStartNewRun}
       />
@@ -426,15 +307,15 @@ export function ReaderView({
         </div>
       )}
 
-      {loading && (
+      {loading && !detail && (
         <div class="py-16 text-center text-sm text-[var(--fg-muted)] animate-pulse">Loading run details…</div>
       )}
 
-      {!loading && areas.length > 0 && (
+      {areas.length > 0 && (
         <HealthMatrixTable areas={areas} angles={angles} criteria={criteria} onSelectCell={onSelectCell} />
       )}
 
-      {!loading && detail?.broadRead && (
+      {detail?.broadRead && (
         <BroadReadSection
           broadRead={detail.broadRead}
           broadMeta={detail.broadMeta}
@@ -442,11 +323,11 @@ export function ReaderView({
         />
       )}
 
-      {!loading && packets.length > 0 && (
+      {packets.length > 0 && (
         <FixBatchesSection packets={packets} copiedId={copiedId} onCopy={(p) => void copyPacket(p)} />
       )}
 
-      {!loading && detail?.staticDossier && <StaticSummarySection dossier={detail.staticDossier} />}
+      {detail?.staticDossier && <StaticSummarySection dossier={detail.staticDossier} />}
 
       {activeCriterion && (
         <CellModal

@@ -264,7 +264,7 @@ export function LiveRunView({
   const selectedCell = selectedCellId ? cells[selectedCellId] : undefined;
 
   return (
-    <div class="max-w-5xl mx-auto py-12 px-6 space-y-10">
+    <div class="max-w-6xl mx-auto py-12 px-6 lg:px-10 space-y-10">
       <header class="space-y-3">
         <div class="flex items-center gap-3 section-label">
           <span class="inline-block w-2 h-2 bg-live-500 animate-pulse" />

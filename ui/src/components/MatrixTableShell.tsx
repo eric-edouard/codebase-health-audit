@@ -48,13 +48,13 @@ export function GradeTile({
       aria-label={ariaLabel}
       onClick={onSelect}
       title={title}
-      class={`group inline-flex flex-col items-center gap-1 p-0.5 transition duration-300 ${
+      class={`group w-full flex flex-col items-center gap-1.5 transition duration-300 ${
         muted ? "opacity-35 saturate-50 hover:opacity-90 hover:saturate-100" : ""
       }`}
     >
       <span
         key={settleKey}
-        class={`relative w-8 h-8 text-[13px] font-semibold tabular-nums inline-flex items-center justify-center transition duration-200 ease-out group-hover:scale-110 group- group-active:scale-95 ${tone} ${
+        class={`relative w-full min-w-11 h-11 text-sm font-semibold tabular-nums inline-flex items-center justify-center transition duration-200 ease-out group-hover:scale-[1.04] group-active:scale-95 ${tone} ${
           settleKey ? "animate-settle" : ""
         } ${emphasized ? "ring-2 ring-offset-2 ring-offset-[var(--surface)] ring-stone-400/50 dark:ring-stone-500/60" : ""}`}
       >
@@ -69,7 +69,7 @@ export function GradeTile({
       {dots.length > 0 && (
         <span class="flex items-center gap-[3px]">
           {dots.map((d) => (
-            <span key={d.id} title={d.title} class={`w-1.5 h-1.5 ${d.class}`} />
+            <span key={d.id} title={d.title} class={`w-2 h-2 ${d.class}`} />
           ))}
         </span>
       )}
@@ -81,13 +81,15 @@ export function GradeTile({
 export function MatrixTableShell({ areas, angles, renderCell }: MatrixTableShellProps) {
   return (
     <div class="overflow-x-auto -mx-2 px-2 pb-2">
-      <table class="border-separate border-spacing-x-0.5 border-spacing-y-0">
+      <table class="w-full border-separate border-spacing-x-1 border-spacing-y-1.5">
         <thead>
           <tr class="text-xs text-[var(--fg-muted)]">
-            <th class="sticky left-0 z-10 bg-[var(--surface)] pr-4" />
+            <th class="sticky left-0 z-10 w-px bg-[var(--surface)] pr-5" />
             {angles.map((a) => (
-              <th key={a} class="h-24 w-10 px-0 pb-2 font-medium align-bottom">
-                <span class="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{a}</span>
+              <th key={a} class="h-24 md:h-auto px-0 pb-2 font-medium align-bottom text-center">
+                <span class="inline-block [writing-mode:vertical-rl] rotate-180 md:[writing-mode:horizontal-tb] md:rotate-0 whitespace-nowrap">
+                  {a}
+                </span>
               </th>
             ))}
           </tr>
@@ -95,13 +97,13 @@ export function MatrixTableShell({ areas, angles, renderCell }: MatrixTableShell
         <tbody>
           {areas.map((area, row) => (
             <tr key={area} class="group/row">
-              <td class="sticky left-0 z-10 bg-[var(--surface)] py-1 pr-4 text-sm font-medium whitespace-nowrap transition-colors group-hover/row:text-[var(--fg)] text-stone-700 dark:text-stone-300">
+              <td class="sticky left-0 z-10 bg-[var(--surface)] pr-5 text-[15px] align-top pt-2.5 font-medium whitespace-nowrap transition-colors group-hover/row:text-[var(--fg)] text-stone-700 dark:text-stone-300">
                 {area}
               </td>
               {angles.map((angle, col) => (
-                <td key={angle} class="py-1 text-center align-top" style={{ "--i": row + col }}>
+                <td key={angle} class="text-center align-top" style={{ "--i": row + col }}>
                   {renderCell(area, angle) ?? (
-                    <span class="inline-flex w-8 h-8 items-center justify-center text-stone-300 dark:text-stone-700">
+                    <span class="flex w-full h-11 items-center justify-center bg-stone-100/60 dark:bg-stone-900/50 text-stone-300 dark:text-stone-700">
                       ·
                     </span>
                   )}

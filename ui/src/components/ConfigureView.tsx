@@ -1,69 +1,12 @@
 import { useEffect, useState } from "preact/hooks";
-import {
-  isModelBelowFloor,
-  shouldIncludeBroadByDefault,
-  suitabilityWarnings,
-} from "../../../src/shared/policy";
+import { shouldIncludeBroadByDefault, suitabilityWarnings } from "../../../src/shared/policy";
 import type { DiscoveryPayload, RunListEntry } from "../../../src/shared/types";
+import { ModelPicker } from "./ModelPicker";
 
 interface ConfigureViewProps {
   discovery: DiscoveryPayload;
   latestRepoRun: RunListEntry | null;
   onLaunched: (live: { runId: string; repoSlug: string; streamUrl: string }) => void;
-}
-
-function ModelSelectField({
-  id,
-  label,
-  value,
-  minTier,
-  providers,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  minTier: "middle" | "top";
-  providers: DiscoveryPayload["providers"];
-  onChange: (value: string) => void;
-}) {
-  const selected = providers.flatMap((p) => p.models).find((m) => m.id === value);
-  const selectedTooLow = selected
-    ? isModelBelowFloor(selected, minTier === "top" ? "broad" : "scorer")
-    : false;
-  return (
-    <div class="space-y-1.5 animate-enter" style={{ "--i": minTier === "top" ? 2 : 1 }}>
-      <label for={id} class="section-label">
-        {label}
-      </label>
-      <select
-        id={id}
-        value={value}
-        onChange={(e) => onChange((e.target as HTMLSelectElement).value)}
-        key={value}
-        class={`w-full bg-[var(--surface-raised)] px-4 py-3 text-sm transition-shadow ${
-          selectedTooLow ? "animate-drift ring-2 ring-warn-400" : ""
-        }`}
-      >
-        <option value="">None</option>
-        {providers
-          .filter((p) => p.installed && p.models.length > 0)
-          .map((p) => (
-            <optgroup key={p.provider} label={`${p.displayName ?? p.provider} (${p.cli})`}>
-              {p.models.map((m) => {
-                const tooLow = isModelBelowFloor(m, minTier === "top" ? "broad" : "scorer");
-                return (
-                  <option key={m.id} value={m.id}>
-                    {m.cliModel ?? m.id} ({m.tier} · {Math.round(m.contextWindow / 1000)}k
-                    {tooLow ? " · too low" : ""})
-                  </option>
-                );
-              })}
-            </optgroup>
-          ))}
-      </select>
-    </div>
-  );
 }
 
 function ScopeChips({
@@ -320,28 +263,31 @@ function ModelSection({
           Done
         </button>
       </div>
-      <ModelSelectField
+      <ModelPicker
         id="model-scorer-a"
         label="Scorer A (Primary · Middle/Top Tier)"
         value={scorerA}
-        minTier="middle"
+        purpose="scorer"
         providers={discovery.providers}
+        recommendedId={discovery.recommended?.scorerA.model.id ?? null}
         onChange={onScorerA}
       />
-      <ModelSelectField
+      <ModelPicker
         id="model-scorer-b"
         label="Scorer B (Cross-Provider · Middle/Top Tier)"
         value={scorerB}
-        minTier="middle"
+        purpose="scorer"
         providers={discovery.providers}
+        recommendedId={discovery.recommended?.scorerB.model.id ?? null}
         onChange={onScorerB}
       />
-      <ModelSelectField
+      <ModelPicker
         id="model-broad"
         label="Broad Read (Top Tier)"
         value={broadModel}
-        minTier="top"
+        purpose="broad"
         providers={discovery.providers}
+        recommendedId={discovery.recommended?.broad?.model.id ?? null}
         onChange={onBroad}
       />
       {warningList}
