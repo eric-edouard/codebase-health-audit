@@ -116,7 +116,7 @@ describe("Compounding criterion lineage", () => {
 });
 
 describe("Compounding Broad Read lineage", () => {
-  test("compands silently omitted risks for 1 run, auto-resolves on 2nd omission or removed areas, and enforces open-wins", () => {
+  test("compounds silently omitted risks for 1 run, auto-resolves on 2nd omission or removed areas, and enforces open-wins", () => {
     const prev = BroadReadSchema.parse({
       headline: "Run 1",
       systemicRisks: [

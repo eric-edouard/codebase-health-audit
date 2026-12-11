@@ -171,6 +171,7 @@ function ResolvedClausesSection({
               {rc.id}
             </span>
             <FixedLineagePill firstSeenRunId={rc.firstSeenRunId} runs={runs} onJumpToRun={onJumpToRun} />
+            <p class="basis-full text-sm text-[var(--fg)]">{rc.ask}</p>
           </div>
         ))}
       </div>
