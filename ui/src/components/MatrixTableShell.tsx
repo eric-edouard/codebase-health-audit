@@ -6,7 +6,7 @@ interface MatrixTableShellProps {
   renderCell: (area: string, angle: string) => ComponentChildren;
 }
 
-export interface TileDot {
+interface TileDot {
   id: string;
   title: string;
   class: string;
