@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Grade } from "../shared/types";
-import { type ClauseCheck, type Criterion, GRADES, TIERS } from "./schemas";
+import { type ClauseCheck, type Criterion, GRADES, type Grade, TIERS } from "./schemas";
 
 export function gradeIndex(grade: Grade): number {
   return GRADES.indexOf(grade);

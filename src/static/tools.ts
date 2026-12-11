@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { StaticDossier, StaticToolRun } from "../core/schemas";
-import type { PonytailMarker, StaticFinding } from "../shared/types";
+import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
 import { runCommand, runPool } from "./exec";
 import {
   detectLanguages,
+  extractJsonFromText,
   parseBiomeFindings,
   parseFallowDupesFindings,
   parseFallowFindings,
@@ -101,6 +101,20 @@ async function scanPonytailMarkers(
   return markers;
 }
 
+function parseToolJson(
+  spec: ToolSpec,
+  stdout: string,
+  repoDir: string,
+): { parsed: StaticFinding[]; parseFailed: boolean } {
+  if (!stdout.trim()) return { parsed: [], parseFailed: false };
+  try {
+    extractJsonFromText(stdout);
+    return { parsed: spec.parse(stdout, repoDir), parseFailed: false };
+  } catch {
+    return { parsed: [], parseFailed: true };
+  }
+}
+
 /**
  * Run all applicable ephemeral static tools in parallel against a snapshot directory.
  * Zero global installs, zero writes to the target repo.
@@ -143,16 +157,20 @@ export async function runStaticEngine(
 
     callbacks.onToolStart?.(spec.name, argv.join(" "));
     const res = await runCommand(argv, { cwd: repoDir, timeoutMs: spec.timeoutMs ?? 30_000 });
-    const parsed = spec.parse(res.stdout, repoDir);
+    const { parsed, parseFailed } = parseToolJson(spec, res.stdout, repoDir);
     findings.push(...parsed);
 
-    const failed = res.timedOut || (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
+    const failed =
+      res.timedOut || parseFailed || (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
+    const reason = parseFailed
+      ? "unparseable JSON output"
+      : res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}`;
     const summary: StaticToolRun = {
       tool: spec.name,
       status: failed ? "failed" : "done",
       durationMs: res.durationMs,
       findingCount: parsed.length,
-      ...(failed ? { reason: res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}` } : {}),
+      ...(failed ? { reason } : {}),
     };
     const samples = parsed.slice(0, 3).map((f) => `${f.file}:${f.line} [${f.rule}] ${f.message}`);
     callbacks.onToolDone?.(summary, samples);

@@ -64,6 +64,12 @@ export function runCommandSync(
   });
 }
 
+const SECRET_RE = /(?:Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9_-]{12,}|(?:API_KEY|TOKEN|SECRET)=[^\s'"]+)/gi;
+
+function redactSecrets(text: string): string {
+  return text.replace(SECRET_RE, "[REDACTED]");
+}
+
 function killProcessGroup(pid: number | undefined): void {
   if (!pid) return;
   try {
@@ -110,7 +116,7 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       clearTimeout(timer);
       if (child.pid) liveGroups.delete(child.pid);
       const stdout = Buffer.concat(stdoutChunks).toString("utf8");
-      const rawStderr = errMsg ?? Buffer.concat(stderrChunks).toString("utf8");
+      const rawStderr = redactSecrets(errMsg ?? Buffer.concat(stderrChunks).toString("utf8"));
       resolve({
         exitCode: timedOut || overflowed ? null : exitCode,
         stdout,

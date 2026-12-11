@@ -1,20 +1,40 @@
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
+import { type BroadRead, BroadReadSchema } from "../core/broad-schema";
 import { gradeIndex, isPassing } from "../core/ladder";
-import { BroadReadSchema, type StaticDossier } from "../core/schemas";
-import type {
-  BroadMeta,
-  BroadRead,
-  RunComparison,
-  RunDetail,
-  RunListEntry,
-  StoredScoreboard,
-} from "../shared/types";
+import { FixPacketSchema, GradeSchema, MergedCriterionSchema, StaticDossierSchema } from "../core/schemas";
+import type { BroadMeta, RunComparison, RunDetail, RunListEntry, StoredScoreboard } from "../shared/types";
 import { runPool } from "../static/exec";
 import { EventLog } from "./events";
 
-export type { StoredScoreboard };
+const StoredScoreboardSchema = z.object({
+  runId: z.string().optional(),
+  repo: z.string().optional(),
+  sha: z.string(),
+  commitUrl: z.string().nullable(),
+  at: z.string().optional(),
+  models: z
+    .object({
+      scorerA: z.string().nullable(),
+      scorerB: z.string().nullable(),
+      broad: z.string().nullable(),
+    })
+    .optional(),
+  areas: z.record(
+    z.string(),
+    z.object({ passing: z.number(), counted: z.number(), worst: GradeSchema.nullable() }),
+  ),
+  criteria: z.array(MergedCriterionSchema),
+  fixPackets: z.array(FixPacketSchema),
+});
+
+const GraphSummarySchema = z.object({
+  cycles: z.array(z.array(z.string())),
+  twoWayAreaPairs: z.array(z.object({ a: z.string(), b: z.string(), aToB: z.number(), bToA: z.number() })),
+  callersByFile: z.record(z.string(), z.array(z.string())).optional(),
+});
 
 export function defaultRunsDir(): string {
   return process.env.HEALTH_RUNS_DIR ?? join(homedir(), ".local/share/codebase-health-audit");
@@ -24,18 +44,16 @@ export function resolveRepoSlug(repoPath: string, map?: { repo?: string }): stri
   return map?.repo ?? repoPath.split("/").filter(Boolean).pop() ?? "repo";
 }
 
-async function readJsonSafe<T>(path: string): Promise<T | null> {
+async function readValidatedJson<T>(
+  path: string,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+): Promise<T | null> {
   try {
-    return JSON.parse(await readFile(path, "utf8")) as T;
+    const parsed = schema.safeParse(JSON.parse(await readFile(path, "utf8")));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
-}
-
-async function readBroadJson(path: string): Promise<BroadRead | null> {
-  const raw = await readJsonSafe<unknown>(path);
-  const parsed = raw ? BroadReadSchema.safeParse(raw) : null;
-  return parsed?.success ? parsed.data : null;
 }
 
 export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunListEntry[]> {
@@ -56,7 +74,10 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
       continue;
     }
     const loaded = await runPool(runIds, 6, async (runId) => {
-      const board = await readJsonSafe<StoredScoreboard>(join(runsDir, repo, runId, "scoreboard.json"));
+      const board = await readValidatedJson(
+        join(runsDir, repo, runId, "scoreboard.json"),
+        StoredScoreboardSchema,
+      );
       if (!board) return null;
       const counted = board.criteria.filter((c) => c.counted);
       const passing = counted.filter((c) => isPassing(c.grade)).length;
@@ -105,9 +126,9 @@ export async function loadLatestScoreboard(
   excludeRunId?: string,
 ): Promise<StoredScoreboard | null> {
   const slugDir = join(runsDir, repoSlug);
-  for (const runId of await olderRunIds(runsDir, repoSlug)) {
+  for (const runId of (await olderRunIds(runsDir, repoSlug)).slice(0, 20)) {
     if (runId === excludeRunId) continue;
-    const board = await readJsonSafe<StoredScoreboard>(join(slugDir, runId, "scoreboard.json"));
+    const board = await readValidatedJson(join(slugDir, runId, "scoreboard.json"), StoredScoreboardSchema);
     if (board && board.criteria.length > 0) return board;
   }
   return null;
@@ -120,9 +141,12 @@ async function findCarriedBroadRead(
 ): Promise<{ broadRead: BroadRead; fromRunId: string; fromSha: string } | null> {
   const slugDir = join(runsDir, repoSlug);
   for (const prevId of (await olderRunIds(runsDir, repoSlug, runId)).slice(0, 10)) {
-    const broadRead = await readBroadJson(join(slugDir, prevId, "broad.json"));
+    const broadRead = await readValidatedJson(join(slugDir, prevId, "broad.json"), BroadReadSchema);
     if (!broadRead) continue;
-    const prevBoard = await readJsonSafe<StoredScoreboard>(join(slugDir, prevId, "scoreboard.json"));
+    const prevBoard = await readValidatedJson(
+      join(slugDir, prevId, "scoreboard.json"),
+      StoredScoreboardSchema,
+    );
     return {
       broadRead,
       fromRunId: prevId,
@@ -138,10 +162,10 @@ export async function loadRunDetail(
   runId: string,
 ): Promise<RunDetail | null> {
   const dir = join(runsDir, repoSlug, runId);
-  const scoreboard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
-  const staticDossier = await readJsonSafe<StaticDossier>(join(dir, "static-dossier.json"));
-  const graphSummary = await readJsonSafe<RunDetail["graphSummary"]>(join(dir, "graph-summary.json"));
-  let broadRead = await readBroadJson(join(dir, "broad.json"));
+  const scoreboard = await readValidatedJson(join(dir, "scoreboard.json"), StoredScoreboardSchema);
+  const staticDossier = await readValidatedJson(join(dir, "static-dossier.json"), StaticDossierSchema);
+  const graphSummary = await readValidatedJson(join(dir, "graph-summary.json"), GraphSummarySchema);
+  let broadRead = await readValidatedJson(join(dir, "broad.json"), BroadReadSchema);
   let broadMeta: BroadMeta | null = null;
 
   const totalCount = scoreboard?.criteria.length ?? 0;

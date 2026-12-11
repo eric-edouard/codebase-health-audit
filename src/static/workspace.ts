@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { StaticFinding } from "../shared/types";
+import type { StaticFinding } from "../core/schemas";
 
 const TS_EXT_RE = /\.[cm]?[jt]sx?$/i;
 const TEST_PATH_RE = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$/i;

@@ -1,15 +1,6 @@
-import type {
-  BroadRead,
-  FixPacket,
-  Grade,
-  MergedCriterion,
-  PonytailMarker,
-  SlotResult,
-  StaticDossier,
-  StaticFinding,
-} from "../core/schemas";
+import type { BroadRead } from "../core/broad-schema";
+import type { FixPacket, Grade, MergedCriterion, StaticDossier } from "../core/schemas";
 
-export type { BroadRead, FixPacket, Grade, MergedCriterion, PonytailMarker, SlotResult, StaticFinding };
 export type ModelTier = "top" | "middle" | "fast";
 export type EffortLevel = "low" | "medium" | "high";
 

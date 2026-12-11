@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
-import type { BroadRead, PonytailMarker } from "../../../src/shared/types";
+import type { BroadRead } from "../../../src/core/broad-schema";
+import type { PonytailMarker } from "../../../src/core/schemas";
 
 const TAG_STYLE: Record<string, string> = {
   delete: "bg-rose-500/15 text-rose-700 dark:text-rose-300",

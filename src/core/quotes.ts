@@ -50,5 +50,8 @@ export function extractQuotesByClause(rows: RawScore["grades"][number]["rows"]):
     list.push({ file: row.file, text: row.text });
     out[row.clause] = list;
   }
+  for (const list of Object.values(out)) {
+    list.sort((a, b) => a.file.localeCompare(b.file) || a.text.localeCompare(b.text));
+  }
   return out;
 }

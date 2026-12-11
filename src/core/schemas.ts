@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CutCandidateSchema } from "./broad-schema";
 
 export const GRADES = ["A", "B", "C", "D", "E"] as const;
 export const TIERS = ["D", "C", "B", "A"] as const;
@@ -50,7 +51,10 @@ const CriterionSchema = z
   .refine(
     (c) => !c.checks || (c.checks.some((ch) => ch.grade === "A") && c.checks.some((ch) => ch.grade === "B")),
     { message: "Every check-based criterion must define at least one A check and one B check" },
-  );
+  )
+  .refine((c) => !c.checks || new Set(c.checks.map((ch) => ch.id)).size === c.checks.length, {
+    message: "Clause check ids must be unique within a criterion",
+  });
 export type Criterion = z.infer<typeof CriterionSchema>;
 
 const AreaSchema = z.object({
@@ -102,7 +106,7 @@ const PonytailMarkerSchema = z.object({
 });
 export type PonytailMarker = z.infer<typeof PonytailMarkerSchema>;
 
-const StaticDossierSchema = z.object({
+export const StaticDossierSchema = z.object({
   generatedAt: z.string(),
   languages: z.array(z.string()),
   tools: z.array(StaticToolRunSchema),
@@ -141,18 +145,6 @@ const DefectSchema = z.object({
   text: z.string().min(1),
 });
 
-const CutTagSchema = z.enum(["delete", "yagni", "shrink", "native", "stdlib", "library"]);
-
-const CutCandidateSchema = z.object({
-  tag: CutTagSchema,
-  what: z.string().min(1),
-  replacement: z.string().min(1),
-  paths: z.array(z.string().min(1)).default([]),
-  estimatedLines: z.number().int().nonnegative().default(0),
-  estimatedDeps: z.number().int().default(0),
-});
-export type CutCandidate = z.infer<typeof CutCandidateSchema>;
-
 export const RawScoreSchema = z.object({
   area: z.string().min(1),
   grades: z.array(RawGradeSchema),
@@ -168,69 +160,6 @@ export const CheckerRulingsSchema = z.object({
   rulings: z.record(z.string(), z.boolean()),
 });
 
-const OwnerDecisionCutSchema = CutCandidateSchema.extend({
-  writtenDecision: z.string().min(1),
-});
-
-export const BroadReadSchema = z
-  .object({
-    headline: z.string().min(1),
-    systemicRisks: z
-      .array(
-        z.object({
-          title: z.string().min(1),
-          severity: z.enum(["high", "medium", "low"]),
-          areas: z.array(z.string()).default([]),
-          summary: z.string().min(1),
-        }),
-      )
-      .default([]),
-    topPriorities: z
-      .array(
-        z.object({
-          title: z.string().min(1),
-          why: z.string().min(1),
-          batchId: z.string().nullable().optional(),
-        }),
-      )
-      .default([]),
-    e2eGaps: z
-      .array(
-        z.object({
-          flow: z.string().min(1),
-          gap: z.string().min(1),
-          areas: z.array(z.string()).default([]),
-        }),
-      )
-      .default([]),
-    cleanCuts: z.array(CutCandidateSchema).default([]),
-    needsOwnerDecision: z.array(OwnerDecisionCutSchema).default([]),
-    lookedAtAndKept: z.array(z.object({ subject: z.string().min(1), why: z.string().min(1) })).default([]),
-    limits: z.string().default(""),
-  })
-  .transform((raw) => {
-    const byLinesDesc = <T extends { estimatedLines: number; what: string }>(a: T, b: T) =>
-      b.estimatedLines - a.estimatedLines || a.what.localeCompare(b.what);
-    const cleanCuts = [...raw.cleanCuts].sort(byLinesDesc);
-    const needsOwnerDecision = [...raw.needsOwnerDecision].sort(byLinesDesc);
-    const cleanLines = cleanCuts.reduce((s, c) => s + c.estimatedLines, 0);
-    const cleanDeps = cleanCuts.reduce((s, c) => s + c.estimatedDeps, 0);
-    const decLines = needsOwnerDecision.reduce((s, c) => s + c.estimatedLines, 0);
-    const decDeps = needsOwnerDecision.reduce((s, c) => s + c.estimatedDeps, 0);
-    return {
-      ...raw,
-      cleanCuts,
-      needsOwnerDecision,
-      netSavings: {
-        cleanLines,
-        cleanDeps,
-        withDecisionsLines: cleanLines + decLines,
-        withDecisionsDeps: cleanDeps + decDeps,
-      },
-    };
-  });
-export type BroadRead = z.infer<typeof BroadReadSchema>;
-
 const SlotResultSchema = z.object({
   grade: GradeSchema.nullable(),
   answers: z.record(z.string(), z.boolean().nullable()),
@@ -240,7 +169,7 @@ const SlotResultSchema = z.object({
 });
 export type SlotResult = z.infer<typeof SlotResultSchema>;
 
-const MergedCriterionSchema = z.object({
+export const MergedCriterionSchema = z.object({
   id: z.string().min(1),
   area: z.string().min(1),
   angle: AngleSchema,
@@ -261,7 +190,7 @@ const MergedCriterionSchema = z.object({
 });
 export type MergedCriterion = z.infer<typeof MergedCriterionSchema>;
 
-const FixPacketSchema = z.object({
+export const FixPacketSchema = z.object({
   id: z.string().min(1),
   area: z.string().min(1),
   worst: GradeSchema,

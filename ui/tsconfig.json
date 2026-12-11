@@ -15,5 +15,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "../src/shared/**/*.ts", "../src/core/schemas.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../src/shared/**/*.ts", "../src/core/schemas.ts", "../src/core/broad-schema.ts"]
 }

@@ -1,6 +1,5 @@
-import type { FixPacket, Grade, MergedCriterion } from "../shared/types";
 import { gradeIndex, isPassing, worstGrade } from "./ladder";
-import type { Quote } from "./schemas";
+import type { FixPacket, Grade, MergedCriterion, Quote } from "./schemas";
 
 interface WorkingBatch {
   area: string;
@@ -51,6 +50,16 @@ function absorbBatch(target: WorkingBatch, other: WorkingBatch): void {
   for (const ojoin of other.joins) target.joins.add(ojoin);
 }
 
+function indexJoins(
+  area: string,
+  joins: Iterable<string>,
+  target: WorkingBatch,
+  byAreaFile: Map<string, WorkingBatch>,
+): void {
+  if (area === "workspace") return;
+  for (const f of joins) byAreaFile.set(`${area}\0${f}`, target);
+}
+
 function groupFailingCriteria(criteria: readonly MergedCriterion[], hubs: readonly string[]): WorkingBatch[] {
   const groups = new Set<WorkingBatch>();
   const byAreaFile = new Map<string, WorkingBatch>();
@@ -69,14 +78,13 @@ function groupFailingCriteria(criteria: readonly MergedCriterion[], hubs: readon
     target.criteria.push(c);
     for (const f of files) target.files.add(f);
     for (const f of joins) target.joins.add(f);
+    indexJoins(c.area, joins, target, byAreaFile);
     for (const other of overlapList.slice(1)) {
       absorbBatch(target, other);
+      indexJoins(c.area, other.joins, target, byAreaFile);
       groups.delete(other);
     }
     groups.add(target);
-    if (c.area !== "workspace") {
-      for (const f of target.joins) byAreaFile.set(`${c.area}\0${f}`, target);
-    }
   }
   return [...groups];
 }

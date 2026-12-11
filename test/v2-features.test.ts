@@ -2,14 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BroadReadSchema } from "../src/core/broad-schema";
 import { mergeCriterion } from "../src/core/merge";
-import { BroadReadSchema, MapSchema } from "../src/core/schemas";
+import { MapSchema, RawScoreSchema } from "../src/core/schemas";
+import { EventLog } from "../src/engine/events";
+import { runAuditPipeline } from "../src/engine/pipeline";
 import { evaluateStaticClauses } from "../src/engine/scoring";
-import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
+import { compareScoreboards } from "../src/engine/store";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";
 import { startUiServer } from "../src/server/index";
 import { suitabilityWarnings } from "../src/shared/policy";
+import type { StoredScoreboard } from "../src/shared/types";
 import { runCommand } from "../src/static/exec";
 import {
   extractJsonFromText,
@@ -419,5 +423,66 @@ describe("Ruff and SwiftLint parsers", () => {
     expect(swift).toHaveLength(1);
     expect(swift[0]?.severity).toBe("error");
     expect(parseSwiftLintFindings("{}")).toEqual([]);
+  });
+});
+
+describe("Deterministic architecture & a11y gates", () => {
+  test("MapSchema rejects path-traversal slugs and duplicate check ids; RawScoreSchema requires evidence on problem rows", () => {
+    expect(MapSchema.safeParse({ repo: "../evil", areas: [], criteria: [] }).success).toBe(false);
+    expect(
+      MapSchema.safeParse({
+        repo: "ok",
+        areas: [{ key: "core", scope: ["src/**"] }],
+        criteria: [
+          {
+            id: "core-a",
+            area: "core",
+            angle: "structure",
+            question: "q",
+            labels: { A: "A", B: "B", C: "C", D: "D", E: "E" },
+            checks: [
+              { id: "dup", grade: "B", ask: "b" },
+              { id: "dup", grade: "A", ask: "a" },
+              { id: "d1", grade: "D", ask: "d" },
+            ],
+          },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      RawScoreSchema.safeParse({
+        area: "core",
+        grades: [
+          { id: "c1", checks: { a: false }, rows: [{ file: "a.ts", verdict: "problem" }], why: "bad" },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  test("runAuditPipeline emits run.failed on bad ref and UI components forbid bare outline-none", async () => {
+    const tmpRuns = await mkdtemp(join(tmpdir(), "health-fail-"));
+    try {
+      await expect(
+        runAuditPipeline({
+          repo: process.cwd(),
+          ref: "nonexistent-ref-xyz-000",
+          runsDir: tmpRuns,
+          runId: "fail-test",
+          staticOnly: true,
+        }),
+      ).rejects.toThrow();
+      const evs = await new EventLog(
+        join(tmpRuns, "codebase-health-audit", "fail-test", "events.jsonl"),
+      ).readAll();
+      expect(evs.some((e) => e.type === "run.failed")).toBe(true);
+    } finally {
+      await rm(tmpRuns, { recursive: true, force: true });
+    }
+
+    const glob = new Bun.Glob("ui/src/**/*.tsx");
+    for await (const file of glob.scan(process.cwd())) {
+      const content = await Bun.file(file).text();
+      expect(/(?<!focus-visible:)outline-none/.test(content)).toBe(false);
+    }
   });
 });

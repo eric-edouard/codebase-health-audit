@@ -1,13 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { matchesAnyGlob } from "../core/batches";
+import { type BroadRead, BroadReadSchema, type CutCandidate } from "../core/broad-schema";
 import { findQuoteLine } from "../core/quotes";
 import {
-  BroadReadSchema,
   CheckerRulingsSchema,
   type Criterion,
-  type CutCandidate,
   type HealthMap,
+  type PonytailMarker,
   type Quote,
   type RawScore,
   RawScoreSchema,
@@ -15,7 +15,6 @@ import {
 } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
-import type { BroadRead, PonytailMarker } from "../shared/types";
 import { runPool } from "../static/exec";
 import type { EventLog } from "./events";
 import { WORKSPACE_AREA } from "./workspace-area";

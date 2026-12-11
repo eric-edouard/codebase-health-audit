@@ -23,6 +23,9 @@
         "noBarrelFile": "error",
         "noReExportAll": "error"
       },
+      "style": {
+        "noNonNullAssertion": "error"
+      },
       "suspicious": {
         "noExplicitAny": "error"
       }

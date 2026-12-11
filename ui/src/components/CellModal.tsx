@@ -1,6 +1,5 @@
-import { useEffect } from "preact/hooks";
-import type { MergedCriterion, StaticFinding } from "../../../src/shared/types";
-import { gradeBadgeClass, modalBackdropKeyDown } from "../styles";
+import type { MergedCriterion, StaticFinding } from "../../../src/core/schemas";
+import { gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
 
 interface CellModalProps {
   criterion: MergedCriterion;
@@ -9,11 +8,7 @@ interface CellModalProps {
 }
 
 export function CellModal({ criterion, staticFindings, onClose }: CellModalProps) {
-  useEffect(() => {
-    const onKey = modalBackdropKeyDown(onClose);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const dialogRef = useDialogFocus(onClose);
 
   const gradeClass = gradeBadgeClass(criterion.grade);
 
@@ -28,7 +23,11 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
       aria-modal="true"
       aria-labelledby="cell-modal-title"
     >
-      <div class="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-8 shadow-2xl space-y-6">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        class="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-8 shadow-2xl space-y-6 focus-visible:outline-none"
+      >
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
             <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)] dark:text-stone-400">

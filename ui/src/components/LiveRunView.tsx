@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { AuditEventPayload as AuditEvent } from "../../../src/shared/types";
 import { clauseDotClass } from "../styles";
 import { type CellLive, LiveCellModal } from "./LiveCellModal";
@@ -96,6 +96,8 @@ export function LiveRunView({
   onFinished,
 }: LiveRunViewProps) {
   const [live, setLive] = useState(initialLiveState);
+  const finishedRef = useRef(onFinished);
+  finishedRef.current = onFinished;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -112,13 +114,13 @@ export function LiveRunView({
       setLive((prev) => applyLiveEvent(prev, ev));
       if (ev.type === "run.done") {
         es.close();
-        setTimeout(onFinished, 800);
+        setTimeout(() => finishedRef.current(), 800);
       } else if (ev.type === "run.failed") {
         es.close();
       }
     };
     return () => es.close();
-  }, [streamUrl, onFinished]);
+  }, [streamUrl]);
 
   const { phase, phaseDetail, tools, cells, jobs, graphInfo, doneSummary, runError, eventLog } = live;
   const cellList = Object.values(cells);

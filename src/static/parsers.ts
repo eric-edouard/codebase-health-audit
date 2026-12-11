@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { z } from "zod";
-import type { StaticFinding } from "../shared/types";
+import type { StaticFinding } from "../core/schemas";
 
 export function detectLanguages(files: readonly string[]): string[] {
   const langs = new Set<string>();

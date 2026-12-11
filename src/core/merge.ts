@@ -1,9 +1,6 @@
-import type { Grade, MergedCriterion, SlotResult } from "../shared/types";
 import { allFailingClauses, criterionHash, gradeIndex, isPassing, ladder } from "./ladder";
 import { extractQuotesByClause } from "./quotes";
-import type { Criterion, Quote, RawScore } from "./schemas";
-
-export type { MergedCriterion };
+import type { Criterion, Grade, MergedCriterion, Quote, RawScore, SlotResult } from "./schemas";
 
 interface MergeCriterionInput {
   criterion: Criterion;

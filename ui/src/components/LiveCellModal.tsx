@@ -1,6 +1,5 @@
-import { useEffect } from "preact/hooks";
 import type { AuditEventPayload as AuditEvent } from "../../../src/shared/types";
-import { modalBackdropKeyDown } from "../styles";
+import { modalBackdropKeyDown, useDialogFocus } from "../styles";
 
 export interface ClauseDot {
   id: string;
@@ -37,11 +36,7 @@ interface LiveCellModalProps {
 }
 
 export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onClose }: LiveCellModalProps) {
-  useEffect(() => {
-    const onKey = modalBackdropKeyDown(onClose);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const dialogRef = useDialogFocus(onClose);
 
   return (
     <div
@@ -54,7 +49,11 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
       aria-modal="true"
       aria-labelledby="live-cell-modal-title"
     >
-      <div class="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-7 shadow-2xl space-y-5">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        class="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-7 shadow-2xl space-y-5 focus-visible:outline-none"
+      >
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
             <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">

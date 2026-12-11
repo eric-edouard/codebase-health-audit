@@ -1,9 +1,10 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
+import type { CutCandidate } from "../core/broad-schema";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
-import { type MergedCriterion, mergeCriterion } from "../core/merge";
-import type { CutCandidate, HealthMap, StaticDossier } from "../core/schemas";
+import { mergeCriterion } from "../core/merge";
+import type { HealthMap, MergedCriterion, PonytailMarker, StaticDossier } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
 import {
   createWorktreeSnapshot,
@@ -18,7 +19,7 @@ import { extractImportEdges } from "../graph/edges";
 import { splitAreaIntoChunks } from "../graph/splitter";
 import { packForceFedPrompt } from "../llm/prompt-packer";
 import { clauseStateOf } from "../shared/policy";
-import type { PonytailMarker } from "../shared/types";
+import type { StoredScoreboard } from "../shared/types";
 import { runStaticEngine } from "../static/tools";
 import { buildWorkspaceSummary } from "../static/workspace";
 import { EventLog } from "./events";
@@ -32,7 +33,7 @@ import {
   runDualScorers,
   type ScoredSlotData,
 } from "./scoring";
-import { defaultRunsDir, loadLatestScoreboard, resolveRepoSlug, type StoredScoreboard } from "./store";
+import { defaultRunsDir, loadLatestScoreboard, resolveRepoSlug } from "./store";
 import { ensureWorkspaceArea, WORKSPACE_AREA } from "./workspace-area";
 
 interface RunOptions {
@@ -652,8 +653,6 @@ async function resolveActiveMap(
 }
 
 async function initRunContext(opts: RunOptions) {
-  const sha = await resolveHeadSha(opts.repo, opts.ref ?? "HEAD");
-  const commitUrl = await resolveCommitUrl(opts.repo, sha);
   const fullMap = opts.map ? ensureWorkspaceArea(opts.map) : undefined;
   const filteredInitMap = filterMapScope(fullMap, opts.areas, opts.angles);
   const scopedOpts = filteredInitMap === opts.map ? opts : { ...opts, map: filteredInitMap };
@@ -663,8 +662,7 @@ async function initRunContext(opts: RunOptions) {
   const srcDir = join(runDir, "src");
   await mkdir(runDir, { recursive: true });
   const events = new EventLog(join(runDir, "events.jsonl"));
-  emitRunStart(events, scopedOpts, { runId, slug, sha, commitUrl });
-  return { sha, commitUrl, fullMap, filteredInitMap, scopedOpts, slug, runId, runDir, srcDir, events };
+  return { fullMap, filteredInitMap, scopedOpts, slug, runId, runDir, srcDir, events };
 }
 
 /**
@@ -677,10 +675,13 @@ async function initRunContext(opts: RunOptions) {
  */
 export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   const startedAt = performance.now();
-  const { sha, commitUrl, fullMap, filteredInitMap, scopedOpts, slug, runId, runDir, srcDir, events } =
+  const { fullMap, filteredInitMap, scopedOpts, slug, runId, runDir, srcDir, events } =
     await initRunContext(opts);
 
   try {
+    const sha = await resolveHeadSha(opts.repo, opts.ref ?? "HEAD");
+    const commitUrl = await resolveCommitUrl(opts.repo, sha);
+    emitRunStart(events, scopedOpts, { runId, slug, sha, commitUrl });
     await createWorktreeSnapshot(opts.repo, srcDir, sha);
     const tracked = filterSourceFiles(await listTrackedFiles(srcDir));
     const activeMap = await resolveActiveMap(opts, filteredInitMap, slug, tracked, srcDir, runDir, events);

@@ -1,12 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import type {
-  FixPacket,
-  MergedCriterion,
-  RunComparison,
-  RunDetail,
-  RunListEntry,
-} from "../../../src/shared/types";
-import { clauseDotClass, gradeBadgeClass } from "../styles";
+import type { FixPacket, MergedCriterion } from "../../../src/core/schemas";
+import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
+import { clauseDotClass, clauseLabel, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
 import { MatrixTableShell } from "./MatrixTableShell";
@@ -50,7 +45,7 @@ function MatrixCellButton({
           {clauseEntries.map(([clId, passed]) => (
             <span
               key={clId}
-              title={`${clId}: ${passed === true ? "pass" : passed === false ? "fail" : "unscored"}`}
+              title={`${clId}: ${clauseLabel(passed)}`}
               class={`w-2 h-2 rounded-[2px] ${clauseDotClass(passed)}`}
             />
           ))}
@@ -180,28 +175,54 @@ function useRunDetail(selectedRun: RunListEntry | null, runs: RunListEntry[]) {
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [comparison, setComparison] = useState<RunComparison | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const repo = selectedRun?.repo ?? null;
+  const runId = selectedRun?.runId ?? null;
+  const prevRunId = (() => {
+    if (!repo || !runId) return null;
+    const idx = runs.findIndex((r) => r.runId === runId && r.repo === repo);
+    const prev = idx >= 0 ? runs[idx + 1] : undefined;
+    return prev && prev.repo === repo ? prev.runId : null;
+  })();
 
   useEffect(() => {
-    if (!selectedRun) return;
+    if (!repo || !runId) return;
+    let cancelled = false;
     setLoading(true);
+    setLoadError(null);
+    setDetail(null);
     setComparison(null);
-    fetch(`/api/runs/${encodeURIComponent(selectedRun.repo)}/${encodeURIComponent(selectedRun.runId)}`)
-      .then((r) => r.json())
-      .then((d: RunDetail) => setDetail(d))
-      .finally(() => setLoading(false));
+    fetch(`/api/runs/${encodeURIComponent(repo)}/${encodeURIComponent(runId)}`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json() as Promise<RunDetail>;
+      })
+      .then((d) => {
+        if (!cancelled) setDetail(d);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : "Failed to load run");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-    const idx = runs.findIndex((r) => r.runId === selectedRun.runId && r.repo === selectedRun.repo);
-    const previous = idx >= 0 ? runs[idx + 1] : undefined;
-    if (previous && previous.repo === selectedRun.repo) {
+    if (prevRunId) {
       fetch(
-        `/api/runs/${encodeURIComponent(selectedRun.repo)}/${encodeURIComponent(previous.runId)}/compare/${encodeURIComponent(selectedRun.runId)}`,
+        `/api/runs/${encodeURIComponent(repo)}/${encodeURIComponent(prevRunId)}/compare/${encodeURIComponent(runId)}`,
       )
-        .then((r) => (r.ok ? r.json() : null))
-        .then((c: RunComparison | null) => setComparison(c));
+        .then((r) => (r.ok ? (r.json() as Promise<RunComparison>) : null))
+        .then((c) => {
+          if (!cancelled) setComparison(c);
+        })
+        .catch(() => undefined);
     }
-  }, [selectedRun, runs]);
+    return () => {
+      cancelled = true;
+    };
+  }, [repo, runId, prevRunId]);
 
-  return { detail, comparison, loading };
+  return { detail, comparison, loading, loadError };
 }
 
 function ReaderHeader({
@@ -310,7 +331,7 @@ export function ReaderView({
   onOpenLiveRun,
   onStartNewRun,
 }: ReaderViewProps) {
-  const { detail, comparison, loading } = useRunDetail(selectedRun, runs);
+  const { detail, comparison, loading, loadError } = useRunDetail(selectedRun, runs);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const criteria = detail?.scoreboard?.criteria ?? [];
@@ -338,6 +359,12 @@ export function ReaderView({
         onOpenLiveRun={onOpenLiveRun}
         onStartNewRun={onStartNewRun}
       />
+
+      {loadError && (
+        <div class="rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 px-4 py-3 text-xs">
+          Failed to load run details: {loadError}
+        </div>
+      )}
 
       {loading && (
         <div class="py-16 text-center text-sm text-[var(--fg-muted)] animate-pulse">Loading run details…</div>
