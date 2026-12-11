@@ -100,9 +100,10 @@ program
       },
     ) => {
       const repo = resolve(repoArg);
+      const isPartial = Boolean(opts.areas || opts.angles);
       const models = await resolveRunModels({
         ...opts,
-        broadModel: opts.broad === false ? null : opts.broadModel,
+        broadModel: opts.broad === false || (isPartial && !opts.broadModel) ? null : opts.broadModel,
       });
 
       const mapFile = Bun.file(join(repo, "docs/health/map.json"));

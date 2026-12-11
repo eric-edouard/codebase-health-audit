@@ -164,9 +164,14 @@ export function ReaderView({
         <div class="py-16 text-center text-sm text-[var(--fg-muted)] animate-pulse">Loading run details…</div>
       )}
 
-      {!loading && areas.length > 0 && (
+      {!loading && areas.length > 0 && (() => {
+        const hasCarried = criteria.some((c) => c.trend === "carried");
+        return (
         <section class="space-y-3">
-          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Health Matrix — click any cell to inspect</div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+            <span>Health Matrix — click any cell to inspect</span>
+            {hasCarried && <span class="normal-case font-normal">Muted cells carried from previous run · highlighted cells scored in this run</span>}
+          </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
               <thead>
@@ -184,6 +189,7 @@ export function ReaderView({
                     {angles.map((angle) => {
                       const c = criteria.find((item) => item.area === area && item.angle === angle);
                       if (!c) return <td key={angle} class="py-2 px-2 text-center text-[var(--fg-muted)] dark:text-[var(--fg-muted)]">·</td>;
+                      const isCarried = c.trend === "carried";
                       const style = c.grade
                         ? (GRADE_STYLE[c.grade] ?? "bg-stone-200 text-stone-700")
                         : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800 dark:text-stone-400";
@@ -193,10 +199,12 @@ export function ReaderView({
                           <button
                             type="button"
                             onClick={() => onSelectCell(c.id)}
-                            class="inline-flex flex-col items-center gap-1 group"
-                            title={c.question}
+                            class={`inline-flex flex-col items-center gap-1 group transition ${isCarried ? "opacity-40 hover:opacity-80" : ""}`}
+                            title={isCarried ? `${c.question} (carried from previous run)` : c.question}
                           >
-                            <span class={`w-9 h-9 rounded-xl text-sm font-semibold inline-flex items-center justify-center transition group-hover:scale-105 ${style}`}>
+                            <span
+                              class={`w-9 h-9 rounded-xl text-sm font-semibold inline-flex items-center justify-center transition group-hover:scale-105 ${style} ${hasCarried && !isCarried ? "ring-1 ring-stone-500/40 dark:ring-stone-400/40" : ""}`}
+                            >
                               {c.grade ?? "—"}
                             </span>
                             {clauseEntries.length > 0 && (
@@ -226,7 +234,8 @@ export function ReaderView({
             </table>
           </div>
         </section>
-      )}
+        );
+      })()}
 
       {!loading && detail?.broadRead && (
         <BroadReadSection broadRead={detail.broadRead} markers={detail.staticDossier?.markers ?? []} />

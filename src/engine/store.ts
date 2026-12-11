@@ -38,6 +38,8 @@ interface RunListEntry {
   counted: number;
   fixPacketCount: number;
   areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
+  scoredScope?: { areas: string[]; angles: string[] };
+  nonAScope?: { areas: string[]; angles: string[] };
 }
 
 interface RunDetail {
@@ -114,6 +116,8 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
       if (!board) continue;
       const counted = board.criteria.filter((c) => c.counted);
       const passing = counted.filter((c) => c.grade === "A" || c.grade === "B").length;
+      const fresh = board.criteria.filter((c) => c.trend !== "carried");
+      const nonA = board.criteria.filter((c) => c.grade !== "A");
       entries.push({
         runId,
         repo,
@@ -125,10 +129,66 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
         counted: counted.length,
         fixPacketCount: board.fixPackets.length,
         areas: board.areas,
+        scoredScope: {
+          areas: [...new Set(fresh.map((c) => c.area))],
+          angles: [...new Set(fresh.map((c) => c.angle))],
+        },
+        nonAScope: {
+          areas: [...new Set(nonA.map((c) => c.area))],
+          angles: [...new Set(nonA.map((c) => c.angle))],
+        },
       });
     }
   }
   return entries.sort((a, b) => b.runId.localeCompare(a.runId));
+}
+
+export async function loadLatestScoreboard(
+  runsDir: string,
+  repoSlug: string,
+  excludeRunId?: string,
+): Promise<StoredScoreboard | null> {
+  const slugDir = join(runsDir, repoSlug);
+  let runIds: string[];
+  try {
+    runIds = (await readdir(slugDir)).sort().reverse();
+  } catch {
+    return null;
+  }
+  for (const runId of runIds) {
+    if (runId === excludeRunId) continue;
+    const board = await readJsonSafe<StoredScoreboard>(join(slugDir, runId, "scoreboard.json"));
+    if (board && board.criteria.length > 0) return board;
+  }
+  return null;
+}
+
+async function hydrateCarriedCriteria(
+  runsDir: string,
+  repoSlug: string,
+  runId: string,
+  board: StoredScoreboard,
+): Promise<StoredScoreboard> {
+  const slugDir = join(runsDir, repoSlug);
+  let olderIds: string[];
+  try {
+    olderIds = (await readdir(slugDir))
+      .filter((id) => id < runId)
+      .sort()
+      .reverse()
+      .slice(0, 10);
+  } catch {
+    return board;
+  }
+  const byId = new Map(board.criteria.map((c) => [c.id, c]));
+  for (const prevId of olderIds) {
+    const prev = await readJsonSafe<StoredScoreboard>(join(slugDir, prevId, "scoreboard.json"));
+    if (!prev) continue;
+    for (const c of prev.criteria) {
+      if (!byId.has(c.id)) byId.set(c.id, { ...c, trend: "carried" });
+    }
+  }
+  return byId.size === board.criteria.length ? board : { ...board, criteria: [...byId.values()] };
 }
 
 export async function loadRunDetail(
@@ -137,7 +197,8 @@ export async function loadRunDetail(
   runId: string,
 ): Promise<RunDetail | null> {
   const dir = join(runsDir, repoSlug, runId);
-  const scoreboard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
+  const rawBoard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
+  const scoreboard = rawBoard ? await hydrateCarriedCriteria(runsDir, repoSlug, runId, rawBoard) : null;
   const staticDossier = await readJsonSafe<StaticDossier>(join(dir, "static-dossier.json"));
   const graphSummary = await readJsonSafe<RunDetail["graphSummary"]>(join(dir, "graph-summary.json"));
   const rawBroad = await readJsonSafe<unknown>(join(dir, "broad.json"));

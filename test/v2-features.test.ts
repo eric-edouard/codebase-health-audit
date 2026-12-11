@@ -253,14 +253,14 @@ describe("Ponytail cut ledger and debt-marker harvester", () => {
     const dir = await mkdtemp(join(tmpdir(), "health-ponytail-"));
     try {
       await writeFile(
-        join(dir, "sample.ts"),
+        join(dir, "sample.txt"),
         "const a = 1;\n// ponytail: global lock, split when throughput > 1k/s\n// ponytail: quick hack\n",
       );
-      const dossier = await runStaticEngine(dir, ["sample.ts"]);
+      const dossier = await runStaticEngine(dir, ["sample.txt"]);
       const markers = dossier.markers;
       expect(markers).toHaveLength(2);
       expect(markers[0]).toEqual({
-        file: "sample.ts",
+        file: "sample.txt",
         line: 2,
         note: "global lock, split when throughput > 1k/s",
         hasTrigger: true,

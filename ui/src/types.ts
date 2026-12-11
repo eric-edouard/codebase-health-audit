@@ -46,6 +46,8 @@ export interface RunListEntry {
   counted: number;
   fixPacketCount: number;
   areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
+  scoredScope?: { areas: string[]; angles: string[] };
+  nonAScope?: { areas: string[]; angles: string[] };
 }
 
 interface Quote {

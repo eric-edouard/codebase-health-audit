@@ -29,7 +29,7 @@ import {
   runDualScorers,
   type ScoredSlotData,
 } from "./scoring";
-import { defaultRunsDir, resolveRepoSlug, type StoredScoreboard } from "./store";
+import { defaultRunsDir, loadLatestScoreboard, resolveRepoSlug, type StoredScoreboard } from "./store";
 
 interface RunOptions {
   repo: string;
@@ -337,6 +337,23 @@ function dedupeCuts(cuts: readonly CutCandidate[]): CutCandidate[] {
   return [...seen.values()].sort((a, b) => b.estimatedLines - a.estimatedLines);
 }
 
+async function carryForwardUntouched(
+  merged: readonly MergedCriterion[],
+  runsDir: string,
+  slug: string,
+  runId: string,
+  isPartial: boolean,
+): Promise<MergedCriterion[]> {
+  if (!isPartial) return [...merged];
+  const prev = await loadLatestScoreboard(runsDir, slug, runId);
+  if (!prev) return [...merged];
+  const freshIds = new Set(merged.map((c) => c.id));
+  const carried = prev.criteria
+    .filter((c) => !freshIds.has(c.id))
+    .map((c) => ({ ...c, trend: "carried" as const }));
+  return [...merged, ...carried];
+}
+
 async function writeScoreboardArtifacts(opts: {
   runId: string;
   slug: string;
@@ -349,8 +366,11 @@ async function writeScoreboardArtifacts(opts: {
   callersByFile: Record<string, string[]>;
 }): Promise<{ passing: number; counted: number; fixPacketCount: number; scoreboardJson: string }> {
   const { runOpts, merged } = opts;
+  const areaKeys = [
+    ...new Set([...(runOpts.map?.areas.map((a) => a.key) ?? []), ...merged.map((c) => c.area)]),
+  ];
   const areaStats = Object.fromEntries(
-    (runOpts.map?.areas ?? []).map((a) => [a.key, areaPassRatio(merged.filter((c) => c.area === a.key))]),
+    areaKeys.map((key) => [key, areaPassRatio(merged.filter((c) => c.area === key))]),
   );
   const counted = merged.filter((c) => c.counted);
   const passing = counted.filter((c) => isPassing(c.grade)).length;
@@ -611,7 +631,13 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       events,
     });
     const { merged, unruled } = mergeAllCriteria(activeMap, staticByCriterion, slotA, slotB, rulings);
-    const cuts = dedupeCuts([...slotA.cuts, ...slotB.cuts]);
+    const fullMerged = await carryForwardUntouched(
+      merged,
+      opts.runsDir ?? defaultRunsDir(),
+      slug,
+      runId,
+      Boolean(opts.areas?.length || opts.angles?.length),
+    );
     const totals = await finalizeScoreboard({
       runId,
       slug,
@@ -620,15 +646,14 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       runDir,
       srcDir,
       runOpts: effectiveOpts,
-      merged,
+      merged: fullMerged,
       unruled,
-      cuts,
+      cuts: dedupeCuts([...slotA.cuts, ...slotB.cuts]),
       markers: staticDossier.markers,
       callersByFile: graphSummary.callersByFile,
       events,
       startedAt,
     });
-
     return {
       runId,
       repoSlug: slug,
