@@ -310,29 +310,6 @@ export async function runCrossCheckers(opts: {
   return allRulings;
 }
 
-/** Deterministically rank cuts biggest-first and compute net line/dependency savings in code. */
-export function finalizeBroadRead(raw: BroadRead): BroadRead {
-  const byLinesDesc = <T extends { estimatedLines: number; what: string }>(a: T, b: T) =>
-    b.estimatedLines - a.estimatedLines || a.what.localeCompare(b.what);
-  const cleanCuts = [...raw.cleanCuts].sort(byLinesDesc);
-  const needsOwnerDecision = [...raw.needsOwnerDecision].sort(byLinesDesc);
-  const cleanLines = cleanCuts.reduce((s, c) => s + c.estimatedLines, 0);
-  const cleanDeps = cleanCuts.reduce((s, c) => s + c.estimatedDeps, 0);
-  const decLines = needsOwnerDecision.reduce((s, c) => s + c.estimatedLines, 0);
-  const decDeps = needsOwnerDecision.reduce((s, c) => s + c.estimatedDeps, 0);
-  return {
-    ...raw,
-    cleanCuts,
-    needsOwnerDecision,
-    netSavings: {
-      cleanLines,
-      cleanDeps,
-      withDecisionsLines: cleanLines + decLines,
-      withDecisionsDeps: cleanDeps + decDeps,
-    },
-  };
-}
-
 async function readDecisionDocs(srcDir: string): Promise<string> {
   const parts: string[] = [];
   for (const rel of ["AGENTS.md", "docs/architecture.md"]) {
@@ -424,7 +401,6 @@ export async function runBroadRead(opts: {
   });
 
   if (!res.ok) return null;
-  const finalized = finalizeBroadRead(res.data);
-  await writeFile(join(opts.runDir, "broad.json"), JSON.stringify(finalized, null, 2), "utf8");
-  return finalized;
+  await writeFile(join(opts.runDir, "broad.json"), JSON.stringify(res.data, null, 2), "utf8");
+  return res.data;
 }

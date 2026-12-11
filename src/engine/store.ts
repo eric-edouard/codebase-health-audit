@@ -6,13 +6,11 @@ import type { MergedCriterion } from "../core/merge";
 import {
   type BroadRead,
   BroadReadSchema,
-  type CutCandidate,
   type FixPacket,
   type Grade,
   type StaticDossier,
 } from "../core/schemas";
 import { EventLog } from "./events";
-import { finalizeBroadRead } from "./scoring";
 
 export interface StoredScoreboard {
   runId?: string;
@@ -24,7 +22,6 @@ export interface StoredScoreboard {
   areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
   criteria: MergedCriterion[];
   fixPackets: FixPacket[];
-  cuts?: CutCandidate[];
 }
 
 interface RunListEntry {
@@ -151,52 +148,27 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
   return entries.sort((a, b) => b.runId.localeCompare(a.runId));
 }
 
+async function olderRunIds(runsDir: string, repoSlug: string, beforeRunId?: string): Promise<string[]> {
+  try {
+    const all = (await readdir(join(runsDir, repoSlug))).sort().reverse();
+    return beforeRunId ? all.filter((id) => id < beforeRunId) : all;
+  } catch {
+    return [];
+  }
+}
+
 export async function loadLatestScoreboard(
   runsDir: string,
   repoSlug: string,
   excludeRunId?: string,
 ): Promise<StoredScoreboard | null> {
   const slugDir = join(runsDir, repoSlug);
-  let runIds: string[];
-  try {
-    runIds = (await readdir(slugDir)).sort().reverse();
-  } catch {
-    return null;
-  }
-  for (const runId of runIds) {
+  for (const runId of await olderRunIds(runsDir, repoSlug)) {
     if (runId === excludeRunId) continue;
     const board = await readJsonSafe<StoredScoreboard>(join(slugDir, runId, "scoreboard.json"));
     if (board && board.criteria.length > 0) return board;
   }
   return null;
-}
-
-async function hydrateCarriedCriteria(
-  runsDir: string,
-  repoSlug: string,
-  runId: string,
-  board: StoredScoreboard,
-): Promise<StoredScoreboard> {
-  const slugDir = join(runsDir, repoSlug);
-  let olderIds: string[];
-  try {
-    olderIds = (await readdir(slugDir))
-      .filter((id) => id < runId)
-      .sort()
-      .reverse()
-      .slice(0, 10);
-  } catch {
-    return board;
-  }
-  const byId = new Map(board.criteria.map((c) => [c.id, c]));
-  for (const prevId of olderIds) {
-    const prev = await readJsonSafe<StoredScoreboard>(join(slugDir, prevId, "scoreboard.json"));
-    if (!prev) continue;
-    for (const c of prev.criteria) {
-      if (!byId.has(c.id)) byId.set(c.id, { ...c, trend: "carried" });
-    }
-  }
-  return byId.size === board.criteria.length ? board : { ...board, criteria: [...byId.values()] };
 }
 
 async function findCarriedBroadRead(
@@ -205,23 +177,13 @@ async function findCarriedBroadRead(
   runId: string,
 ): Promise<{ broadRead: BroadRead; fromRunId: string; fromSha: string } | null> {
   const slugDir = join(runsDir, repoSlug);
-  let olderIds: string[];
-  try {
-    olderIds = (await readdir(slugDir))
-      .filter((id) => id < runId)
-      .sort()
-      .reverse()
-      .slice(0, 10);
-  } catch {
-    return null;
-  }
-  for (const prevId of olderIds) {
+  for (const prevId of (await olderRunIds(runsDir, repoSlug, runId)).slice(0, 10)) {
     const raw = await readJsonSafe<unknown>(join(slugDir, prevId, "broad.json"));
     const parsed = raw ? BroadReadSchema.safeParse(raw) : null;
     if (!parsed?.success) continue;
     const prevBoard = await readJsonSafe<StoredScoreboard>(join(slugDir, prevId, "scoreboard.json"));
     return {
-      broadRead: finalizeBroadRead(parsed.data),
+      broadRead: parsed.data,
       fromRunId: prevId,
       fromSha: prevBoard?.sha ?? prevId,
     };
@@ -235,13 +197,12 @@ export async function loadRunDetail(
   runId: string,
 ): Promise<RunDetail | null> {
   const dir = join(runsDir, repoSlug, runId);
-  const rawBoard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
-  const scoreboard = rawBoard ? await hydrateCarriedCriteria(runsDir, repoSlug, runId, rawBoard) : null;
+  const scoreboard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
   const staticDossier = await readJsonSafe<StaticDossier>(join(dir, "static-dossier.json"));
   const graphSummary = await readJsonSafe<RunDetail["graphSummary"]>(join(dir, "graph-summary.json"));
   const rawBroad = await readJsonSafe<unknown>(join(dir, "broad.json"));
   const parsedBroad = rawBroad ? BroadReadSchema.safeParse(rawBroad) : null;
-  let broadRead: BroadRead | null = parsedBroad?.success ? finalizeBroadRead(parsedBroad.data) : null;
+  let broadRead: BroadRead | null = parsedBroad?.success ? parsedBroad.data : null;
   let broadMeta: BroadMeta | null = null;
 
   const totalCount = scoreboard?.criteria.length ?? 0;

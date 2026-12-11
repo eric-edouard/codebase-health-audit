@@ -70,6 +70,7 @@ export function App() {
   const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
   const [selectedAngles, setSelectedAngles] = useState<string[]>([]);
   const [scopeSource, setScopeSource] = useState<"all" | "last" | "non-a" | "custom">("all");
+  const [prefilledScopeRunId, setPrefilledScopeRunId] = useState<string | null>(null);
   const [includeBroad, setIncludeBroad] = useState(true);
   const [broadTouched, setBroadTouched] = useState(false);
   const [staticOnly, setStaticOnly] = useState(false);
@@ -215,29 +216,31 @@ export function App() {
     const lastWithModels = runs.find(
       (r) => r.repo === discovery.repoSlug && r.models?.scorerA && r.models?.scorerB,
     );
-    if (lastWithModels?.models) {
-      const knownIds = new Set(discovery.models.map((m) => m.id));
-      const { scorerA: prevA, scorerB: prevB, broad: prevBroad } = lastWithModels.models;
-      if (prevA && prevB && knownIds.has(prevA) && knownIds.has(prevB)) {
-        setScorerA(prevA);
-        setScorerB(prevB);
-        if (prevBroad && knownIds.has(prevBroad)) setBroadModel(prevBroad);
-        setModelsSource("last");
-      }
+    if (!lastWithModels?.models) return;
+    const knownIds = new Set(discovery.models.map((m) => m.id));
+    const { scorerA: prevA, scorerB: prevB, broad: prevBroad } = lastWithModels.models;
+    if (prevA && prevB && knownIds.has(prevA) && knownIds.has(prevB)) {
+      setScorerA(prevA);
+      setScorerB(prevB);
+      if (prevBroad && knownIds.has(prevBroad)) setBroadModel(prevBroad);
+      setModelsSource("last");
     }
-    if (scopeSource === "all" && latestRepoRun?.scoredScope) {
-      const validAreas = latestRepoRun.scoredScope.areas.filter((a) => discovery.areas?.includes(a));
-      const validAngles = latestRepoRun.scoredScope.angles.filter((a) => discovery.angles?.includes(a));
-      const wasPartial =
-        (discovery.areas && validAreas.length > 0 && validAreas.length < discovery.areas.length) ||
-        (discovery.angles && validAngles.length > 0 && validAngles.length < discovery.angles.length);
-      if (wasPartial) {
-        setSelectedAreas(validAreas.length > 0 ? validAreas : (discovery.areas ?? []));
-        setSelectedAngles(validAngles.length > 0 ? validAngles : (discovery.angles ?? []));
-        setScopeSource("last");
-      }
+  }, [discovery, runs]);
+
+  useEffect(() => {
+    if (!discovery || !latestRepoRun?.scoredScope || prefilledScopeRunId === latestRepoRun.runId) return;
+    setPrefilledScopeRunId(latestRepoRun.runId);
+    const validAreas = latestRepoRun.scoredScope.areas.filter((a) => discovery.areas?.includes(a));
+    const validAngles = latestRepoRun.scoredScope.angles.filter((a) => discovery.angles?.includes(a));
+    const wasPartial =
+      (discovery.areas && validAreas.length > 0 && validAreas.length < discovery.areas.length) ||
+      (discovery.angles && validAngles.length > 0 && validAngles.length < discovery.angles.length);
+    if (wasPartial) {
+      setSelectedAreas(validAreas.length > 0 ? validAreas : (discovery.areas ?? []));
+      setSelectedAngles(validAngles.length > 0 ? validAngles : (discovery.angles ?? []));
+      setScopeSource("last");
     }
-  }, [discovery, runs, latestRepoRun, scopeSource]);
+  }, [discovery, latestRepoRun, prefilledScopeRunId]);
 
   const warnings: string[] = [];
   if (!staticOnly && discovery) {

@@ -390,13 +390,15 @@ async function carryForwardUntouched(
   slug: string,
   runId: string,
   isPartial: boolean,
+  fullMap?: HealthMap,
 ): Promise<MergedCriterion[]> {
   if (!isPartial) return [...merged];
   const prev = await loadLatestScoreboard(runsDir, slug, runId);
   if (!prev) return [...merged];
   const freshIds = new Set(merged.map((c) => c.id));
+  const validIds = fullMap ? new Set(fullMap.criteria.map((c) => c.id)) : null;
   const carried = prev.criteria
-    .filter((c) => !freshIds.has(c.id))
+    .filter((c) => !freshIds.has(c.id) && (!validIds || validIds.has(c.id)))
     .map((c) => ({ ...c, trend: "carried" as const }));
   return [...merged, ...carried];
 }
@@ -409,7 +411,6 @@ async function writeScoreboardArtifacts(opts: {
   runDir: string;
   runOpts: RunOptions;
   merged: readonly MergedCriterion[];
-  cuts: readonly CutCandidate[];
   callersByFile: Record<string, string[]>;
 }): Promise<{ passing: number; counted: number; fixPacketCount: number; scoreboardJson: string }> {
   const { runOpts, merged } = opts;
@@ -445,7 +446,6 @@ async function writeScoreboardArtifacts(opts: {
     areas: areaStats,
     criteria: [...merged],
     fixPackets: packets,
-    cuts: [...opts.cuts],
   };
   const scoreboardJson = JSON.stringify(scoreboard, null, 2);
   await writeFile(join(opts.runDir, "scoreboard.json"), scoreboardJson);
@@ -684,6 +684,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       slug,
       runId,
       Boolean(opts.areas?.length || opts.angles?.length),
+      opts.map,
     );
     const totals = await finalizeScoreboard({
       runId,

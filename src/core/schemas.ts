@@ -166,42 +166,64 @@ const NetSavingsSchema = z.object({
   withDecisionsDeps: z.number().int().default(0),
 });
 
-export const BroadReadSchema = z.object({
-  headline: z.string().min(1),
-  systemicRisks: z
-    .array(
-      z.object({
-        title: z.string().min(1),
-        severity: z.enum(["high", "medium", "low"]),
-        areas: z.array(z.string()).default([]),
-        summary: z.string().min(1),
-      }),
-    )
-    .default([]),
-  topPriorities: z
-    .array(
-      z.object({
-        title: z.string().min(1),
-        why: z.string().min(1),
-        batchId: z.string().nullable().optional(),
-      }),
-    )
-    .default([]),
-  e2eGaps: z
-    .array(
-      z.object({
-        flow: z.string().min(1),
-        gap: z.string().min(1),
-        areas: z.array(z.string()).default([]),
-      }),
-    )
-    .default([]),
-  cleanCuts: z.array(CutCandidateSchema).default([]),
-  needsOwnerDecision: z.array(OwnerDecisionCutSchema).default([]),
-  lookedAtAndKept: z.array(z.object({ subject: z.string().min(1), why: z.string().min(1) })).default([]),
-  netSavings: NetSavingsSchema.optional(),
-  limits: z.string().default(""),
-});
+export const BroadReadSchema = z
+  .object({
+    headline: z.string().min(1),
+    systemicRisks: z
+      .array(
+        z.object({
+          title: z.string().min(1),
+          severity: z.enum(["high", "medium", "low"]),
+          areas: z.array(z.string()).default([]),
+          summary: z.string().min(1),
+        }),
+      )
+      .default([]),
+    topPriorities: z
+      .array(
+        z.object({
+          title: z.string().min(1),
+          why: z.string().min(1),
+          batchId: z.string().nullable().optional(),
+        }),
+      )
+      .default([]),
+    e2eGaps: z
+      .array(
+        z.object({
+          flow: z.string().min(1),
+          gap: z.string().min(1),
+          areas: z.array(z.string()).default([]),
+        }),
+      )
+      .default([]),
+    cleanCuts: z.array(CutCandidateSchema).default([]),
+    needsOwnerDecision: z.array(OwnerDecisionCutSchema).default([]),
+    lookedAtAndKept: z.array(z.object({ subject: z.string().min(1), why: z.string().min(1) })).default([]),
+    netSavings: NetSavingsSchema.optional(),
+    limits: z.string().default(""),
+  })
+  .transform((raw) => {
+    const byLinesDesc = <T extends { estimatedLines: number; what: string }>(a: T, b: T) =>
+      b.estimatedLines - a.estimatedLines || a.what.localeCompare(b.what);
+    const cleanCuts = [...raw.cleanCuts].sort(byLinesDesc);
+    const needsOwnerDecision = [...raw.needsOwnerDecision].sort(byLinesDesc);
+    const cleanLines = cleanCuts.reduce((s, c) => s + c.estimatedLines, 0);
+    const cleanDeps = cleanCuts.reduce((s, c) => s + c.estimatedDeps, 0);
+    const decLines = needsOwnerDecision.reduce((s, c) => s + c.estimatedLines, 0);
+    const decDeps = needsOwnerDecision.reduce((s, c) => s + c.estimatedDeps, 0);
+    return {
+      ...raw,
+      cleanCuts,
+      needsOwnerDecision,
+      netSavings: {
+        cleanLines,
+        cleanDeps,
+        withDecisionsLines: cleanLines + decLines,
+        withDecisionsDeps: cleanDeps + decDeps,
+      },
+    };
+  });
 export type BroadRead = z.infer<typeof BroadReadSchema>;
 
 const FixPacketSchema = z.object({

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BroadReadSchema } from "../src/core/schemas";
 import { suitabilityWarnings } from "../src/discovery/tiers";
-import { evaluateStaticClauses, finalizeBroadRead } from "../src/engine/scoring";
+import { evaluateStaticClauses } from "../src/engine/scoring";
 import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
 import { extractImportEdges } from "../src/graph/edges";
 import { startUiServer } from "../src/server/index";
@@ -277,40 +277,38 @@ describe("Ponytail cut ledger and debt-marker harvester", () => {
     expect(legacy.cleanCuts).toEqual([]);
     expect(legacy.needsOwnerDecision).toEqual([]);
 
-    const finalized = finalizeBroadRead(
-      BroadReadSchema.parse({
-        headline: "Lean with two cuts",
-        cleanCuts: [
-          {
-            tag: "stdlib",
-            what: "hand-rolled escape",
-            replacement: "Bun.escapeHTML",
-            paths: ["a.ts"],
-            estimatedLines: 18,
-            estimatedDeps: 0,
-          },
-          {
-            tag: "delete",
-            what: "dead bench",
-            replacement: "nothing",
-            paths: ["b.ts"],
-            estimatedLines: 200,
-            estimatedDeps: -1,
-          },
-        ],
-        needsOwnerDecision: [
-          {
-            tag: "yagni",
-            what: "single backend interface",
-            replacement: "inline",
-            paths: ["c.ts"],
-            estimatedLines: 30,
-            estimatedDeps: 0,
-            writtenDecision: "comment in c.ts",
-          },
-        ],
-      }),
-    );
+    const finalized = BroadReadSchema.parse({
+      headline: "Lean with two cuts",
+      cleanCuts: [
+        {
+          tag: "stdlib",
+          what: "hand-rolled escape",
+          replacement: "Bun.escapeHTML",
+          paths: ["a.ts"],
+          estimatedLines: 18,
+          estimatedDeps: 0,
+        },
+        {
+          tag: "delete",
+          what: "dead bench",
+          replacement: "nothing",
+          paths: ["b.ts"],
+          estimatedLines: 200,
+          estimatedDeps: -1,
+        },
+      ],
+      needsOwnerDecision: [
+        {
+          tag: "yagni",
+          what: "single backend interface",
+          replacement: "inline",
+          paths: ["c.ts"],
+          estimatedLines: 30,
+          estimatedDeps: 0,
+          writtenDecision: "comment in c.ts",
+        },
+      ],
+    });
     expect(finalized.cleanCuts[0]?.what).toBe("dead bench");
     expect(finalized.netSavings).toEqual({
       cleanLines: 218,
