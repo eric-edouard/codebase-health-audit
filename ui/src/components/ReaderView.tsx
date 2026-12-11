@@ -1,11 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
 import type { FixPacket, MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
+import { scorerLabel } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
 import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
-import { scorerLabel } from "./liveEvents";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 import { RunTimeline, shortDate } from "./RunTimeline";
 import { useRunDetail } from "./runDetailCache";

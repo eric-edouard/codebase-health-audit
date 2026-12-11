@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { AuditEvent } from "../src/core/events-schema";
 import { summarizeRunEvents } from "../src/engine/status";
 import { startUiServer } from "../src/server/index";
+import { applyLiveEvent, computeLiveProgress, initialLiveState } from "../src/shared/live-progress";
 
 describe("summarizeRunEvents (codebase-health status)", () => {
   test("tracks single-slot skeptic runs and single-chunk areas accurately", () => {
@@ -52,6 +53,15 @@ describe("summarizeRunEvents (codebase-health status)", () => {
     expect(summary.areasDone).toBe(1);
     expect(summary.areasTotal).toBe(2);
     expect(summary.scorerCalls).toEqual({ ok: 1, failed: 0, running: 1, expected: 2 });
+
+    let live = initialLiveState();
+    for (const ev of events) live = applyLiveEvent(live, ev);
+    const prog = computeLiveProgress(live);
+    expect(live.activeSlots).toEqual(["b"]);
+    expect(live.chunksByArea).toEqual({ core: 1, ui: 1 });
+    expect(prog.doneAreas).toBe(1);
+    expect(prog.expectedScorers).toBe(2);
+    expect(prog.okScorers).toBe(1);
   });
 
   test("marks stalled runs when no event arrives for >15m and counts auto-mapped areas from cells", () => {

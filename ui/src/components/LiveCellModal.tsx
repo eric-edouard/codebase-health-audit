@@ -1,39 +1,13 @@
-import type { TokenUsage } from "../../../src/core/usage";
+import {
+  type CellLive,
+  isAreaScoringDone,
+  type JobLive,
+  type LiveModels,
+  splitModelId,
+} from "../../../src/shared/live-progress";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseTextClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
 import { ProgressBar } from "./LiveHeader";
-import { isAreaScoringDone, type LiveModels, splitModelId } from "./liveEvents";
-
-interface ClauseDot {
-  id: string;
-  tier: string;
-  status: "pending" | "pass" | "fail" | "running" | "disputed";
-}
-
-export interface CellLive {
-  area: string;
-  angle: string;
-  criterionId: string;
-  state: string;
-  grade?: string | null;
-  provisionalGrade?: string | null;
-  clauses?: ClauseDot[];
-  model?: string;
-  detail?: string;
-}
-
-export interface JobLive {
-  key: string;
-  kind: "scorer" | "checker" | "broad";
-  area?: string;
-  slot?: "a" | "b";
-  model: string;
-  status: "running" | "retrying" | "done" | "failed";
-  detail: string;
-  startedAtMs?: number;
-  expectedMs?: number;
-  usage?: TokenUsage;
-}
 
 interface SlotSummary {
   slot: "a" | "b";

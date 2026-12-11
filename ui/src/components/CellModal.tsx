@@ -1,8 +1,8 @@
 import { GRADES } from "../../../src/core/grades";
 import type { StaticFinding } from "../../../src/core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
+import { scorerLabel } from "../../../src/shared/live-progress";
 import { gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
-import { scorerLabel } from "./liveEvents";
 
 interface CellModalProps {
   criterion: MergedCriterion;

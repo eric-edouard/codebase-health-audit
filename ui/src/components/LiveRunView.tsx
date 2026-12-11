@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Grade } from "../../../src/core/grades";
+import {
+  applyLiveEvent,
+  type CellLive,
+  initialLiveState,
+  type JobLive,
+} from "../../../src/shared/live-progress";
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
-import {
-  type CellLive,
-  type JobLive,
-  LiveCellModal,
-  liveStatusLabel,
-  ScorerStatusPills,
-} from "./LiveCellModal";
+import { LiveCellModal, liveStatusLabel, ScorerStatusPills } from "./LiveCellModal";
 import { LiveHeader, ProgressBar } from "./LiveHeader";
-import { applyLiveEvent, initialLiveState } from "./liveEvents";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 
 interface LiveRunViewProps {

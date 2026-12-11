@@ -1,10 +1,40 @@
-import type { StoredScoreboard } from "../../../src/core/scoreboard-schema";
-import type { TokenUsage } from "../../../src/core/usage";
-import { mergeTokenUsage } from "../../../src/shared/policy";
-import type { AuditEvent } from "../../../src/shared/types";
-import type { CellLive, JobLive } from "./LiveCellModal";
+import type { StoredScoreboard } from "../core/scoreboard-schema";
+import type { TokenUsage } from "../core/usage";
+import { mergeTokenUsage } from "./policy";
+import type { AuditEvent } from "./types";
 
 export type LiveModels = StoredScoreboard["models"] | null | undefined;
+
+interface ClauseDot {
+  id: string;
+  tier: string;
+  status: "pending" | "pass" | "fail" | "running" | "disputed";
+}
+
+export interface CellLive {
+  area: string;
+  angle: string;
+  criterionId: string;
+  state: string;
+  grade?: string | null;
+  provisionalGrade?: string | null;
+  clauses?: ClauseDot[];
+  model?: string;
+  detail?: string;
+}
+
+export interface JobLive {
+  key: string;
+  kind: "scorer" | "checker" | "broad";
+  area?: string;
+  slot?: "a" | "b";
+  model: string;
+  status: "running" | "retrying" | "done" | "failed";
+  detail: string;
+  startedAtMs?: number;
+  expectedMs?: number;
+  usage?: TokenUsage;
+}
 
 interface ToolState {
   tool: string;
@@ -27,6 +57,34 @@ interface LiveGraphStats {
   cycleCount: number;
 }
 
+export interface LiveStreamState {
+  resolvedRunId: string | null;
+  phase: string;
+  phaseDetail: string;
+  areas: string[];
+  models: LiveModels;
+  activeSlots: ("a" | "b")[] | null;
+  expectedScorerCalls: number | null;
+  graphStats: LiveGraphStats | null;
+  totalChunks: number;
+  chunksByArea: Record<string, number>;
+  tools: Record<string, ToolState>;
+  cells: Record<string, CellLive>;
+  jobs: Record<string, JobLive>;
+  estimates: RunEstimates | null;
+  startedAt: string | null;
+  lastEventAt: string | null;
+  startedAtMs: number | null;
+  usage: TokenUsage | null;
+  passing: number | null;
+  counted: number | null;
+  fixPacketCount: number | null;
+  doneSummary: string | null;
+  runError: string | null;
+  eventLog: AuditEvent[];
+  terminal: "done" | "failed" | null;
+}
+
 export function splitModelId(raw: string | null | undefined): { name: string; account?: string } {
   if (!raw) return { name: "None" };
   const sep = raw.indexOf("::");
@@ -38,7 +96,7 @@ export function scorerLabel(slot: "A" | "B", model: string | null | undefined): 
   return model ? `${slot} · ${splitModelId(model).name}` : `Scorer ${slot}`;
 }
 
-export function activeSlotCount(models: LiveModels, activeSlots: readonly ("a" | "b")[] | null): number {
+function activeSlotCount(models: LiveModels, activeSlots: readonly ("a" | "b")[] | null): number {
   if (activeSlots && activeSlots.length > 0) return activeSlots.length;
   return models?.scorerA && models?.scorerB ? 2 : 1;
 }
@@ -59,27 +117,52 @@ export function isAreaScoringDone(
   );
 }
 
-interface LiveStreamState {
-  resolvedRunId: string | null;
-  phase: string;
-  phaseDetail: string;
-  areas: string[];
-  models: LiveModels;
-  activeSlots: ("a" | "b")[] | null;
-  expectedScorerCalls: number | null;
-  graphStats: LiveGraphStats | null;
-  totalChunks: number;
-  chunksByArea: Record<string, number>;
-  tools: Record<string, ToolState>;
-  cells: Record<string, CellLive>;
-  jobs: Record<string, JobLive>;
-  estimates: RunEstimates | null;
-  startedAtMs: number | null;
-  usage: TokenUsage | null;
-  doneSummary: string | null;
-  runError: string | null;
-  eventLog: AuditEvent[];
-  terminal: "done" | "failed" | null;
+function isCellDone(c: { grade?: string | null; state: string }): boolean {
+  return Boolean(c.grade) || c.state === "settled" || c.state === "failed";
+}
+
+/** Single source of truth for live progress counts shared by both the web UI and `codebase-health status`. */
+export function computeLiveProgress(live: LiveStreamState) {
+  const cells = Object.values(live.cells);
+  const totalBlocks = cells.length;
+  const doneBlocks = cells.filter(isCellDone).length;
+  const scorerJobs = Object.values(live.jobs).filter((j) => j.kind === "scorer");
+  const slotsPerChunk = activeSlotCount(live.models, live.activeSlots);
+  const cellAreas = [...new Set(cells.map((c) => c.area))];
+  const areaNames = cellAreas.length > 0 ? cellAreas : live.areas;
+  const totalAreas = areaNames.length;
+  const doneAreas = areaNames.filter((a) => {
+    const areaCells = cells.filter((c) => c.area === a);
+    if (areaCells.length > 0 && areaCells.every(isCellDone)) return true;
+    return isAreaScoringDone(
+      scorerJobs.filter((j) => j.area === a),
+      live.chunksByArea[a] ?? 1,
+      live.models,
+      live.activeSlots,
+    );
+  }).length;
+  const okScorers = scorerJobs.filter((j) => j.status === "done").length;
+  const failedScorers = scorerJobs.filter((j) => j.status === "failed").length;
+  const runningScorers = scorerJobs.filter((j) => j.status === "running" || j.status === "retrying").length;
+  const doneScorers = okScorers + failedScorers;
+  const expectedScorers = Math.max(
+    scorerJobs.length,
+    live.expectedScorerCalls ?? live.totalChunks * slotsPerChunk,
+  );
+  const blockRatio = totalBlocks > 0 ? doneBlocks / totalBlocks : 0;
+  const jobRatio = expectedScorers > 0 ? doneScorers / expectedScorers : 0;
+  return {
+    totalAreas,
+    doneAreas,
+    totalBlocks,
+    doneBlocks,
+    okScorers,
+    failedScorers,
+    runningScorers,
+    doneScorers,
+    expectedScorers,
+    ratio: Math.max(blockRatio, jobRatio * 0.9),
+  };
 }
 
 export function initialLiveState(): LiveStreamState {
@@ -98,8 +181,13 @@ export function initialLiveState(): LiveStreamState {
     cells: {},
     jobs: {},
     estimates: null,
+    startedAt: null,
+    lastEventAt: null,
     startedAtMs: null,
     usage: null,
+    passing: null,
+    counted: null,
+    fixPacketCount: null,
     doneSummary: null,
     runError: null,
     eventLog: [],
@@ -130,12 +218,20 @@ function updateScorerJob(
       expectedMs: est?.scorerByKey[ev.key] ?? 45_000,
     };
   }
-  const base = jobs[ev.key] ?? { key: ev.key, kind: "scorer" as const, model: "" };
+  const base: JobLive = jobs[ev.key] ?? {
+    key: ev.key,
+    kind: "scorer",
+    model: "",
+    status: "running",
+    detail: "",
+  };
   if (ev.type === "scorer.retry") {
     return { ...base, status: "retrying", detail: `Retry #${ev.attempt}: ${ev.error}` };
   }
   return {
     ...base,
+    area: ev.area ?? base.area,
+    slot: ev.slot ?? base.slot,
     status: ev.ok ? "done" : "failed",
     usage: ev.usage ?? ("usage" in base ? base.usage : undefined),
     detail: ev.ok
@@ -229,16 +325,20 @@ function applyCellEvent(
 }
 
 export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStreamState {
-  const eventLog = [...state.eventLog.slice(-80), ev];
+  const base = {
+    ...state,
+    startedAt: state.startedAt ?? ev.at,
+    lastEventAt: ev.at,
+    eventLog: [...state.eventLog.slice(-80), ev],
+  };
   if (ev.type === "run.started") {
     return {
-      ...state,
+      ...base,
       resolvedRunId: ev.runId,
       areas: ev.areas,
       models: ev.models ?? state.models,
       estimates: ev.estimates ?? state.estimates,
       startedAtMs: eventTimeMs(ev),
-      eventLog,
     };
   }
   const jobUpdate = updateJobFromEvent(state.jobs, ev, state.estimates);
@@ -247,55 +347,53 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
       (ev.type === "scorer.done" || ev.type === "checker.done" || ev.type === "broad.done") && ev.usage
         ? mergeTokenUsage(state.usage, ev.usage)
         : state.usage;
-    return { ...state, jobs: { ...state.jobs, [jobUpdate.key]: jobUpdate }, usage: nextUsage, eventLog };
+    return { ...base, jobs: { ...state.jobs, [jobUpdate.key]: jobUpdate }, usage: nextUsage };
   }
   const toolUpdate = updateToolFromEvent(ev);
   if (toolUpdate) {
-    return { ...state, tools: { ...state.tools, [toolUpdate.tool]: toolUpdate }, eventLog };
+    return { ...base, tools: { ...state.tools, [toolUpdate.tool]: toolUpdate } };
   }
   switch (ev.type) {
     case "phase.changed":
       return {
-        ...state,
+        ...base,
         phase: ev.phase,
         phaseDetail: ev.detail,
         activeSlots: ev.activeSlots ?? state.activeSlots,
         expectedScorerCalls: ev.expectedScorerCalls ?? state.expectedScorerCalls,
-        eventLog,
       };
     case "graph.done":
       return {
-        ...state,
+        ...base,
         graphStats: { fileCount: ev.fileCount, edgeCount: ev.edgeCount, cycleCount: ev.cycleCount },
-        eventLog,
       };
     case "area.split":
       return {
-        ...state,
+        ...base,
         totalChunks: state.totalChunks + ev.chunks.length,
         chunksByArea: { ...state.chunksByArea, [ev.area]: ev.chunks.length },
-        eventLog,
       };
     case "cell.state":
-      return { ...state, cells: applyCellEvent(state.cells, ev), eventLog };
+      return { ...base, cells: applyCellEvent(state.cells, ev) };
     case "run.done":
       return {
-        ...state,
+        ...base,
         usage: ev.usage?.total ?? state.usage,
+        passing: ev.passing,
+        counted: ev.counted,
+        fixPacketCount: ev.fixPacketCount ?? null,
         doneSummary: `${ev.passing}/${ev.counted} passing · ${ev.fixPacketCount ?? 0} fix packet(s)`,
         terminal: "done",
-        eventLog,
       };
     case "run.failed":
       return {
-        ...state,
+        ...base,
         phase: "failed",
         phaseDetail: "Audit failed",
         runError: ev.error,
         terminal: "failed",
-        eventLog,
       };
     default:
-      return { ...state, eventLog };
+      return base;
   }
 }
