@@ -2,7 +2,7 @@ import type { TokenUsage } from "../../../src/core/usage";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseTextClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
 import { ProgressBar } from "./LiveHeader";
-import { splitModelId } from "./liveEvents";
+import { isAreaScoringDone, splitModelId } from "./liveEvents";
 
 interface ClauseDot {
   id: string;
@@ -138,7 +138,7 @@ export function ScorerStatusPills({
           >
             <div class="flex items-center justify-between gap-2 text-[11px] font-mono">
               <span class="flex items-center gap-1.5 min-w-0">
-                <span class="px-1 py-0.2 bg-stone-200 dark:bg-stone-700 text-[var(--fg)] font-semibold uppercase shrink-0">
+                <span class="px-1 bg-stone-200 dark:bg-stone-700 text-[var(--fg)] font-semibold uppercase shrink-0">
                   {s.slot}
                 </span>
                 <span class="truncate text-[var(--fg)]">{s.modelName}</span>
@@ -157,20 +157,6 @@ export function ScorerStatusPills({
         );
       })}
     </div>
-  );
-}
-
-export function isAreaScoringDone(
-  areaJobs: JobLive[],
-  expectedChunks: number,
-  models: { scorerA?: string | null; scorerB?: string | null } | null,
-): boolean {
-  const scorerJobs = areaJobs.filter((j) => j.kind === "scorer");
-  const slots = models?.scorerA && models?.scorerB ? 2 : 1;
-  return (
-    scorerJobs.length > 0 &&
-    scorerJobs.length >= expectedChunks * slots &&
-    scorerJobs.every((j) => j.status === "done" || j.status === "failed")
   );
 }
 

@@ -48,9 +48,21 @@ export function splitModelId(raw: string | null | undefined): { name: string; ac
   return { account: raw.slice(0, sep), name: raw.slice(sep + 2) };
 }
 
-function parseScorerJobKey(key: string): { area?: string; slot?: "a" | "b" } {
-  const m = /^(.+?)(?:#\d+)?:(a|b)$/.exec(key);
-  return m ? { area: m[1], slot: m[2] as "a" | "b" } : {};
+type ScorerModels = { scorerA?: string | null; scorerB?: string | null } | null;
+
+/** An area is scored once every expected scorer call (chunks × configured slots) has finished. */
+export function isAreaScoringDone(
+  areaJobs: JobLive[],
+  expectedChunks: number,
+  models: ScorerModels,
+): boolean {
+  const scorerJobs = areaJobs.filter((j) => j.kind === "scorer");
+  const slots = models?.scorerA && models?.scorerB ? 2 : 1;
+  return (
+    scorerJobs.length > 0 &&
+    scorerJobs.length >= expectedChunks * slots &&
+    scorerJobs.every((j) => j.status === "done" || j.status === "failed")
+  );
 }
 
 interface LiveStreamState {
@@ -107,13 +119,12 @@ function updateScorerJob(
   ev: Extract<AuditEvent, { type: "scorer.started" | "scorer.retry" | "scorer.done" }>,
   est: RunEstimates | null,
 ): JobLive {
-  const parsed = parseScorerJobKey(ev.key);
   if (ev.type === "scorer.started") {
     return {
       key: ev.key,
       kind: "scorer",
-      area: ev.area ?? parsed.area,
-      slot: ev.slot ?? parsed.slot,
+      area: ev.area,
+      slot: ev.slot,
       model: ev.model,
       status: "running",
       detail: `${ev.fileCount ?? "?"} files · ~${Math.round((ev.tokens ?? 0) / 1000)}k tok`,
@@ -121,20 +132,12 @@ function updateScorerJob(
       expectedMs: est?.scorerByKey[ev.key] ?? 45_000,
     };
   }
-  const base = jobs[ev.key] ?? {
-    key: ev.key,
-    kind: "scorer" as const,
-    area: parsed.area,
-    slot: parsed.slot,
-    model: "",
-  };
+  const base = jobs[ev.key] ?? { key: ev.key, kind: "scorer" as const, model: "" };
   if (ev.type === "scorer.retry") {
     return { ...base, status: "retrying", detail: `Retry #${ev.attempt}: ${ev.error}` };
   }
   return {
     ...base,
-    area: ev.area ?? base.area ?? parsed.area,
-    slot: ev.slot ?? base.slot ?? parsed.slot,
     status: ev.ok ? "done" : "failed",
     usage: ev.usage ?? ("usage" in base ? base.usage : undefined),
     detail: ev.ok

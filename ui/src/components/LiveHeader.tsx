@@ -1,5 +1,5 @@
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
-import { type initialLiveState, splitModelId } from "./liveEvents";
+import { type initialLiveState, isAreaScoringDone, splitModelId } from "./liveEvents";
 
 type LiveState = ReturnType<typeof initialLiveState>;
 
@@ -185,12 +185,11 @@ function computeProgress(live: LiveState) {
   const doneAreas = areaNames.filter((a) => {
     const areaCells = cells.filter((c) => c.area === a);
     if (areaCells.length > 0 && areaCells.every(isCellDone)) return true;
-    const expected = (live.chunksByArea[a] ?? 0) * slotsPerChunk;
-    if (expected === 0) return false;
-    const areaDone = scorerJobs.filter(
-      (j) => j.area === a && (j.status === "done" || j.status === "failed"),
-    ).length;
-    return areaDone >= expected;
+    return isAreaScoringDone(
+      scorerJobs.filter((j) => j.area === a),
+      live.chunksByArea[a] ?? 1,
+      live.models,
+    );
   }).length;
   const doneScorers = scorerJobs.filter((j) => j.status === "done" || j.status === "failed").length;
   const failedScorers = scorerJobs.filter((j) => j.status === "failed").length;

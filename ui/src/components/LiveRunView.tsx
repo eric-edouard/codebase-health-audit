@@ -5,7 +5,6 @@ import type { AuditEvent } from "../../../src/shared/types";
 import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
 import {
   type CellLive,
-  isAreaScoringDone,
   type JobLive,
   LiveCellModal,
   liveStatusLabel,
@@ -44,21 +43,20 @@ function liveTone(cell: CellLive): string {
   return CELL_STATE_STYLE[cell.state] ?? "";
 }
 
-function tileLabel(
-  cell: CellLive,
-  areaJobs: JobLive[],
-  expectedChunks: number,
-  models: LiveState["models"],
-): string {
-  if (cell.grade) return cell.grade;
-  if (cell.provisionalGrade) return cell.provisionalGrade;
-  if (cell.state === "cross-checking") return "⇄";
-  if (cell.state === "failed") return "!";
-  if (isAreaScoringDone(areaJobs, expectedChunks, models)) return "✓";
-  if (cell.state === "scorer-a" || cell.state === "scorer-b" || areaJobs.some((j) => j.kind === "scorer")) {
-    return "···";
-  }
-  return "";
+const TILE_GLYPH: Record<string, string> = {
+  "Cross-checking": "⇄",
+  Failed: "!",
+  Scored: "✓",
+  Scoring: "···",
+};
+
+function tileLabel(cell: CellLive, areaJobs: JobLive[], expectedChunks: number, models: LiveState["models"]) {
+  return (
+    cell.grade ??
+    cell.provisionalGrade ??
+    TILE_GLYPH[liveStatusLabel(cell, areaJobs, expectedChunks, models)] ??
+    ""
+  );
 }
 
 function jobsOfArea(jobList: JobLive[], area: string): JobLive[] {
