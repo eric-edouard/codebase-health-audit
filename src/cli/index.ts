@@ -3,19 +3,22 @@ import { existsSync, mkdirSync, readdirSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { Command } from "commander";
 import type { AuditEvent } from "../core/events-schema";
-import { MapSchema } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
+import { summarizeRunEvents } from "../engine/status";
 import {
   compareScoreboards,
   defaultRunsDir,
   listRuns,
+  loadRepoMap,
   loadRunDetail,
+  resolveLatestRunId,
   resolveRepoSlug,
 } from "../engine/store";
 import { startUiServer } from "../server/index";
+import { formatCostUsd, formatTokens } from "../shared/policy";
 import type { EffortLevel as ThinkingEffort } from "../shared/types";
 import { runCommand } from "../static/exec";
 
@@ -111,8 +114,7 @@ program
         broadModel: opts.broad === false ? null : opts.broadModel,
       });
 
-      const mapFile = Bun.file(join(repo, "docs/health/map.json"));
-      const map = (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
+      const map = await loadRepoMap(repo);
 
       const areas = opts.areas
         ?.split(",")
@@ -276,8 +278,7 @@ async function findFinishedRun(
 }
 
 async function waitForNextRun(repoDir: string, runsDir: string, targetRunId?: string): Promise<void> {
-  const mapFile = Bun.file(join(repoDir, "docs/health/map.json"));
-  const map = (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
+  const map = await loadRepoMap(repoDir);
   const repoSlug = resolveRepoSlug(repoDir, map);
   const slugDir = join(runsDir, repoSlug);
   mkdirSync(slugDir, { recursive: true });
@@ -314,6 +315,48 @@ async function waitForNextRun(repoDir: string, runsDir: string, targetRunId?: st
     void scan();
   });
 }
+
+program
+  .command("status")
+  .description("Show live or final progress of the latest (or specified) audit run from its events.jsonl")
+  .argument("[repo]", "Path to git repository", ".")
+  .option("--run <runId>", "Inspect a specific run ID (default: latest)")
+  .option("--runs-dir <dir>", "Directory storing run artifacts")
+  .option("--json", "Output raw JSON")
+  .action(async (repoArg: string, opts: { run?: string; runsDir?: string; json?: boolean }) => {
+    const repoDir = resolve(repoArg);
+    const runsDir = opts.runsDir ?? defaultRunsDir();
+    const repoSlug = resolveRepoSlug(repoDir, await loadRepoMap(repoDir));
+    const runId = opts.run ?? (await resolveLatestRunId(runsDir, repoSlug));
+    if (!runId) {
+      throw new Error(`No audit runs found for ${repoSlug} in ${runsDir}`);
+    }
+    const eventsPath = join(runsDir, repoSlug, runId, "events.jsonl");
+    if (!existsSync(eventsPath)) {
+      throw new Error(`Run events not found: ${eventsPath}`);
+    }
+    const summary = summarizeRunEvents(await new EventLog(eventsPath).readAll(), repoSlug, runId);
+    if (opts.json) {
+      console.log(JSON.stringify(summary, null, 2));
+      return;
+    }
+    const calls = summary.scorerCalls;
+    const parts = [
+      `${summary.repo} · ${summary.runId} · ${summary.state} (${summary.phase})`,
+      summary.areasTotal > 0 ? `${summary.areasDone}/${summary.areasTotal} areas` : null,
+      calls.expected > 0
+        ? `${calls.ok}/${calls.expected} scorer calls${calls.failed > 0 ? ` (${calls.failed} failed)` : ""}`
+        : null,
+      summary.usage
+        ? `${formatTokens(summary.usage.inputTokens + summary.usage.cachedInputTokens)} in · ${formatTokens(summary.usage.outputTokens)} out · ${formatCostUsd(summary.usage.costUsd, summary.usage.estimated)}`
+        : null,
+      summary.passing !== null && summary.counted !== null
+        ? `${summary.passing}/${summary.counted} passing`
+        : null,
+    ].filter(Boolean);
+    console.log(parts.join(" · "));
+    if (summary.error) console.log(`Error: ${summary.error}`);
+  });
 
 program
   .command("wait")

@@ -1,5 +1,5 @@
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
-import { type initialLiveState, isAreaScoringDone, splitModelId } from "./liveEvents";
+import { activeSlotCount, type initialLiveState, isAreaScoringDone, splitModelId } from "./liveEvents";
 
 type LiveState = ReturnType<typeof initialLiveState>;
 
@@ -179,8 +179,9 @@ function computeProgress(live: LiveState) {
   const totalBlocks = cells.length;
   const doneBlocks = cells.filter(isCellDone).length;
   const scorerJobs = Object.values(live.jobs).filter((j) => j.kind === "scorer");
-  const slotsPerChunk = live.models?.scorerA && live.models?.scorerB ? 2 : 1;
-  const areaNames = live.areas.length > 0 ? live.areas : [...new Set(cells.map((c) => c.area))];
+  const slotsPerChunk = activeSlotCount(live.models, live.activeSlots);
+  const cellAreas = [...new Set(cells.map((c) => c.area))];
+  const areaNames = cellAreas.length > 0 ? cellAreas : live.areas;
   const totalAreas = areaNames.length;
   const doneAreas = areaNames.filter((a) => {
     const areaCells = cells.filter((c) => c.area === a);
@@ -189,11 +190,15 @@ function computeProgress(live: LiveState) {
       scorerJobs.filter((j) => j.area === a),
       live.chunksByArea[a] ?? 1,
       live.models,
+      live.activeSlots,
     );
   }).length;
   const doneScorers = scorerJobs.filter((j) => j.status === "done" || j.status === "failed").length;
   const failedScorers = scorerJobs.filter((j) => j.status === "failed").length;
-  const expectedScorers = Math.max(scorerJobs.length, live.totalChunks * slotsPerChunk);
+  const expectedScorers = Math.max(
+    scorerJobs.length,
+    live.expectedScorerCalls ?? live.totalChunks * slotsPerChunk,
+  );
   const blockRatio = totalBlocks > 0 ? doneBlocks / totalBlocks : 0;
   const jobRatio = expectedScorers > 0 ? doneScorers / expectedScorers : 0;
   return {
@@ -314,7 +319,7 @@ export function LiveHeader({ repoSlug, runId, live, nowMs }: LiveHeaderProps) {
   const prog = computeProgress(live);
   const running = live.terminal === null;
   const elapsedMs = live.startedAtMs ? Math.max(0, nowMs - live.startedAtMs) : undefined;
-  const skipBroad = live.models !== null && !live.models.broad;
+  const skipBroad = Boolean(live.models) && !live.models?.broad;
 
   return (
     <header class="space-y-3">

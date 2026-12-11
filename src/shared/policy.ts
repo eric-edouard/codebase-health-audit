@@ -67,6 +67,20 @@ export function formatFixPacketMarkdown(packet: FixPacket): string {
 }
 
 /** Compact human-readable token count (e.g. 142.3k, 1.2M). */
+import type { TokenUsage } from "../core/usage";
+
+export function mergeTokenUsage(prev: TokenUsage | null, next: TokenUsage): TokenUsage {
+  if (!prev) return { ...next };
+  return {
+    inputTokens: prev.inputTokens + next.inputTokens,
+    cachedInputTokens: prev.cachedInputTokens + next.cachedInputTokens,
+    cacheWriteTokens: prev.cacheWriteTokens + next.cacheWriteTokens,
+    outputTokens: prev.outputTokens + next.outputTokens,
+    costUsd: Math.round((prev.costUsd + next.costUsd) * 100_000) / 100_000,
+    estimated: prev.estimated || next.estimated,
+  };
+}
+
 export function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;

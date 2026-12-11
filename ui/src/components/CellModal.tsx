@@ -1,6 +1,7 @@
+import { GRADES } from "../../../src/core/grades";
 import type { StaticFinding } from "../../../src/core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
-import { GRADE_ORDER, gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
+import { gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
 import { scorerLabel } from "./liveEvents";
 
 interface CellModalProps {
@@ -23,7 +24,7 @@ function MeasuredSection({ criterion }: { criterion: MergedCriterion }) {
       </section>
     );
   }
-  const thresholds = GRADE_ORDER.filter((g) => g in m.max);
+  const thresholds = GRADES.filter((g) => g in m.max);
   return (
     <section class="space-y-2">
       <h3 class="section-label">Measured Check</h3>

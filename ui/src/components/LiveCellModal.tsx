@@ -2,7 +2,7 @@ import type { TokenUsage } from "../../../src/core/usage";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseTextClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
 import { ProgressBar } from "./LiveHeader";
-import { isAreaScoringDone, splitModelId } from "./liveEvents";
+import { isAreaScoringDone, type LiveModels, splitModelId } from "./liveEvents";
 
 interface ClauseDot {
   id: string;
@@ -90,19 +90,23 @@ function slotStatusText(s: SlotSummary): { text: string; tone: string } {
 export function ScorerStatusPills({
   areaJobs,
   models,
+  activeSlots,
   expectedChunks,
   nowMs,
   onFocusJobs,
 }: {
   areaJobs: JobLive[];
-  models: { scorerA?: string | null; scorerB?: string | null } | null;
+  models: LiveModels;
+  activeSlots?: readonly ("a" | "b")[] | null;
   expectedChunks: number;
   nowMs: number;
   onFocusJobs: (primaryKey: string, highlightKeys: string[]) => void;
 }) {
+  const showA = !activeSlots || activeSlots.includes("a");
+  const showB = !activeSlots || activeSlots.includes("b");
   const slots = [
-    summarizeSlot("a", models?.scorerA, areaJobs, expectedChunks),
-    summarizeSlot("b", models?.scorerB, areaJobs, expectedChunks),
+    showA ? summarizeSlot("a", models?.scorerA, areaJobs, expectedChunks) : null,
+    showB ? summarizeSlot("b", models?.scorerB, areaJobs, expectedChunks) : null,
   ].filter((s): s is SlotSummary => s !== null);
 
   if (slots.length === 0) return null;
@@ -164,13 +168,14 @@ export function liveStatusLabel(
   cell: CellLive,
   areaJobs: JobLive[],
   expectedChunks: number,
-  models: { scorerA?: string | null; scorerB?: string | null } | null,
+  models: LiveModels,
+  activeSlots: readonly ("a" | "b")[] | null = null,
 ): string {
   if (cell.grade) return cell.grade;
   if (cell.provisionalGrade) return `${cell.provisionalGrade} · provisional`;
   if (cell.state === "cross-checking") return "Cross-checking";
   if (cell.state === "failed") return "Failed";
-  if (isAreaScoringDone(areaJobs, expectedChunks, models)) return "Scored";
+  if (isAreaScoringDone(areaJobs, expectedChunks, models, activeSlots)) return "Scored";
   if (cell.state === "scorer-a" || cell.state === "scorer-b" || areaJobs.some((j) => j.kind === "scorer")) {
     return "Scoring";
   }
@@ -182,7 +187,8 @@ interface LiveCellModalProps {
   cell: CellLive;
   stateBadgeClass: string;
   areaJobs: JobLive[];
-  models: { scorerA?: string | null; scorerB?: string | null } | null;
+  models: LiveModels;
+  activeSlots: readonly ("a" | "b")[] | null;
   expectedChunks: number;
   nowMs: number;
   cellEvents: AuditEvent[];
@@ -195,6 +201,7 @@ export function LiveCellModal({
   stateBadgeClass,
   areaJobs,
   models,
+  activeSlots,
   expectedChunks,
   nowMs,
   cellEvents,
@@ -231,7 +238,7 @@ export function LiveCellModal({
           </div>
           <div class="flex items-center gap-2">
             <span class={`px-3 py-1 text-xs font-mono ${stateBadgeClass}`}>
-              {liveStatusLabel(cell, areaJobs, expectedChunks, models)}
+              {liveStatusLabel(cell, areaJobs, expectedChunks, models, activeSlots)}
             </span>
             <button
               type="button"
@@ -248,6 +255,7 @@ export function LiveCellModal({
           <ScorerStatusPills
             areaJobs={areaJobs}
             models={models}
+            activeSlots={activeSlots}
             expectedChunks={expectedChunks}
             nowMs={nowMs}
             onFocusJobs={onFocusJobs}

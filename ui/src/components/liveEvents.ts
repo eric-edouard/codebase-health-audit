@@ -1,18 +1,10 @@
+import type { StoredScoreboard } from "../../../src/core/scoreboard-schema";
 import type { TokenUsage } from "../../../src/core/usage";
+import { mergeTokenUsage } from "../../../src/shared/policy";
 import type { AuditEvent } from "../../../src/shared/types";
 import type { CellLive, JobLive } from "./LiveCellModal";
 
-function mergeUsage(prev: TokenUsage | null, next: TokenUsage): TokenUsage {
-  if (!prev) return next;
-  return {
-    inputTokens: prev.inputTokens + next.inputTokens,
-    cachedInputTokens: prev.cachedInputTokens + next.cachedInputTokens,
-    cacheWriteTokens: prev.cacheWriteTokens + next.cacheWriteTokens,
-    outputTokens: prev.outputTokens + next.outputTokens,
-    costUsd: Math.round((prev.costUsd + next.costUsd) * 100_000) / 100_000,
-    estimated: prev.estimated || next.estimated,
-  };
-}
+export type LiveModels = StoredScoreboard["models"] | null | undefined;
 
 interface ToolState {
   tool: string;
@@ -35,12 +27,6 @@ interface LiveGraphStats {
   cycleCount: number;
 }
 
-interface LiveModelsInfo {
-  scorerA?: string | null;
-  scorerB?: string | null;
-  broad?: string | null;
-}
-
 export function splitModelId(raw: string | null | undefined): { name: string; account?: string } {
   if (!raw) return { name: "None" };
   const sep = raw.indexOf("::");
@@ -52,16 +38,20 @@ export function scorerLabel(slot: "A" | "B", model: string | null | undefined): 
   return model ? `${slot} · ${splitModelId(model).name}` : `Scorer ${slot}`;
 }
 
-type ScorerModels = { scorerA?: string | null; scorerB?: string | null } | null;
+export function activeSlotCount(models: LiveModels, activeSlots: readonly ("a" | "b")[] | null): number {
+  if (activeSlots && activeSlots.length > 0) return activeSlots.length;
+  return models?.scorerA && models?.scorerB ? 2 : 1;
+}
 
-/** An area is scored once every expected scorer call (chunks × configured slots) has finished. */
+/** An area is scored once every expected scorer call (chunks × active slots) has finished. */
 export function isAreaScoringDone(
   areaJobs: JobLive[],
   expectedChunks: number,
-  models: ScorerModels,
+  models: LiveModels,
+  activeSlots: readonly ("a" | "b")[] | null = null,
 ): boolean {
   const scorerJobs = areaJobs.filter((j) => j.kind === "scorer");
-  const slots = models?.scorerA && models?.scorerB ? 2 : 1;
+  const slots = activeSlotCount(models, activeSlots);
   return (
     scorerJobs.length > 0 &&
     scorerJobs.length >= expectedChunks * slots &&
@@ -74,7 +64,9 @@ interface LiveStreamState {
   phase: string;
   phaseDetail: string;
   areas: string[];
-  models: LiveModelsInfo | null;
+  models: LiveModels;
+  activeSlots: ("a" | "b")[] | null;
+  expectedScorerCalls: number | null;
   graphStats: LiveGraphStats | null;
   totalChunks: number;
   chunksByArea: Record<string, number>;
@@ -97,6 +89,8 @@ export function initialLiveState(): LiveStreamState {
     phaseDetail: "Preparing isolated git snapshot…",
     areas: [],
     models: null,
+    activeSlots: null,
+    expectedScorerCalls: null,
     graphStats: null,
     totalChunks: 0,
     chunksByArea: {},
@@ -213,6 +207,27 @@ function updateToolFromEvent(ev: AuditEvent): ToolState | null {
   return null;
 }
 
+function applyCellEvent(
+  cells: Record<string, CellLive>,
+  ev: Extract<AuditEvent, { type: "cell.state" }>,
+): Record<string, CellLive> {
+  const prev = cells[ev.criterionId];
+  return {
+    ...cells,
+    [ev.criterionId]: {
+      area: ev.area,
+      angle: ev.angle,
+      criterionId: ev.criterionId,
+      state: ev.state,
+      grade: ev.grade ?? prev?.grade,
+      provisionalGrade: ev.provisionalGrade ?? prev?.provisionalGrade,
+      clauses: ev.clauses ?? prev?.clauses,
+      model: ev.model ?? prev?.model,
+      detail: ev.detail ?? prev?.detail,
+    },
+  };
+}
+
 export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStreamState {
   const eventLog = [...state.eventLog.slice(-80), ev];
   if (ev.type === "run.started") {
@@ -230,7 +245,7 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
   if (jobUpdate) {
     const nextUsage =
       (ev.type === "scorer.done" || ev.type === "checker.done" || ev.type === "broad.done") && ev.usage
-        ? mergeUsage(state.usage, ev.usage)
+        ? mergeTokenUsage(state.usage, ev.usage)
         : state.usage;
     return { ...state, jobs: { ...state.jobs, [jobUpdate.key]: jobUpdate }, usage: nextUsage, eventLog };
   }
@@ -240,15 +255,18 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
   }
   switch (ev.type) {
     case "phase.changed":
-      return { ...state, phase: ev.phase, phaseDetail: ev.detail, eventLog };
+      return {
+        ...state,
+        phase: ev.phase,
+        phaseDetail: ev.detail,
+        activeSlots: ev.activeSlots ?? state.activeSlots,
+        expectedScorerCalls: ev.expectedScorerCalls ?? state.expectedScorerCalls,
+        eventLog,
+      };
     case "graph.done":
       return {
         ...state,
-        graphStats: {
-          fileCount: ev.fileCount,
-          edgeCount: ev.edgeCount,
-          cycleCount: ev.cycleCount,
-        },
+        graphStats: { fileCount: ev.fileCount, edgeCount: ev.edgeCount, cycleCount: ev.cycleCount },
         eventLog,
       };
     case "area.split":
@@ -258,27 +276,8 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
         chunksByArea: { ...state.chunksByArea, [ev.area]: ev.chunks.length },
         eventLog,
       };
-    case "cell.state": {
-      const prev = state.cells[ev.criterionId];
-      return {
-        ...state,
-        cells: {
-          ...state.cells,
-          [ev.criterionId]: {
-            area: ev.area,
-            angle: ev.angle,
-            criterionId: ev.criterionId,
-            state: ev.state,
-            grade: ev.grade ?? prev?.grade,
-            provisionalGrade: ev.provisionalGrade ?? prev?.provisionalGrade,
-            clauses: ev.clauses ?? prev?.clauses,
-            model: ev.model ?? prev?.model,
-            detail: ev.detail ?? prev?.detail,
-          },
-        },
-        eventLog,
-      };
-    }
+    case "cell.state":
+      return { ...state, cells: applyCellEvent(state.cells, ev), eventLog };
     case "run.done":
       return {
         ...state,

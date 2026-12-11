@@ -47,6 +47,9 @@ bun run src/cli/index.ts audit <path-to-repo> --areas engine --angles gating,rel
 # Static-only fast check (0 LLM tokens — Biome, Fallow dead-code + dupes, Oxlint, SwiftLint, Ruff, workspace gating + import graph)
 bun run src/cli/index.ts audit <path-to-repo> --static-only
 
+# Check live or final progress of an audit run (never grep events.jsonl by hand)
+bun run src/cli/index.ts status <path-to-repo> --json
+
 # List past runs or compare two runs
 bun run src/cli/index.ts runs --repo <slug> --json
 bun run src/cli/index.ts compare <repo-slug> <base-run-id> <head-run-id>

@@ -38,6 +38,8 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     at: z.string().min(1),
     phase: z.enum(["mapping", "snapshot", "static", "graph", "scoring", "checking", "broad", "done"]),
     detail: z.string(),
+    activeSlots: z.array(z.enum(["a", "b"])).optional(),
+    expectedScorerCalls: z.number().int().nonnegative().optional(),
   }),
   z.object({
     type: z.literal("static.tool.started"),

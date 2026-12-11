@@ -116,7 +116,7 @@ export async function prepareAreaChunks(
     const chunks = splitAreaIntoChunks(area.key, sized, edges, splitBudget);
     chunksByArea[area.key] = chunks.map((c) => ({ id: c.id, fileCount: c.files.length, tokens: c.tokens }));
 
-    if (chunks.length > 1) {
+    if (chunks.length > 0) {
       events.emit({
         type: "area.split",
         at: new Date().toISOString(),

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "preact/hooks";
-import type { Grade } from "../../src/core/schemas";
+import type { Grade } from "../../src/core/grades";
 
 // Consistent green -> amber -> orange -> red ramp; letters always shown, matching clause dots.
 const GRADE_STYLE: Record<Grade, string> = {
@@ -9,8 +9,6 @@ const GRADE_STYLE: Record<Grade, string> = {
   D: "bg-orange-500 text-white dark:bg-orange-500",
   E: "bg-bad-600 text-white dark:bg-bad-600",
 };
-
-export const GRADE_ORDER = Object.keys(GRADE_STYLE) as Grade[];
 
 export function gradeBadgeClass(grade: Grade | null): string {
   return grade ? GRADE_STYLE[grade] : "bg-stone-200/70 text-stone-500 dark:bg-stone-800 dark:text-stone-400";
