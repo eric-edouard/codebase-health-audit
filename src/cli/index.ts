@@ -80,6 +80,10 @@ program
   .option("--areas <list>", "Comma-separated area keys to audit (row filter)")
   .option("--angles <list>", "Comma-separated angle names to audit (column filter)")
   .option("--static-only", "Run only the ephemeral static engine (0 LLM tokens)")
+  .option(
+    "--skeptic-only",
+    "Re-run only the harsher/failing scorer from the previous run (fast iterative mode)",
+  )
   .option("--runs-dir <dir>", "Directory to store run artifacts")
   .option("--json", "Output summary as JSON")
   .action(
@@ -95,6 +99,7 @@ program
         areas?: string;
         angles?: string;
         staticOnly?: boolean;
+        skepticOnly?: boolean;
         runsDir?: string;
         json?: boolean;
       },
@@ -123,6 +128,7 @@ program
         ref: opts.ref,
         runsDir: opts.runsDir,
         staticOnly: opts.staticOnly,
+        skepticOnly: opts.skepticOnly,
         map,
         areas,
         angles,

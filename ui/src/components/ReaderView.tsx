@@ -238,7 +238,11 @@ export function ReaderView({
       })()}
 
       {!loading && detail?.broadRead && (
-        <BroadReadSection broadRead={detail.broadRead} markers={detail.staticDossier?.markers ?? []} />
+        <BroadReadSection
+          broadRead={detail.broadRead}
+          broadMeta={detail.broadMeta}
+          markers={detail.staticDossier?.markers ?? []}
+        />
       )}
 
       {!loading && !detail?.broadRead && detail?.broadMarkdown && (

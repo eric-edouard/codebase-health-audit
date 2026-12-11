@@ -42,6 +42,13 @@ interface RunListEntry {
   nonAScope?: { areas: string[]; angles: string[] };
 }
 
+interface BroadMeta {
+  carriedFromRunId?: string;
+  carriedFromSha?: string;
+  freshCount: number;
+  totalCount: number;
+}
+
 interface RunDetail {
   runId: string;
   repo: string;
@@ -53,6 +60,7 @@ interface RunDetail {
     callersByFile: Record<string, string[]>;
   } | null;
   broadRead: BroadRead | null;
+  broadMeta: BroadMeta | null;
   broadMarkdown: string | null;
   events: Awaited<ReturnType<EventLog["readAll"]>>;
 }
@@ -191,6 +199,36 @@ async function hydrateCarriedCriteria(
   return byId.size === board.criteria.length ? board : { ...board, criteria: [...byId.values()] };
 }
 
+async function findCarriedBroadRead(
+  runsDir: string,
+  repoSlug: string,
+  runId: string,
+): Promise<{ broadRead: BroadRead; fromRunId: string; fromSha: string } | null> {
+  const slugDir = join(runsDir, repoSlug);
+  let olderIds: string[];
+  try {
+    olderIds = (await readdir(slugDir))
+      .filter((id) => id < runId)
+      .sort()
+      .reverse()
+      .slice(0, 10);
+  } catch {
+    return null;
+  }
+  for (const prevId of olderIds) {
+    const raw = await readJsonSafe<unknown>(join(slugDir, prevId, "broad.json"));
+    const parsed = raw ? BroadReadSchema.safeParse(raw) : null;
+    if (!parsed?.success) continue;
+    const prevBoard = await readJsonSafe<StoredScoreboard>(join(slugDir, prevId, "scoreboard.json"));
+    return {
+      broadRead: finalizeBroadRead(parsed.data),
+      fromRunId: prevId,
+      fromSha: prevBoard?.sha ?? prevId,
+    };
+  }
+  return null;
+}
+
 export async function loadRunDetail(
   runsDir: string,
   repoSlug: string,
@@ -203,11 +241,41 @@ export async function loadRunDetail(
   const graphSummary = await readJsonSafe<RunDetail["graphSummary"]>(join(dir, "graph-summary.json"));
   const rawBroad = await readJsonSafe<unknown>(join(dir, "broad.json"));
   const parsedBroad = rawBroad ? BroadReadSchema.safeParse(rawBroad) : null;
-  const broadRead = parsedBroad?.success ? finalizeBroadRead(parsedBroad.data) : null;
+  let broadRead: BroadRead | null = parsedBroad?.success ? finalizeBroadRead(parsedBroad.data) : null;
+  let broadMeta: BroadMeta | null = null;
+
+  const totalCount = scoreboard?.criteria.length ?? 0;
+  const freshCount = scoreboard ? scoreboard.criteria.filter((c) => c.trend !== "carried").length : 0;
+
+  if (broadRead && freshCount > 0 && freshCount < totalCount) {
+    broadMeta = { freshCount, totalCount };
+  } else if (!broadRead && scoreboard) {
+    const carried = await findCarriedBroadRead(runsDir, repoSlug, runId);
+    if (carried) {
+      broadRead = carried.broadRead;
+      broadMeta = {
+        carriedFromRunId: carried.fromRunId,
+        carriedFromSha: carried.fromSha,
+        freshCount,
+        totalCount,
+      };
+    }
+  }
+
   const broadMarkdown = await readTextSafe(join(dir, "broad.md"));
   const events = await new EventLog(join(dir, "events.jsonl")).readAll();
   if (!scoreboard && events.length === 0) return null;
-  return { runId, repo: repoSlug, scoreboard, staticDossier, graphSummary, broadRead, broadMarkdown, events };
+  return {
+    runId,
+    repo: repoSlug,
+    scoreboard,
+    staticDossier,
+    graphSummary,
+    broadRead,
+    broadMeta,
+    broadMarkdown,
+    events,
+  };
 }
 
 export function compareScoreboards(

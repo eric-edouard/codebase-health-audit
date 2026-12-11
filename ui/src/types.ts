@@ -152,6 +152,12 @@ export interface RunDetail {
     twoWayAreaPairs: { a: string; b: string; aToB: number; bToA: number }[];
   } | null;
   broadRead: BroadRead | null;
+  broadMeta?: {
+    carriedFromRunId?: string;
+    carriedFromSha?: string;
+    freshCount: number;
+    totalCount: number;
+  } | null;
   broadMarkdown: string | null;
 }
 

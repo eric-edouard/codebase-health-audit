@@ -109,6 +109,7 @@ export async function runDualScorers(opts: {
   tasks: readonly AreaChunkTask[];
   scorerA: SelectedModel;
   scorerB: SelectedModel;
+  onlySlot?: "a" | "b";
   srcDir: string;
   runDir: string;
   events: EventLog;
@@ -116,10 +117,13 @@ export async function runDualScorers(opts: {
   const slotA: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
   const slotB: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
 
-  const jobs = opts.tasks.flatMap((task) => [
-    { task, slot: "a" as const, selected: opts.scorerA, target: slotA },
-    { task, slot: "b" as const, selected: opts.scorerB, target: slotB },
-  ]);
+  const jobs = opts.tasks.flatMap((task) => {
+    const all = [
+      { task, slot: "a" as const, selected: opts.scorerA, target: slotA },
+      { task, slot: "b" as const, selected: opts.scorerB, target: slotB },
+    ];
+    return opts.onlySlot ? all.filter((j) => j.slot === opts.onlySlot) : all;
+  });
 
   await runPool(jobs, 4, async (job) => {
     const key = `${job.task.chunkId}:${job.slot}`;

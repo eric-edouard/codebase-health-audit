@@ -37,6 +37,7 @@ interface RunOptions {
   runsDir?: string;
   runId?: string;
   staticOnly?: boolean;
+  skepticOnly?: boolean;
   maxTokensPerChunk?: number;
   map?: HealthMap;
   areas?: string[];
@@ -248,6 +249,47 @@ function emitSettledCellEvents(
   }
 }
 
+async function resolveSkepticPlan(runOpts: RunOptions): Promise<{
+  onlySlot?: "a" | "b";
+  prevBoard: StoredScoreboard | null;
+}> {
+  if (!runOpts.skepticOnly || !runOpts.map) return { prevBoard: null };
+  const prevBoard = await loadLatestScoreboard(
+    runOpts.runsDir ?? defaultRunsDir(),
+    runOpts.map.repo,
+    runOpts.runId,
+  );
+  if (!prevBoard) return { prevBoard: null };
+  const targetIds = new Set(runOpts.map.criteria.map((c) => c.id));
+  const relevant = prevBoard.criteria.filter((c) => targetIds.has(c.id));
+  const aFails = relevant.filter((c) => c.a?.grade !== "A").length;
+  const bFails = relevant.filter((c) => c.b?.grade !== "A").length;
+  const onlySlot = aFails > 0 && bFails === 0 ? "a" : bFails > 0 && aFails === 0 ? "b" : undefined;
+  return { onlySlot, prevBoard };
+}
+
+function hydrateCarriedSlot(
+  onlySlot: "a" | "b",
+  prevBoard: StoredScoreboard,
+  slotA: ScoredSlotData,
+  slotB: ScoredSlotData,
+): void {
+  const carriedTarget = onlySlot === "a" ? slotB : slotA;
+  const carriedKey = onlySlot === "a" ? "b" : "a";
+  for (const c of prevBoard.criteria) {
+    const prevSlot = c[carriedKey];
+    if (prevSlot && !carriedTarget.byCriterion.has(c.id)) {
+      carriedTarget.byCriterion.set(c.id, {
+        id: c.id,
+        checks: prevSlot.answers,
+        rows: [],
+        why: prevSlot.why,
+        fix: prevSlot.fix,
+      });
+    }
+  }
+}
+
 async function runLlmStages(opts: {
   runOpts: RunOptions;
   tasks: readonly AreaChunkTask[];
@@ -262,21 +304,26 @@ async function runLlmStages(opts: {
     return { slotA: empty, slotB: empty, rulings: {} };
   }
 
+  const { onlySlot, prevBoard } = await resolveSkepticPlan(opts.runOpts);
   opts.events.emit({
     type: "phase.changed",
     at: new Date().toISOString(),
     phase: "scoring",
-    detail: `Scoring ${opts.tasks.length} area chunk(s) with ${scorerA.model.id} & ${scorerB.model.id}`,
+    detail: onlySlot
+      ? `Skeptic-only re-check (${opts.tasks.length} chunk(s)) with ${onlySlot === "a" ? scorerA.model.id : scorerB.model.id}`
+      : `Scoring ${opts.tasks.length} area chunk(s) with ${scorerA.model.id} & ${scorerB.model.id}`,
   });
 
   const { slotA, slotB } = await runDualScorers({
     tasks: opts.tasks,
     scorerA,
     scorerB,
+    onlySlot,
     srcDir: opts.srcDir,
     runDir: opts.runDir,
     events: opts.events,
   });
+  if (onlySlot && prevBoard) hydrateCarriedSlot(onlySlot, prevBoard, slotA, slotB);
 
   const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {});
   let rulings: Record<string, boolean> = {};

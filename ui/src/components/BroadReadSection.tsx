@@ -12,6 +12,12 @@ const TAG_STYLE: Record<string, string> = {
 
 interface BroadReadSectionProps {
   broadRead: BroadRead;
+  broadMeta?: {
+    carriedFromRunId?: string;
+    carriedFromSha?: string;
+    freshCount: number;
+    totalCount: number;
+  } | null;
   markers?: PonytailMarker[];
 }
 
@@ -29,9 +35,10 @@ function formatDepDelta(deps: number): string {
   return deps < 0 ? ` · ${deps} dep(s)` : ` · +${deps} dep(s)`;
 }
 
-export function BroadReadSection({ broadRead, markers = [] }: BroadReadSectionProps) {
+export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadReadSectionProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const net = broadRead.netSavings;
+  const isCarried = Boolean(broadMeta?.carriedFromRunId);
 
   const copyCut = async (key: string, cut: BroadRead["cleanCuts"][number]) => {
     await navigator.clipboard.writeText(formatCutPrompt(cut));
@@ -40,9 +47,18 @@ export function BroadReadSection({ broadRead, markers = [] }: BroadReadSectionPr
   };
 
   return (
-    <section class="space-y-6">
+    <section class={`space-y-6 ${isCarried ? "opacity-75" : ""}`}>
       <div class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-6 space-y-2">
-        <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Global Read</div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Global Read</div>
+          {broadMeta && (
+            <span class="rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200 px-2.5 py-0.5 text-[11px] font-mono">
+              {broadMeta.carriedFromRunId
+                ? `Carried from ${(broadMeta.carriedFromSha ?? broadMeta.carriedFromRunId).slice(0, 8)} · ${broadMeta.freshCount} cell(s) updated since`
+                : `Scoped to ${broadMeta.freshCount}/${broadMeta.totalCount} cells`}
+            </span>
+          )}
+        </div>
         <p class="text-lg font-medium tracking-tight">{broadRead.headline}</p>
         {net && (net.cleanLines > 0 || net.withDecisionsLines > 0) && (
           <div class="pt-1 flex flex-wrap gap-2 text-xs font-mono">
