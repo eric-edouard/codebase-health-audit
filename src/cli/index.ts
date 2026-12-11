@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { Command } from "commander";
 import { MapSchema } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels, type ThinkingEffort } from "../discovery/providers";
-import { recommendModels, resolveExactModel, type SelectedModel } from "../discovery/tiers";
+import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { runAuditPipeline } from "../engine/pipeline";
 import { compareScoreboards, defaultRunsDir, listRuns, loadRunDetail } from "../engine/store";
 import { startUiServer } from "../server/index";
@@ -74,19 +74,7 @@ program
       },
     ) => {
       const repo = resolve(repoArg);
-      let scorerA: SelectedModel | undefined;
-      let scorerB: SelectedModel | undefined;
-      let broadModel: SelectedModel | null = null;
-
-      if (!opts.staticOnly) {
-        const models = flattenDiscoveredModels(await discoverLocalProviders());
-        const rec = recommendModels(models);
-        scorerA = opts.scorerA ? resolveExactModel(opts.scorerA, models, opts.effort) : rec?.scorerA;
-        scorerB = opts.scorerB ? resolveExactModel(opts.scorerB, models, opts.effort) : rec?.scorerB;
-        broadModel = opts.broadModel
-          ? resolveExactModel(opts.broadModel, models, opts.effort)
-          : (rec?.broad ?? null);
-      }
+      const models = await resolveRunModels(opts);
 
       const mapFile = Bun.file(join(repo, "docs/health/map.json"));
       const map = (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
@@ -97,9 +85,7 @@ program
         runsDir: opts.runsDir,
         staticOnly: opts.staticOnly,
         map,
-        scorerA,
-        scorerB,
-        broadModel,
+        ...models,
       });
 
       if (opts.json) {

@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import { MapSchema } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
-import { recommendModels, resolveExactModel, suitabilityWarnings } from "../discovery/tiers";
+import { recommendModels, resolveRunModels, suitabilityWarnings } from "../discovery/tiers";
 import { runAuditPipeline } from "../engine/pipeline";
 import { compareScoreboards, defaultRunsDir, listRuns, loadRunDetail } from "../engine/store";
 
@@ -38,6 +38,18 @@ function sseResponse(stream: ReadableStream<Uint8Array>): Response {
       connection: "keep-alive",
     },
   });
+}
+
+/** Only loopback Host (blocks DNS rebinding) and same-origin browser calls (blocks cross-site run launches). */
+function isLocalRequest(req: Request): boolean {
+  const host = req.headers.get("host") ?? "";
+  const origin = req.headers.get("origin");
+  return /^(?:127\.0\.0\.1|localhost):\d+$/.test(host) && (!origin || origin === `http://${host}`);
+}
+
+/** A decoded run-path segment that could escape the runs dir. */
+function unsafeSegment(seg: string): boolean {
+  return seg.startsWith(".") || /[/\\]/.test(seg);
 }
 
 async function loadRepoMap(repo: string) {
@@ -143,21 +155,6 @@ function streamEventsFile(eventsPath: string): Response {
   return sseResponse(stream);
 }
 
-async function resolveLaunchModels(opts: z.infer<typeof LaunchRunSchema>) {
-  if (opts.staticOnly) return { scorerA: undefined, scorerB: undefined, broadModel: null };
-  const models = flattenDiscoveredModels(await discoverLocalProviders());
-  const rec = recommendModels(models);
-  const scorerA = opts.scorerA ? resolveExactModel(opts.scorerA, models, opts.effort) : rec?.scorerA;
-  const scorerB = opts.scorerB ? resolveExactModel(opts.scorerB, models, opts.effort) : rec?.scorerB;
-  const broadModel =
-    opts.broadModel === null
-      ? null
-      : opts.broadModel
-        ? resolveExactModel(opts.broadModel, models, opts.effort)
-        : (rec?.broad ?? null);
-  return { scorerA, scorerB, broadModel };
-}
-
 async function handleLaunchRun(req: Request, repo: string, runsDir: string): Promise<Response> {
   const body = LaunchRunSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return json({ error: body.error.issues[0]?.message ?? "Invalid request" }, 400);
@@ -167,9 +164,9 @@ async function handleLaunchRun(req: Request, repo: string, runsDir: string): Pro
   const repoSlug = map?.repo ?? repo.split("/").filter(Boolean).pop() ?? "repo";
   const runId = new Date().toISOString().replace(/[:.]/g, "-");
 
-  let resolved: Awaited<ReturnType<typeof resolveLaunchModels>>;
+  let resolved: Awaited<ReturnType<typeof resolveRunModels>>;
   try {
-    resolved = await resolveLaunchModels(opts);
+    resolved = await resolveRunModels(opts);
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : String(err) }, 400);
   }
@@ -194,6 +191,9 @@ async function handleLaunchRun(req: Request, repo: string, runsDir: string): Pro
 }
 
 async function handleRunItemRoutes(pathname: string, runsDir: string): Promise<Response | null> {
+  if (pathname.split("/").some((p) => unsafeSegment(decodeURIComponent(p)))) {
+    return json({ error: "Invalid run path" }, 400);
+  }
   const streamMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/stream$/);
   if (streamMatch?.[1] && streamMatch[2]) {
     const eventsPath = join(
@@ -249,7 +249,9 @@ async function handleApi(req: Request, url: URL, repo: string, runsDir: string):
     });
   }
   if (pathname === "/api/runs" && req.method === "GET") {
-    return json({ runs: await listRuns(runsDir, url.searchParams.get("repo") ?? undefined) });
+    const repoParam = url.searchParams.get("repo") ?? undefined;
+    if (repoParam && unsafeSegment(repoParam)) return json({ error: "Invalid repo" }, 400);
+    return json({ runs: await listRuns(runsDir, repoParam) });
   }
   if (pathname === "/api/runs" && req.method === "POST") {
     return handleLaunchRun(req, repo, runsDir);
@@ -272,6 +274,7 @@ export function startUiServer(opts: ServerOptions): ReturnType<typeof Bun.serve>
     async fetch(req) {
       const url = new URL(req.url);
       if (url.pathname.startsWith("/api/")) {
+        if (!isLocalRequest(req)) return json({ error: "Forbidden" }, 403);
         const res = await handleApi(req, url, repo, runsDir);
         return res ?? json({ error: "Not found" }, 404);
       }

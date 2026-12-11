@@ -1,4 +1,9 @@
-import type { DiscoveredModel, ThinkingEffort } from "./providers";
+import {
+  type DiscoveredModel,
+  discoverLocalProviders,
+  flattenDiscoveredModels,
+  type ThinkingEffort,
+} from "./providers";
 
 export interface SelectedModel {
   model: DiscoveredModel;
@@ -15,6 +20,7 @@ interface AuditModelSelection {
  * Strictly resolve a requested model ID against locally discovered models.
  * Throws a clear error listing all discovered models if there is no exact match.
  */
+// fallow-ignore-next-line unused-export
 export function resolveExactModel(
   requestedId: string,
   discovered: readonly DiscoveredModel[],
@@ -73,4 +79,24 @@ export function suitabilityWarnings(selection: {
     );
   }
   return warnings;
+}
+
+/** Resolve run models (CLI flags or server request): exact IDs win, else the recommendation; `broadModel: null` skips Broad Read. */
+export async function resolveRunModels(opts: {
+  staticOnly?: boolean;
+  scorerA?: string;
+  scorerB?: string;
+  broadModel?: string | null;
+  effort?: ThinkingEffort;
+}): Promise<{ scorerA?: SelectedModel; scorerB?: SelectedModel; broadModel: SelectedModel | null }> {
+  if (opts.staticOnly) return { broadModel: null };
+  const models = flattenDiscoveredModels(await discoverLocalProviders());
+  const rec = recommendModels(models);
+  const pick = (id: string | undefined, fallback: SelectedModel | undefined) =>
+    id ? resolveExactModel(id, models, opts.effort) : fallback;
+  return {
+    scorerA: pick(opts.scorerA, rec?.scorerA),
+    scorerB: pick(opts.scorerB, rec?.scorerB),
+    broadModel: opts.broadModel === null ? null : (pick(opts.broadModel, rec?.broad ?? undefined) ?? null),
+  };
 }

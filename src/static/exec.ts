@@ -15,6 +15,12 @@ interface ExecResult {
   durationMs: number;
 }
 
+// Detached children leave the terminal's process group, so Ctrl-C (snapshot.ts exits on SIGINT) must kill them here.
+const liveGroups = new Set<number>();
+process.on("exit", () => {
+  for (const pid of liveGroups) killProcessGroup(pid);
+});
+
 function killProcessGroup(pid: number | undefined): void {
   if (!pid) return;
   try {
@@ -45,6 +51,7 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       stdio: ["pipe", "pipe", "pipe"],
     });
 
+    if (child.pid) liveGroups.add(child.pid);
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let timedOut = false;
@@ -54,6 +61,7 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (child.pid) liveGroups.delete(child.pid);
       const stdout = Buffer.concat(stdoutChunks).toString("utf8");
       const rawStderr = errMsg ?? Buffer.concat(stderrChunks).toString("utf8");
       resolve({
