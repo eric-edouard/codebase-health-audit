@@ -7,21 +7,22 @@ description: Thin agent skill for the standalone codebase-health CLI & local web
 
 `codebase-health-audit` is a standalone CLI + local web app. This skill teaches an agent how to launch it, wake up automatically when the audit finishes, and iterate efficiently toward a target grade (`B` or `A`) while converting repeatable findings into deterministic gates.
 
-## Default Interactive Flow (Launch UI + Auto-Wake)
+## Default Flow (Always Async + Live UI + Auto-Wake)
 
-1. Start the local UI server as a **background daemon** (builds `ui/dist` if missing and opens `http://127.0.0.1:4173` in the user's system default browser):
+Never run `audit` or `wait` synchronously in a way that blocks the user's thread while the audit is running — if the user wants to watch or steer, interrupting a blocking command kills the audit. Always:
 
-```bash
-bun run /Users/ericedouard/Work/codebase-health-audit/src/cli/index.ts ui <path-to-target-repo>
-```
-
-2. In parallel, start `wait` as a **normal background command** (not a daemon) so your harness wakes you up automatically the moment the user's run finishes, while keeping their browser tab alive:
+1. **Ensure the local UI server is running** as a **background daemon** (if `http://127.0.0.1:4173` is not already reachable, start `ui` — it builds `ui/dist` if missing and opens the user's system default browser on desktop):
 
 ```bash
-bun run /Users/ericedouard/Work/codebase-health-audit/src/cli/index.ts wait <path-to-target-repo>
+curl -sf http://127.0.0.1:4173/api/runs >/dev/null || \
+  bun run /Users/ericedouard/Work/codebase-health-audit/src/cli/index.ts ui <path-to-target-repo>
 ```
 
-3. When `wait` exits, it prints JSON with `scoreboardPath` (contains `criteria`, `fixPackets`, `usage` token/cost breakdown) and `broadPath` (`broad.json` with `systemicRisks`, `cleanCuts`, `needsOwnerDecision`). Read those files and present the score, token/cost summary, Broad Read priorities, and Fix Packets.
+2. **Launch the audit asynchronously in the background** (never blocking the turn):
+   - If the user is starting the run from the browser UI: start `wait <path-to-target-repo>` as a **background task** so your harness wakes you up when the run finishes.
+   - If you are launching a CLI run directly (`audit <path-to-target-repo> ...`): start `audit` as a **background task** (no separate `wait` needed — the background task completion wakes you up), wait 2–3s for the new run directory under `~/.local/share/codebase-health-audit/<slug>/` to appear, and open its live URL in the default browser when on desktop (`open "http://127.0.0.1:4173/?view=live&repo=<slug>&run=<runId>"`).
+3. **Immediately reply with the clickable live UI link** (`http://127.0.0.1:4173/?view=live&repo=<slug>&run=<runId>` or `http://127.0.0.1:4173/`) and **end your turn** so the user can watch live or send messages while the background audit runs.
+4. When the background `audit` / `wait` finishes and wakes you up, read `scoreboard.json` (`criteria`, `fixPackets`, `usage`) and `broad.json` (`systemicRisks`, `cleanCuts`, `needsOwnerDecision`) and present the score, token/cost summary, Broad Read priorities, and Fix Packets.
 
 Never ask the user to manually run terminal commands or open the URL themselves, and never poll with `sleep`.
 
@@ -58,7 +59,7 @@ When the user wants to iteratively improve a repo's health score:
 1. **Discover & configure (headless or UI):**
    - Run `discover --json` and `runs --repo <slug> --json`.
    - If a previous run exists, default to its models. Otherwise use your host's native question tool to pick **Scorer A**, **Scorer B (opposing provider)**, **Broad Read (top tier)** (showing recommended defaults and flagging too-low tiers), **Target grade** (`B` passing bar recommended, or `A`), **Loop mode** (`Step-by-step Fix Packets` recommended vs `Full waves`), and **Re-check mode** (`Fast — --skeptic-only` recommended vs `Strict — dual-provider every step`).
-2. **Baseline full audit:** Run `audit <repo>` headless (or `ui` daemon + `wait` if watching live) to generate `scoreboard.json` (with `fixPackets` and exact `usage` tokens/cost) and `broad.json` (with `cleanCuts` and `needsOwnerDecision`).
+2. **Baseline full audit:** Launch `audit <repo>` **asynchronously in the background** with the local UI server running, open the live run URL in the default browser, give the user the clickable link, and end your turn to wait for completion. Once woken, read `scoreboard.json` (`fixPackets` and exact `usage` tokens/cost) and `broad.json` (`cleanCuts` and `needsOwnerDecision`).
 3. **Iterate worst-first with one warm builder** (this thread or your host's native builder subagent — T3 `delegate_task`, Claude `Agent`, Codex `spawn_agent`):
    - **Gating-first:** for every repeatable finding you fix, convert it into a deterministic gate (Biome/GritQL lint rule, Fallow boundary/dead-code/dupes rule, tsconfig/script coverage, or unit/self-audit test) so it can never regress.
    - Feed the top Fix Packet from `scoreboard.json` (worst grade, highest projected lift) to the builder, commit the fix, and re-audit **only the touched scope** (`audit <repo> --areas <area> --angles <angles> --no-broad`, plus `--skeptic-only` when only one scorer disagreed) to save ~5–15× tokens and time. Untouched cells carry forward automatically with hash verification.
