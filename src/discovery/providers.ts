@@ -3,14 +3,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { DiscoveredModel, DiscoveredProvider } from "../shared/types";
 import { runCommand, runPool } from "../static/exec";
-import {
-  probeAntigravityModels,
-  probeClaudeModels,
-  probeCodexModels,
-  probeCursorModels,
-  probeGeminiModels,
-  readTextSafe,
-} from "./probes";
+import { probeAntigravityModels, probeCursorModels, probeGeminiModels, readTextSafe } from "./probes";
+import { probeClaudeModels, probeCodexModels } from "./probes-cache";
 
 export type { DiscoveredModel };
 

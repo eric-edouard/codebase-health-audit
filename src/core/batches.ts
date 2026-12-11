@@ -65,7 +65,8 @@ function groupFailingCriteria(criteria: readonly MergedCriterion[], hubs: readon
   const groups = new Set<WorkingBatch>();
   const byAreaFile = new Map<string, WorkingBatch>();
 
-  for (const c of criteria) {
+  const ordered = [...criteria].sort((a, b) => a.id.localeCompare(b.id));
+  for (const c of ordered) {
     if (!c.counted || c.grade === null || isPassing(c.grade)) continue;
     const files = problemFilesOf(c);
     const joins = new Set([...files].filter((f) => !matchesAnyGlob(f, hubs)));

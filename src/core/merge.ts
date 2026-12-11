@@ -115,7 +115,7 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     Math.abs(gradeIndex(slotA.grade) - gradeIndex(slotB.grade)) >= 2;
 
   return {
-    unruled,
+    unruled: [...unruled].sort(),
     record: {
       id: criterion.id,
       area: criterion.area,

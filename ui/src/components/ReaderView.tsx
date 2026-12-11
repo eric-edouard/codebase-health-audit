@@ -156,7 +156,12 @@ function useRunDetail(selectedRun: RunListEntry | null, runs: RunListEntry[]) {
   })();
 
   useEffect(() => {
-    if (!repo || !runId) return;
+    if (!repo || !runId) {
+      setDetail(null);
+      setComparison(null);
+      setLoadError(null);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setLoadError(null);

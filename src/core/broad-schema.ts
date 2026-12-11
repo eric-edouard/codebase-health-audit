@@ -7,7 +7,7 @@ export const CutCandidateSchema = z.object({
   what: z.string().min(1),
   replacement: z.string().min(1),
   paths: z.array(z.string().min(1)).default([]),
-  estimatedLines: z.number().int().nonnegative().default(0),
+  estimatedLines: z.number().int().nonnegative().max(1_000_000).default(0),
   estimatedDeps: z.number().int().default(0),
 });
 export type CutCandidate = z.infer<typeof CutCandidateSchema>;

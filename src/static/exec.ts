@@ -68,8 +68,22 @@ export function runCommandSync(
 const SECRET_RE =
   /(?:https?:\/\/[^/\s:@]+:[^/\s@]+@|(?:Bearer|Basic)\s+[A-Za-z0-9._+/=-]+|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]+|(?:api_?key|token|secret|password)\s*[:=]\s*["']?[^\s'",}]+["']?)/gi;
 
-function redactSecrets(text: string): string {
-  return text.replace(SECRET_RE, "[REDACTED]");
+const SECRET_ENV_KEY_RE = /(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL)/i;
+
+function collectSecretEnvValues(env: Record<string, string | undefined>): string[] {
+  const vals: string[] = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (v && v.length >= 12 && SECRET_ENV_KEY_RE.test(k)) vals.push(v);
+  }
+  return vals;
+}
+
+function redactSecrets(text: string, env: Record<string, string | undefined> = process.env): string {
+  let out = text.replace(SECRET_RE, "[REDACTED]");
+  for (const secret of collectSecretEnvValues(env)) {
+    if (out.includes(secret)) out = out.replaceAll(secret, "[REDACTED]");
+  }
+  return out;
 }
 
 function killProcessGroup(pid: number | undefined): void {

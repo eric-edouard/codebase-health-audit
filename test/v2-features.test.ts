@@ -7,7 +7,7 @@ import { mergeCriterion } from "../src/core/merge";
 import { MapSchema, RawScoreSchema } from "../src/core/schemas";
 import type { StoredScoreboard } from "../src/core/scoreboard-schema";
 import { summarizeRunUsage } from "../src/core/usage";
-import { probeClaudeModels, probeCodexModels } from "../src/discovery/probes";
+import { probeClaudeModels, probeCodexModels } from "../src/discovery/probes-cache";
 import { EventLog } from "../src/engine/events";
 import { runAuditPipeline } from "../src/engine/pipeline";
 import { carryForwardUntouched } from "../src/engine/pipeline-settle";

@@ -141,25 +141,27 @@ export type StaticDossier = z.infer<typeof StaticDossierSchema>;
 
 const RawRowSchema = z.discriminatedUnion("verdict", [
   z.object({
-    file: z.string().min(1),
+    file: z.string().min(1).max(500),
     verdict: z.literal("fine"),
     clause: SafeClauseKeySchema.optional(),
-    text: z.string().optional(),
+    text: z.string().max(2_000).optional(),
   }),
   z.object({
-    file: z.string().min(1),
+    file: z.string().min(1).max(500),
     verdict: z.literal("problem"),
     clause: SafeClauseKeySchema,
-    text: z.string().min(1),
+    text: z.string().min(1).max(2_000),
   }),
 ]);
 
 const RawGradeSchema = z.object({
   id: z.string().min(1),
-  checks: z.record(SafeClauseKeySchema, z.boolean().nullable()),
-  rows: z.array(RawRowSchema),
-  why: z.string().min(1),
-  fix: z.string().default(""),
+  checks: z
+    .record(SafeClauseKeySchema, z.boolean().nullable())
+    .refine((r) => Object.keys(r).length > 0, { message: "checks must contain at least one clause" }),
+  rows: z.array(RawRowSchema).max(500),
+  why: z.string().min(1).max(4_000),
+  fix: z.string().max(4_000).default(""),
 });
 
 export const DefectSchema = z.object({
@@ -171,7 +173,7 @@ export const DefectSchema = z.object({
 
 export const RawScoreSchema = z.object({
   area: z.string().min(1),
-  grades: z.array(RawGradeSchema).min(1),
+  grades: z.array(RawGradeSchema).min(1).max(500),
   defects: z.array(DefectSchema).default([]),
   cuts: z.array(CutCandidateSchema).default([]),
   conventions: z
