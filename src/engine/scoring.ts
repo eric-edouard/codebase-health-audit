@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CutCandidate } from "../core/broad-schema";
+import { mergeCriterion } from "../core/merge";
 import { findQuoteLine } from "../core/quotes";
 import {
   CheckerRulingsSchema,
@@ -13,6 +14,7 @@ import {
 import type { TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
+import { clauseStateOf } from "../shared/policy";
 import { runPool } from "../static/exec";
 import type { EventLog } from "./events";
 
@@ -107,13 +109,67 @@ interface ScorerJob {
   target: ScoredSlotData;
 }
 
+function emitProvisionalCellStates(
+  criteria: readonly Criterion[],
+  staticByCriterion: Record<string, Record<string, boolean>>,
+  slotA: ScoredSlotData,
+  slotB: ScoredSlotData,
+  slot: "a" | "b",
+  model: string,
+  events: EventLog,
+): void {
+  const now = new Date().toISOString();
+  for (const criterion of criteria) {
+    const rawA = slotA.byCriterion.get(criterion.id) ?? null;
+    const rawB = slotB.byCriterion.get(criterion.id) ?? null;
+    if (!rawA && !rawB) continue;
+    const { record, unruled } = mergeCriterion({
+      criterion,
+      staticAnswers: staticByCriterion[criterion.id] ?? {},
+      rawA,
+      rawB,
+      rulings: {},
+      previousGrade: null,
+    });
+    const unruledSet = new Set(unruled);
+    const provisionalGrade = record.grade ?? record.a?.grade ?? record.b?.grade ?? null;
+    const clauses = (criterion.checks ?? []).map((ch) => {
+      const disputed =
+        unruledSet.has(`${criterion.id}|${ch.id}|a`) || unruledSet.has(`${criterion.id}|${ch.id}|b`);
+      const val = record.checks[ch.id] ?? record.a?.answers[ch.id] ?? record.b?.answers[ch.id];
+      return {
+        id: ch.id,
+        tier: ch.grade,
+        status: disputed ? ("disputed" as const) : clauseStateOf(val),
+      };
+    });
+    events.emit({
+      type: "cell.state",
+      at: now,
+      area: criterion.area,
+      angle: criterion.angle,
+      criterionId: criterion.id,
+      state: unruled.length > 0 ? "cross-checking" : slot === "a" ? "scorer-a" : "scorer-b",
+      provisionalGrade,
+      clauses,
+      model,
+    });
+  }
+}
+
 async function runSingleScorerJob(
   job: ScorerJob,
-  srcDir: string,
-  runDir: string,
-  events: EventLog,
-  onUsage?: (modelId: string, usage: TokenUsage) => void,
+  ctx: {
+    slotA: ScoredSlotData;
+    slotB: ScoredSlotData;
+    staticByCriterion: Record<string, Record<string, boolean>>;
+    srcDir: string;
+    runDir: string;
+    events: EventLog;
+    onUsage?: (modelId: string, usage: TokenUsage) => void;
+  },
 ): Promise<void> {
+  const { events, srcDir, runDir, onUsage } = ctx;
   const key = `${job.task.chunkId}:${job.slot}`;
   events.emit({
     type: "scorer.started",
@@ -151,6 +207,15 @@ async function runSingleScorerJob(
 
   if (res.ok) {
     mergeSlotChunk(job.target, res.data);
+    emitProvisionalCellStates(
+      job.task.criteria,
+      ctx.staticByCriterion,
+      ctx.slotA,
+      ctx.slotB,
+      job.slot,
+      job.selected.model.id,
+      events,
+    );
     await writeFile(
       join(runDir, `raw-${job.task.chunkId}-${job.slot}.json`),
       JSON.stringify(res.data, null, 2),
@@ -175,6 +240,7 @@ export async function runDualScorers(opts: {
   scorerA: SelectedModel;
   scorerB: SelectedModel;
   onlySlot?: "a" | "b";
+  staticByCriterion?: Record<string, Record<string, boolean>>;
   srcDir: string;
   runDir: string;
   events: EventLog;
@@ -192,7 +258,15 @@ export async function runDualScorers(opts: {
   });
 
   await runPool(jobs, 4, (job) =>
-    runSingleScorerJob(job, opts.srcDir, opts.runDir, opts.events, opts.onUsage),
+    runSingleScorerJob(job, {
+      slotA,
+      slotB,
+      staticByCriterion: opts.staticByCriterion ?? {},
+      srcDir: opts.srcDir,
+      runDir: opts.runDir,
+      events: opts.events,
+      onUsage: opts.onUsage,
+    }),
   );
   return { slotA, slotB };
 }

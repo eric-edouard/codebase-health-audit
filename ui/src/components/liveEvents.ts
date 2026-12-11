@@ -41,6 +41,30 @@ interface LiveModelsInfo {
   broad?: string | null;
 }
 
+export function splitModelId(raw: string | null | undefined): { name: string; account?: string } {
+  if (!raw) return { name: "None" };
+  const sep = raw.indexOf("::");
+  if (sep < 0) return { name: raw };
+  return { account: raw.slice(0, sep), name: raw.slice(sep + 2) };
+}
+
+type ScorerModels = { scorerA?: string | null; scorerB?: string | null } | null;
+
+/** An area is scored once every expected scorer call (chunks × configured slots) has finished. */
+export function isAreaScoringDone(
+  areaJobs: JobLive[],
+  expectedChunks: number,
+  models: ScorerModels,
+): boolean {
+  const scorerJobs = areaJobs.filter((j) => j.kind === "scorer");
+  const slots = models?.scorerA && models?.scorerB ? 2 : 1;
+  return (
+    scorerJobs.length > 0 &&
+    scorerJobs.length >= expectedChunks * slots &&
+    scorerJobs.every((j) => j.status === "done" || j.status === "failed")
+  );
+}
+
 interface LiveStreamState {
   resolvedRunId: string | null;
   phase: string;
@@ -49,6 +73,7 @@ interface LiveStreamState {
   models: LiveModelsInfo | null;
   graphStats: LiveGraphStats | null;
   totalChunks: number;
+  chunksByArea: Record<string, number>;
   tools: Record<string, ToolState>;
   cells: Record<string, CellLive>;
   jobs: Record<string, JobLive>;
@@ -70,6 +95,7 @@ export function initialLiveState(): LiveStreamState {
     models: null,
     graphStats: null,
     totalChunks: 0,
+    chunksByArea: {},
     tools: {},
     cells: {},
     jobs: {},
@@ -97,6 +123,8 @@ function updateScorerJob(
     return {
       key: ev.key,
       kind: "scorer",
+      area: ev.area,
+      slot: ev.slot,
       model: ev.model,
       status: "running",
       detail: `${ev.fileCount ?? "?"} files · ~${Math.round((ev.tokens ?? 0) / 1000)}k tok`,
@@ -166,6 +194,21 @@ function updateJobFromEvent(
   }
 }
 
+function updateToolFromEvent(ev: AuditEvent): ToolState | null {
+  if (ev.type === "static.tool.started") return { tool: ev.tool, status: "running" };
+  if (ev.type === "static.tool.done") {
+    return {
+      tool: ev.tool,
+      status: ev.status,
+      findingCount: ev.findingCount,
+      durationMs: ev.durationMs,
+      sampleFindings: ev.sampleFindings ?? [],
+      reason: ev.reason,
+    };
+  }
+  return null;
+}
+
 export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStreamState {
   const eventLog = [...state.eventLog.slice(-80), ev];
   if (ev.type === "run.started") {
@@ -187,31 +230,13 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
         : state.usage;
     return { ...state, jobs: { ...state.jobs, [jobUpdate.key]: jobUpdate }, usage: nextUsage, eventLog };
   }
+  const toolUpdate = updateToolFromEvent(ev);
+  if (toolUpdate) {
+    return { ...state, tools: { ...state.tools, [toolUpdate.tool]: toolUpdate }, eventLog };
+  }
   switch (ev.type) {
     case "phase.changed":
       return { ...state, phase: ev.phase, phaseDetail: ev.detail, eventLog };
-    case "static.tool.started":
-      return {
-        ...state,
-        tools: { ...state.tools, [ev.tool]: { tool: ev.tool, status: "running" } },
-        eventLog,
-      };
-    case "static.tool.done":
-      return {
-        ...state,
-        tools: {
-          ...state.tools,
-          [ev.tool]: {
-            tool: ev.tool,
-            status: ev.status,
-            findingCount: ev.findingCount,
-            durationMs: ev.durationMs,
-            sampleFindings: ev.sampleFindings ?? [],
-            reason: ev.reason,
-          },
-        },
-        eventLog,
-      };
     case "graph.done":
       return {
         ...state,
@@ -226,6 +251,7 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
       return {
         ...state,
         totalChunks: state.totalChunks + ev.chunks.length,
+        chunksByArea: { ...state.chunksByArea, [ev.area]: ev.chunks.length },
         eventLog,
       };
     case "cell.state": {
