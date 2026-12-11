@@ -1,3 +1,4 @@
+import { shouldIncludeBroadByDefault } from "../shared/policy";
 import type { EffortLevel as ThinkingEffort } from "../shared/types";
 import { type DiscoveredModel, discoverLocalProviders, flattenDiscoveredModels } from "./providers";
 
@@ -53,15 +54,21 @@ export async function resolveRunModels(opts: {
   scorerB?: string;
   broadModel?: string | null;
   effort?: ThinkingEffort;
+  areas?: string | readonly string[];
+  angles?: string | readonly string[];
 }): Promise<{ scorerA?: SelectedModel; scorerB?: SelectedModel; broadModel: SelectedModel | null }> {
   if (opts.staticOnly) return { broadModel: null };
   const models = flattenDiscoveredModels(await discoverLocalProviders());
   const rec = recommendModels(models);
+  const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const pick = (id: string | undefined, fallback: SelectedModel | undefined) =>
     id ? resolveExactModel(id, models, opts.effort) : fallback;
   return {
     scorerA: pick(opts.scorerA, rec?.scorerA),
     scorerB: pick(opts.scorerB, rec?.scorerB),
-    broadModel: opts.broadModel === null ? null : (pick(opts.broadModel, rec?.broad ?? undefined) ?? null),
+    broadModel:
+      opts.broadModel === null || (opts.broadModel === undefined && !shouldIncludeBroadByDefault(isPartial))
+        ? null
+        : (pick(opts.broadModel, rec?.broad ?? undefined) ?? null),
   };
 }

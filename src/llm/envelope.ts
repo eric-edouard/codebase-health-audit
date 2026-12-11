@@ -1,19 +1,23 @@
 import { z } from "zod";
 import { addUsage, emptyUsage, estimateCostUsd, type TokenUsage } from "../core/usage";
 
-const JsonEnvelopeSchema = z.object({
-  result: z.string().optional(),
-  total_cost_usd: z.number().nonnegative().optional(),
-  usage: z
-    .object({
-      input_tokens: z.number().int().nonnegative().optional(),
-      cached_input_tokens: z.number().int().nonnegative().optional(),
-      cache_read_input_tokens: z.number().int().nonnegative().optional(),
-      cache_creation_input_tokens: z.number().int().nonnegative().optional(),
-      output_tokens: z.number().int().nonnegative().optional(),
-    })
-    .optional(),
-});
+const JsonEnvelopeSchema = z
+  .object({
+    result: z.string().optional(),
+    response: z.string().optional(),
+    total_cost_usd: z.number().nonnegative().optional(),
+    usage: z
+      .object({
+        input_tokens: z.number().int().nonnegative().optional(),
+        cached_input_tokens: z.number().int().nonnegative().optional(),
+        cache_read_input_tokens: z.number().int().nonnegative().optional(),
+        cache_creation_input_tokens: z.number().int().nonnegative().optional(),
+        output_tokens: z.number().int().nonnegative().optional(),
+      })
+      .optional(),
+  })
+  // gemini -o json names the reply `response`
+  .transform(({ response, ...env }) => ({ ...env, result: env.result ?? response }));
 
 const CodexItemEventSchema = z.object({
   type: z.literal("item.completed"),
@@ -85,7 +89,7 @@ function parseCodexJsonl(raw: string, modelId: string): { text: string; usage: T
           cacheWriteTokens: u.cache_write_input_tokens,
           outputTokens: u.output_tokens,
         }),
-        estimated: false,
+        estimated: true, // codex reports tokens, not cost
       };
       usage = addUsage(usage, turnUsage);
       sawUsage = true;

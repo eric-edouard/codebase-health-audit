@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { runStreamUrl } from "../../src/shared/policy";
 import type { DiscoveredProvider, DiscoveryPayload, RunListEntry } from "../../src/shared/types";
 import { ConfigureView } from "./components/ConfigureView";
 import { LiveRunView } from "./components/LiveRunView";
@@ -197,7 +198,7 @@ function initialLiveOf(nav: UrlNavState): LiveRunRef | null {
   return {
     repoSlug: nav.repo,
     runId: nav.run,
-    streamUrl: `/api/runs/${encodeURIComponent(nav.repo)}/${encodeURIComponent(nav.run)}/stream`,
+    streamUrl: runStreamUrl(nav.repo, nav.run),
   };
 }
 

@@ -544,6 +544,7 @@ describe("Token usage, CLI envelopes, probes, and EventLog resilience", () => {
     expect(codex.usage.cachedInputTokens).toBe(6_000);
     expect(codex.usage.outputTokens).toBe(200);
     expect(codex.usage.costUsd).toBeGreaterThan(0);
+    expect(codex.usage.estimated).toBe(true);
 
     const summary = summarizeRunUsage([
       { model: "claude-sonnet-5-5", usage: claude.usage },
@@ -555,6 +556,14 @@ describe("Token usage, CLI envelopes, probes, and EventLog resilience", () => {
     const fallback = parseCliEnvelope("gemini", "plain text reply", "hello world", "gemini-3-pro");
     expect(fallback.text).toBe("plain text reply");
     expect(fallback.usage.estimated).toBe(true);
+
+    const gemini = parseCliEnvelope(
+      "gemini",
+      JSON.stringify({ response: '{"ok":true}' }),
+      "p",
+      "gemini-3-pro",
+    );
+    expect(gemini.text).toBe('{"ok":true}');
   });
 
   test("probeCodexModels infers tiers, filters non-code models, and EventLog skips corrupt lines", async () => {

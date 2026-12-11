@@ -10,6 +10,11 @@ export function clauseStateOf(value: boolean | null | undefined): ClauseState {
   return "pending";
 }
 
+/** SSE endpoint of one run's live event stream. */
+export function runStreamUrl(repoSlug: string, runId: string): string {
+  return `/api/runs/${encodeURIComponent(repoSlug)}/${encodeURIComponent(runId)}/stream`;
+}
+
 /** Whether Broad Read is enabled by default for a full vs partial-scope audit. */
 export function shouldIncludeBroadByDefault(isPartial: boolean): boolean {
   return !isPartial;

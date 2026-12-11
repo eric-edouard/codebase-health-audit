@@ -13,7 +13,7 @@ import {
   loadRunDetail,
   resolveRepoSlug,
 } from "../engine/store";
-import { suitabilityWarnings } from "../shared/policy";
+import { runStreamUrl, suitabilityWarnings } from "../shared/policy";
 
 export interface ServerOptions {
   repo: string;
@@ -218,7 +218,7 @@ async function handleLaunchRun(
     return json({ error: err instanceof Error ? err.message : String(err) }, 400);
   }
 
-  const streamUrl = `/api/runs/${encodeURIComponent(repoSlug)}/${encodeURIComponent(runId)}/stream`;
+  const streamUrl = runStreamUrl(repoSlug, runId);
   const activeKey = `${repoSlug}/${runId}`;
   activeRuns.set(activeKey, { repoSlug, runId, streamUrl });
 
