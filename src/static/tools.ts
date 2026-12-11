@@ -61,7 +61,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: "ruff",
     languages: ["python"],
-    command: () => ["uvx", "ruff", "check", "--output-format", "json", "."],
+    command: () => ["uvx", "ruff", "check", "--no-cache", "--output-format", "json", "."],
     parse: (stdout) => parseRuffFindings(stdout),
     timeoutMs: 30_000,
   },

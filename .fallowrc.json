@@ -12,13 +12,13 @@
       { "name": "ui", "patterns": ["ui/**"] }
     ],
     "rules": [
-      { "from": "shared", "allow": ["shared"] },
+      { "from": "shared", "allow": ["shared", "core"] },
       { "from": "core", "allow": ["shared", "core"] },
       { "from": "adapters", "allow": ["shared", "core", "adapters"] },
       { "from": "engine", "allow": ["shared", "core", "adapters", "engine"] },
       { "from": "server", "allow": ["shared", "core", "adapters", "engine", "server"] },
       { "from": "cli", "allow": ["shared", "core", "adapters", "engine", "server", "cli"] },
-      { "from": "ui", "allow": ["shared", "ui"] }
+      { "from": "ui", "allow": ["shared", "core", "ui"] }
     ]
   }
 }

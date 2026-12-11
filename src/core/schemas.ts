@@ -8,6 +8,9 @@ export const TierSchema = z.enum(TIERS);
 export const AngleSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Angle must be a lowercase slug");
 const KindSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Kind must be a lowercase slug");
 
+export type Grade = z.infer<typeof GradeSchema>;
+export type Tier = z.infer<typeof TierSchema>;
+
 const QuoteSchema = z.object({
   file: z.string().min(1),
   text: z.string().min(1),
@@ -80,6 +83,7 @@ const StaticFindingSchema = z.object({
   severity: z.enum(["error", "warning", "info"]),
   message: z.string().min(1),
 });
+export type StaticFinding = z.infer<typeof StaticFindingSchema>;
 
 const StaticToolRunSchema = z.object({
   tool: z.string().min(1),
@@ -96,6 +100,7 @@ const PonytailMarkerSchema = z.object({
   note: z.string().min(1),
   hasTrigger: z.boolean(),
 });
+export type PonytailMarker = z.infer<typeof PonytailMarkerSchema>;
 
 const StaticDossierSchema = z.object({
   generatedAt: z.string(),
@@ -110,7 +115,6 @@ const RawRowSchema = z.object({
   file: z.string().min(1),
   verdict: z.enum(["fine", "problem"]),
   clause: z.string().optional(),
-  hit: z.string().optional(),
   text: z.string().optional(),
 });
 
@@ -217,3 +221,4 @@ export const BroadReadSchema = z
       },
     };
   });
+export type BroadRead = z.infer<typeof BroadReadSchema>;

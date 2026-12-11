@@ -17,6 +17,8 @@ import {
   parseFallowDupesFindings,
   parseFallowFindings,
   parseOxlintFindings,
+  parseRuffFindings,
+  parseSwiftLintFindings,
 } from "../src/static/parsers";
 import { runStaticEngine } from "../src/static/tools";
 import { runWorkspaceStaticChecks } from "../src/static/workspace";
@@ -397,5 +399,25 @@ describe("Audit rigor: A+B enforcement, workspace gating, and duplicate-type sca
     });
     expect(map.areas[0]?.key).toBe("workspace");
     expect(MapSchema.safeParse(map).success).toBe(true);
+  });
+});
+
+describe("Ruff and SwiftLint parsers", () => {
+  test("parseRuffFindings and parseSwiftLintFindings parse valid JSON and ignore malformed output", () => {
+    const ruff = parseRuffFindings(
+      JSON.stringify([{ code: "F401", filename: "app.py", message: "unused import", location: { row: 3 } }]),
+    );
+    expect(ruff).toHaveLength(1);
+    expect(ruff[0]?.rule).toBe("F401");
+    expect(parseRuffFindings("not json")).toEqual([]);
+
+    const swift = parseSwiftLintFindings(
+      JSON.stringify([
+        { rule_id: "line_length", file: "App.swift", line: 12, severity: "Error", reason: "too long" },
+      ]),
+    );
+    expect(swift).toHaveLength(1);
+    expect(swift[0]?.severity).toBe("error");
+    expect(parseSwiftLintFindings("{}")).toEqual([]);
   });
 });

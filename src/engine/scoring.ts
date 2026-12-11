@@ -219,6 +219,58 @@ async function resolveQuoteLines(claims: readonly DisputedClaim[], srcDir: strin
   return out;
 }
 
+async function runCheckerBatch(
+  job: { key: string; model: SelectedModel; batch: DisputedClaim[] },
+  srcDir: string,
+  events: EventLog,
+  allRulings: Record<string, boolean>,
+): Promise<void> {
+  events.emit({
+    type: "checker.started",
+    at: new Date().toISOString(),
+    key: job.key,
+    claimCount: job.batch.length,
+    model: job.model.model.id,
+  });
+  const prompt = [
+    "You are an independent cross-model checker verifying disputed architecture claims from another model.",
+    "Review each claim's clause requirement, reasoning, and verbatim code quotes below.",
+    "Return true if the failure is genuinely proven by the quotes, false if refuted or unsupported.",
+    'Return strict JSON: { "rulings": { "<key>": true | false } }',
+    JSON.stringify(job.batch, null, 2),
+  ].join("\n\n");
+
+  const res = await invokeLlmJson({
+    selected: job.model,
+    prompt,
+    cwd: srcDir,
+    schema: CheckerRulingsSchema,
+    timeoutMs: 120_000,
+  });
+
+  let confirmed = 0;
+  let refuted = 0;
+  if (res.ok) {
+    for (const claim of job.batch) {
+      if (claim.key in res.data.rulings) {
+        const val = Boolean(res.data.rulings[claim.key]);
+        allRulings[claim.key] = val;
+        if (val) confirmed++;
+        else refuted++;
+      }
+    }
+  }
+  events.emit({
+    type: "checker.done",
+    at: new Date().toISOString(),
+    key: job.key,
+    confirmed,
+    refuted,
+    unruled: job.batch.length - confirmed - refuted,
+    durationMs: res.durationMs,
+  });
+}
+
 /** Shard disputed claims (<=15 per batch) and route each claim to the OPPOSING provider's model with full quote context. */
 export async function runCrossCheckers(opts: {
   claims: readonly DisputedClaim[];
@@ -256,54 +308,7 @@ export async function runCrossCheckers(opts: {
   }
 
   const allRulings: Record<string, boolean> = {};
-  await runPool(jobs, 3, async (job) => {
-    opts.events.emit({
-      type: "checker.started",
-      at: new Date().toISOString(),
-      key: job.key,
-      claimCount: job.batch.length,
-      model: job.model.model.id,
-    });
-
-    const prompt = [
-      "You are an independent cross-model checker verifying disputed architecture claims from another model.",
-      "Review each claim's clause requirement, reasoning, and verbatim code quotes below.",
-      "Return true if the failure is genuinely proven by the quotes, false if refuted or unsupported.",
-      'Return strict JSON: { "rulings": { "<key>": true | false } }',
-      JSON.stringify(job.batch, null, 2),
-    ].join("\n\n");
-
-    const res = await invokeLlmJson({
-      selected: job.model,
-      prompt,
-      cwd: opts.srcDir,
-      schema: CheckerRulingsSchema,
-      timeoutMs: 120_000,
-    });
-
-    let confirmed = 0;
-    let refuted = 0;
-    if (res.ok) {
-      for (const claim of job.batch) {
-        if (claim.key in res.data.rulings) {
-          const val = Boolean(res.data.rulings[claim.key]);
-          allRulings[claim.key] = val;
-          if (val) confirmed++;
-          else refuted++;
-        }
-      }
-    }
-    opts.events.emit({
-      type: "checker.done",
-      at: new Date().toISOString(),
-      key: job.key,
-      confirmed,
-      refuted,
-      unruled: job.batch.length - confirmed - refuted,
-      durationMs: res.durationMs,
-    });
-  });
-
+  await runPool(jobs, 3, (job) => runCheckerBatch(job, opts.srcDir, opts.events, allRulings));
   return allRulings;
 }
 

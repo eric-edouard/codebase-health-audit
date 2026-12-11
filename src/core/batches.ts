@@ -112,12 +112,14 @@ export function buildFixPackets(
     };
   });
 
-  return packets.sort(
-    (a, b) =>
-      gradeIndex(b.worst) - gradeIndex(a.worst) ||
-      b.criteria.length - a.criteria.length ||
-      (a.criteria[0] ?? "").localeCompare(b.criteria[0] ?? ""),
-  );
+  return packets
+    .sort(
+      (a, b) =>
+        gradeIndex(b.worst) - gradeIndex(a.worst) ||
+        b.criteria.length - a.criteria.length ||
+        (a.criteria[0] ?? "").localeCompare(b.criteria[0] ?? ""),
+    )
+    .map((p, idx) => ({ ...p, id: `batch-${String(idx + 1).padStart(2, "0")}` }));
 }
 
 /** Format a FixPacket as a copy-pasteable prompt for any coding agent. */

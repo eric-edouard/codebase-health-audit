@@ -177,32 +177,31 @@ function useDiscoveryStream(onReady: (payload: DiscoveryPayload) => void) {
 
   useEffect(() => {
     const es = new EventSource("/api/discover/stream");
-    es.onmessage = (msg) => {
-      const ev = JSON.parse(msg.data) as {
-        type: string;
-        provider?: string | DiscoveredProvider;
-        payload?: DiscoveryPayload;
-        error?: string;
-      };
-      if (ev.type === "provider.probing" && typeof ev.provider === "string") {
-        setProbing((prev) => ({ ...prev, [ev.provider as string]: "probing" }));
-      } else if (ev.type === "provider.ready" && ev.provider && typeof ev.provider === "object") {
-        const ready = ev.provider;
-        setProbing((prev) => ({ ...prev, [ready.provider]: "done" }));
-        setProviders((prev) => [...prev.filter((p) => p.provider !== ready.provider), ready]);
-      } else if (ev.type === "discover.done" && ev.payload) {
-        setDiscovery(ev.payload);
-        onReady(ev.payload);
-        es.close();
-      } else if (ev.type === "error") {
-        setError(ev.error ?? "Discovery failed");
-        es.close();
-      }
-    };
-    es.onerror = () => {
-      setError("Discovery stream disconnected — refresh to retry.");
+    es.addEventListener("provider.probing", (msg) => {
+      const ev = JSON.parse((msg as MessageEvent).data) as { provider?: string };
+      if (ev.provider) setProbing((prev) => ({ ...prev, [ev.provider as string]: "probing" }));
+    });
+    es.addEventListener("provider.done", (msg) => {
+      const ready = JSON.parse((msg as MessageEvent).data) as DiscoveredProvider;
+      setProbing((prev) => ({ ...prev, [ready.provider]: "done" }));
+      setProviders((prev) => [...prev.filter((p) => p.provider !== ready.provider), ready]);
+    });
+    es.addEventListener("discover.done", (msg) => {
+      const payload = JSON.parse((msg as MessageEvent).data) as DiscoveryPayload;
+      setDiscovery(payload);
+      onReady(payload);
       es.close();
-    };
+    });
+    es.addEventListener("error", (msg) => {
+      const raw = (msg as MessageEvent).data;
+      if (typeof raw === "string") {
+        const ev = JSON.parse(raw) as { message?: string };
+        setError(ev.message ?? "Discovery failed");
+      } else {
+        setError("Discovery stream disconnected — refresh to retry.");
+      }
+      es.close();
+    });
     return () => es.close();
   }, [onReady]);
 

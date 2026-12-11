@@ -1,79 +1,16 @@
-export type Grade = "A" | "B" | "C" | "D" | "E";
-type Tier = "D" | "C" | "B" | "A";
+import type {
+  BroadRead,
+  Grade,
+  PonytailMarker,
+  Quote,
+  StaticDossier,
+  StaticFinding,
+  Tier,
+} from "../core/schemas";
+
+export type { BroadRead, Grade, PonytailMarker, StaticFinding };
 export type ModelTier = "top" | "middle" | "fast";
 export type EffortLevel = "low" | "medium" | "high";
-type CutTag = "delete" | "yagni" | "shrink" | "native" | "stdlib" | "library";
-
-interface Quote {
-  file: string;
-  text: string;
-  line?: number;
-}
-
-export interface StaticFinding {
-  tool: string;
-  rule: string;
-  angle: string;
-  file: string;
-  line: number;
-  severity: "error" | "warning" | "info";
-  message: string;
-}
-
-interface StaticToolRun {
-  tool: string;
-  status: "done" | "skipped" | "failed";
-  durationMs: number;
-  findingCount: number;
-  reason?: string;
-}
-
-export interface PonytailMarker {
-  file: string;
-  line: number;
-  note: string;
-  hasTrigger: boolean;
-}
-
-interface StaticDossier {
-  generatedAt: string;
-  languages: string[];
-  tools: StaticToolRun[];
-  findings: StaticFinding[];
-  markers: PonytailMarker[];
-}
-
-interface CutCandidate {
-  tag: CutTag;
-  what: string;
-  replacement: string;
-  paths: string[];
-  estimatedLines: number;
-  estimatedDeps: number;
-}
-
-interface OwnerDecisionCut extends CutCandidate {
-  writtenDecision: string;
-}
-
-interface NetSavings {
-  cleanLines: number;
-  cleanDeps: number;
-  withDecisionsLines: number;
-  withDecisionsDeps: number;
-}
-
-export interface BroadRead {
-  headline: string;
-  systemicRisks: { title: string; severity: "high" | "medium" | "low"; areas: string[]; summary: string }[];
-  topPriorities: { title: string; why: string; batchId?: string | null }[];
-  e2eGaps: { flow: string; gap: string; areas: string[] }[];
-  cleanCuts: CutCandidate[];
-  needsOwnerDecision: OwnerDecisionCut[];
-  lookedAtAndKept: { subject: string; why: string }[];
-  netSavings: NetSavings;
-  limits: string;
-}
 
 export interface FixPacket {
   id: string;
