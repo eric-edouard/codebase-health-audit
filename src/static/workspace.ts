@@ -134,11 +134,14 @@ async function checkGatingCoverage(
   for (const root of roots) {
     const missing = missingGatesForRoot(root, trackedFiles, tsconfigDirs, checkCmd);
     if (missing.length > 0) {
+      const sampleFile =
+        trackedFiles.find((f) => f.startsWith(`${root}/`) && TS_EXT_RE.test(f) && !TEST_PATH_RE.test(f)) ??
+        (pkgRaw ? "package.json" : `${root}/`);
       findings.push({
         tool: "gating",
         rule: "gating-coverage",
         angle: "gating",
-        file: pkgRaw ? "package.json" : `${root}/`,
+        file: sampleFile,
         line: 1,
         severity: "error",
         message: `Source root "${root}" is outside automated ${missing.join(" and ")}`,
@@ -165,27 +168,34 @@ async function checkGatingCoverage(
   return findings;
 }
 
+function scanFileTypeDecls(
+  rel: string,
+  text: string,
+  byName: Map<string, { file: string; line: number; root: string }[]>,
+): void {
+  const root = sourceRootOf(rel);
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (/\b(?:import|from)\b/.test(line) || /,\s*$/.test(line.trim())) continue;
+    const name = line.match(TYPE_DECL_RE)?.[1];
+    if (!name || COMMON_TYPE_NAMES.has(name)) continue;
+    const list = byName.get(name) ?? [];
+    list.push({ file: rel, line: i + 1, root });
+    byName.set(name, list);
+  }
+}
+
 /** Deterministic scan for exported AND non-exported types/interfaces duplicated across source roots. */
 async function checkDuplicateTypes(
   repoDir: string,
   trackedFiles: readonly string[],
 ): Promise<StaticFinding[]> {
   const byName = new Map<string, { file: string; line: number; root: string }[]>();
-
   for (const rel of trackedFiles) {
     if (!TS_EXT_RE.test(rel) || TEST_PATH_RE.test(rel)) continue;
     const text = await readFile(join(repoDir, rel), "utf8").catch(() => null);
-    if (!text) continue;
-    const root = sourceRootOf(rel);
-    const lines = text.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-      const m = lines[i]?.match(TYPE_DECL_RE);
-      const name = m?.[1];
-      if (!name || COMMON_TYPE_NAMES.has(name)) continue;
-      const list = byName.get(name) ?? [];
-      list.push({ file: rel, line: i + 1, root });
-      byName.set(name, list);
-    }
+    if (text) scanFileTypeDecls(rel, text, byName);
   }
 
   const findings: StaticFinding[] = [];
