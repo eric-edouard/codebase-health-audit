@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, watch } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { MapSchema } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
-import { recommendModels, resolveRunModels, suitabilityWarnings } from "../discovery/tiers";
+import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
 import {
@@ -13,6 +13,7 @@ import {
   loadRunDetail,
   resolveRepoSlug,
 } from "../engine/store";
+import { runStreamUrl, suitabilityWarnings } from "../shared/policy";
 
 export interface ServerOptions {
   repo: string;
@@ -85,11 +86,11 @@ function streamDiscovery(repo: string): Response {
         const models = flattenDiscoveredModels(providers);
         const recommended = recommendModels(models);
         const warnings = recommended
-          ? suitabilityWarnings({
-              scorerA: recommended.scorerA.model,
-              scorerB: recommended.scorerB.model,
-              broad: recommended.broad?.model,
-            })
+          ? suitabilityWarnings(
+              recommended.scorerA.model,
+              recommended.scorerB.model,
+              recommended.broad?.model,
+            )
           : [];
         const mapAreas = map?.areas.map((a) => a.key) ?? [];
         const mapAngles = [...new Set((map?.criteria ?? []).map((c) => c.angle))];
@@ -114,6 +115,19 @@ function streamDiscovery(repo: string): Response {
   return sseResponse(stream);
 }
 
+function readAppendedChunk(filePath: string, offset: number): { text: string; nextOffset: number } {
+  const size = statSync(filePath).size;
+  if (size <= offset) return { text: "", nextOffset: offset };
+  const buf = Buffer.allocUnsafe(size - offset);
+  const fd = openSync(filePath, "r");
+  try {
+    const bytes = readSync(fd, buf, 0, buf.length, offset);
+    return { text: buf.subarray(0, bytes).toString("utf8"), nextOffset: offset + bytes };
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function streamEventsFile(eventsPath: string): Response {
   const encoder = new TextEncoder();
   let watcher: ReturnType<typeof watch> | null = null;
@@ -121,7 +135,8 @@ function streamEventsFile(eventsPath: string): Response {
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      let sentLines = 0;
+      let byteOffset = 0;
+      let remainder = "";
       let closed = false;
 
       const cleanup = () => {
@@ -136,17 +151,19 @@ function streamEventsFile(eventsPath: string): Response {
         }
       };
 
+      const isTerminalLine = (line: string) =>
+        line.includes('"type":"run.done"') || line.includes('"type":"run.failed"');
+
       const flush = () => {
         if (closed || !existsSync(eventsPath)) return;
-        const lines = readFileSync(eventsPath, "utf8").split(/\r?\n/).filter(Boolean);
-        while (sentLines < lines.length) {
-          const line = lines[sentLines++];
-          if (!line) continue;
+        const { text, nextOffset } = readAppendedChunk(eventsPath, byteOffset);
+        if (!text) return;
+        byteOffset = nextOffset;
+        const parts = (remainder + text).split(/\r?\n/);
+        remainder = parts.pop() ?? "";
+        for (const line of parts.filter(Boolean)) {
           controller.enqueue(encoder.encode(`data: ${line}\n\n`));
-          if (line.includes('"type":"run.done"') || line.includes('"type":"run.failed"')) {
-            cleanup();
-            return;
-          }
+          if (isTerminalLine(line)) return cleanup();
         }
       };
 
@@ -201,7 +218,7 @@ async function handleLaunchRun(
     return json({ error: err instanceof Error ? err.message : String(err) }, 400);
   }
 
-  const streamUrl = `/api/runs/${encodeURIComponent(repoSlug)}/${encodeURIComponent(runId)}/stream`;
+  const streamUrl = runStreamUrl(repoSlug, runId);
   const activeKey = `${repoSlug}/${runId}`;
   activeRuns.set(activeKey, { repoSlug, runId, streamUrl });
 
@@ -239,12 +256,9 @@ async function handleRunItemRoutes(pathname: string, runsDir: string): Promise<R
   }
   const streamMatch = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/stream$/);
   if (streamMatch?.[1] && streamMatch[2]) {
-    const eventsPath = join(
-      runsDir,
-      decodeURIComponent(streamMatch[1]),
-      decodeURIComponent(streamMatch[2]),
-      "events.jsonl",
-    );
+    const runDir = join(runsDir, decodeURIComponent(streamMatch[1]), decodeURIComponent(streamMatch[2]));
+    const eventsPath = join(runDir, "events.jsonl");
+    if (!existsSync(runDir) && !existsSync(eventsPath)) return json({ error: "Run not found" }, 404);
     return streamEventsFile(eventsPath);
   }
 
@@ -283,24 +297,6 @@ async function handleApi(
 ): Promise<Response | null> {
   const { pathname } = url;
   if (pathname === "/api/discover/stream" && req.method === "GET") return streamDiscovery(repo);
-  if (pathname === "/api/discover" && req.method === "GET") {
-    const map = await loadRepoMap(repo);
-    const repoSlug = resolveRepoSlug(repo, map);
-    const providers = await discoverLocalProviders();
-    const models = flattenDiscoveredModels(providers);
-    const mapAreas = map?.areas.map((a) => a.key) ?? [];
-    const mapAngles = [...new Set((map?.criteria ?? []).map((c) => c.angle))];
-    return json({
-      providers,
-      models,
-      recommended: recommendModels(models),
-      repo,
-      repoSlug,
-      hasMap: Boolean(map),
-      areas: mapAreas,
-      angles: mapAngles,
-    });
-  }
   if (pathname === "/api/runs" && req.method === "GET") {
     const repoParam = url.searchParams.get("repo") ?? undefined;
     if (repoParam && unsafeSegment(repoParam)) return json({ error: "Invalid repo" }, 400);

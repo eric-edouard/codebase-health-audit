@@ -1,41 +1,7 @@
 import { allFailingClauses, criterionHash, gradeIndex, isPassing, ladder } from "./ladder";
-import { extractQuotesByClause } from "./quotes";
+import { dedupeQuotes, extractQuotesByClause } from "./quotes";
 import type { Criterion, Grade, Quote, RawScore } from "./schemas";
-
-interface SlotResult {
-  grade: Grade | null;
-  answers: Record<string, boolean | null>;
-  quotesByClause: Record<string, Quote[]>;
-  why: string;
-  fix: string;
-}
-
-export interface MergedCriterion {
-  id: string;
-  area: string;
-  angle: Criterion["angle"];
-  question: string;
-  hash: string;
-  counted: boolean;
-  grade: Grade | null;
-  previous: Grade | null;
-  trend: "new" | "same" | "better" | "worse" | "carried";
-  disputed: boolean;
-  single: boolean;
-  checks: Record<string, boolean | null>;
-  failingClauses: { id: string; tier: "D" | "C" | "B" | "A"; ask: string }[];
-  quotesByClause: Record<string, Quote[]>;
-  defects: {
-    criterion: string;
-    harm: string;
-    file: string;
-    text: string;
-    slot: "a" | "b";
-    confirmed: boolean;
-  }[];
-  a: SlotResult | null;
-  b: SlotResult | null;
-}
+import type { MergedCriterion, SlotResult } from "./scoreboard-schema";
 
 interface MergeCriterionInput {
   criterion: Criterion;
@@ -115,18 +81,6 @@ function settleClause(
   return settlePair(aVal, bVal);
 }
 
-function dedupeQuotes(quotes: readonly Quote[]): Quote[] {
-  const seen = new Map<string, Quote>();
-  for (const q of quotes) {
-    const key = `${q.file}\0${q.text.trim()}`;
-    const existing = seen.get(key);
-    if (!existing || (existing.line === undefined && q.line !== undefined)) {
-      seen.set(key, q);
-    }
-  }
-  return [...seen.values()];
-}
-
 export function mergeCriterion(input: MergeCriterionInput): { record: MergedCriterion; unruled: string[] } {
   const { criterion, staticAnswers, rawA, rawB, rulings, previousGrade } = input;
   const checks = criterion.checks ?? [];
@@ -161,7 +115,7 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     Math.abs(gradeIndex(slotA.grade) - gradeIndex(slotB.grade)) >= 2;
 
   return {
-    unruled,
+    unruled: [...unruled].sort(),
     record: {
       id: criterion.id,
       area: criterion.area,

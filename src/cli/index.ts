@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { Command } from "commander";
 import type { AuditEvent } from "../core/events-schema";
 import { MapSchema } from "../core/schemas";
-import { discoverLocalProviders, flattenDiscoveredModels, type ThinkingEffort } from "../discovery/providers";
+import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
@@ -16,6 +16,7 @@ import {
   resolveRepoSlug,
 } from "../engine/store";
 import { startUiServer } from "../server/index";
+import type { EffortLevel as ThinkingEffort } from "../shared/types";
 import { runCommand } from "../static/exec";
 
 function openInDefaultBrowser(url: string): void {
@@ -105,10 +106,9 @@ program
       },
     ) => {
       const repo = resolve(repoArg);
-      const isPartial = Boolean(opts.areas || opts.angles);
       const models = await resolveRunModels({
         ...opts,
-        broadModel: opts.broad === false || (isPartial && !opts.broadModel) ? null : opts.broadModel,
+        broadModel: opts.broad === false ? null : opts.broadModel,
       });
 
       const mapFile = Bun.file(join(repo, "docs/health/map.json"));

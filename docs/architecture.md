@@ -6,7 +6,9 @@
 core  <--  git | discovery | static | graph | llm  <--  engine  <--  cli | server  <--  ui (HTTP/SSE only)
 ```
 
-- **`src/core/`** — Pure domain logic with **zero I/O** (`schemas.ts`, `ladder.ts`, `quotes.ts`, `merge.ts`, `batches.ts`). Zod schemas for every boundary live in `src/core/schemas.ts`; the live `events.jsonl` event union lives in `src/core/events-schema.ts` (static tool output not yet parsed through them: #4).
+- **`src/shared/`** — Pure browser-safe TypeScript contracts (`types.ts`) and shared policy helpers (`policy.ts`: `suitabilityWarnings`, `clauseStateOf`, `defaultIncludeBroad`) imported by CLI, server, engine, and UI with zero runtime bloat.
+- **`skills/`** — Thin agent skill (`skills/codebase-health-audit/SKILL.md`) and rubric reference (`grid.md`) teaching coding agents how to run the standalone CLI/UI and iterate on Fix Packets.
+- **`src/core/`** — Pure domain logic with **zero I/O** (`schemas.ts`, `scoreboard-schema.ts`, `broad-schema.ts`, `events-schema.ts`, `ladder.ts`, `quotes.ts`, `merge.ts`, `batches.ts`). Zod schemas for every boundary live in `src/core/`.
 - **`src/git/`** — Git worktree snapshots, tracked file listing, diff, binary/vendored exclusion, and 1-click remote commit URL resolution.
 - **`src/static/`** — Shared bounded-concurrency subprocess runner (`exec.ts`), zero-pollution ephemeral static engine (`tools.ts`: Biome, Fallow dead-code & dupes, Oxlint, SwiftLint, Ruff), and built-in deterministic workspace checks (`workspace.ts`: `gating-coverage`, `gating-enforcement`, cross-root `duplicate-type` scanning) normalized into `<run>/static-dossier.json`.
 - **`src/graph/`** — Optional `graphify` digest (`digest.ts`, Tarjan SCC cycles + two-way pairs) and community-based oversized-area splitter (`splitter.ts`, <=350k tokens/chunk).

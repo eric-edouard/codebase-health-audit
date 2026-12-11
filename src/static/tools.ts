@@ -4,13 +4,17 @@ import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from
 import { runCommand, runPool } from "./exec";
 import {
   detectLanguages,
+  extractJsonFromText,
   parseBiomeFindings,
-  parseFallowDupesFindings,
   parseFallowFindings,
   parseOxlintFindings,
+} from "./parsers";
+import {
+  parseFallowDupesFindings,
   parseRuffFindings,
   parseSwiftLintFindings,
-} from "./parsers";
+  validateToolJsonSchema,
+} from "./parsers-extra";
 import { runWorkspaceStaticChecks } from "./workspace";
 
 interface ToolSpec {
@@ -25,7 +29,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: "biome",
     languages: ["typescript"],
-    command: () => ["bunx", "@biomejs/biome", "check", "--reporter=json", "."],
+    command: () => ["bunx", "@biomejs/biome", "lint", "--reporter=json", "."],
     parse: parseBiomeFindings,
     timeoutMs: 30_000,
   },
@@ -53,14 +57,14 @@ const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: "swiftlint",
     languages: ["swift"],
-    command: () => ["swiftlint", "lint", "--reporter", "json", "--quiet"],
+    command: () => ["swiftlint", "lint", "--no-cache", "--reporter", "json", "--quiet"],
     parse: (stdout) => parseSwiftLintFindings(stdout),
     timeoutMs: 45_000,
   },
   {
     name: "ruff",
     languages: ["python"],
-    command: () => ["uvx", "ruff", "check", "--output-format", "json", "."],
+    command: () => ["uvx", "ruff", "check", "--no-cache", "--output-format", "json", "."],
     parse: (stdout) => parseRuffFindings(stdout),
     timeoutMs: 30_000,
   },
@@ -98,6 +102,22 @@ async function scanPonytailMarkers(
     }
   }
   return markers;
+}
+
+function parseToolJson(
+  spec: ToolSpec,
+  stdout: string,
+  repoDir: string,
+): { parsed: StaticFinding[]; parseError: string | null } {
+  if (!stdout.trim()) return { parsed: [], parseError: null };
+  try {
+    const raw = extractJsonFromText(stdout);
+    const valid = validateToolJsonSchema(spec.name, raw);
+    if (!valid.ok) return { parsed: [], parseError: valid.error };
+    return { parsed: spec.parse(stdout, repoDir), parseError: null };
+  } catch (err) {
+    return { parsed: [], parseError: err instanceof Error ? err.message : "unparseable JSON output" };
+  }
 }
 
 /**
@@ -142,16 +162,21 @@ export async function runStaticEngine(
 
     callbacks.onToolStart?.(spec.name, argv.join(" "));
     const res = await runCommand(argv, { cwd: repoDir, timeoutMs: spec.timeoutMs ?? 30_000 });
-    const parsed = spec.parse(res.stdout, repoDir);
+    const { parsed, parseError } = parseToolJson(spec, res.stdout, repoDir);
     findings.push(...parsed);
 
-    const failed = res.timedOut || (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
+    const failed =
+      res.timedOut ||
+      parseError !== null ||
+      (res.exitCode !== 0 && !res.stdout.trim()) ||
+      (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
+    const reason = parseError ?? (res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}`);
     const summary: StaticToolRun = {
       tool: spec.name,
       status: failed ? "failed" : "done",
       durationMs: res.durationMs,
       findingCount: parsed.length,
-      ...(failed ? { reason: res.stderr.trim().slice(0, 200) || `exit ${res.exitCode}` } : {}),
+      ...(failed ? { reason } : {}),
     };
     const samples = parsed.slice(0, 3).map((f) => `${f.file}:${f.line} [${f.rule}] ${f.message}`);
     callbacks.onToolDone?.(summary, samples);

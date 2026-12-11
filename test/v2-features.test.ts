@@ -2,21 +2,34 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BroadReadSchema } from "../src/core/broad-schema";
 import { mergeCriterion } from "../src/core/merge";
-import { BroadReadSchema, MapSchema } from "../src/core/schemas";
-import { suitabilityWarnings } from "../src/discovery/tiers";
-import { evaluateStaticClauses } from "../src/engine/scoring";
-import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
+import { MapSchema, RawScoreSchema } from "../src/core/schemas";
+import type { StoredScoreboard } from "../src/core/scoreboard-schema";
+import { summarizeRunUsage } from "../src/core/usage";
+import { probeClaudeModels, probeCodexModels } from "../src/discovery/probes-cache";
+import { EventLog } from "../src/engine/events";
+import { runAuditPipeline } from "../src/engine/pipeline";
+import { carryForwardUntouched } from "../src/engine/pipeline-settle";
+import { evaluateStaticClauses } from "../src/engine/static-clauses";
+import { compareScoreboards } from "../src/engine/store";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";
+import { parseCliEnvelope } from "../src/llm/envelope";
 import { startUiServer } from "../src/server/index";
+import { suitabilityWarnings } from "../src/shared/policy";
+import { runCommand } from "../src/static/exec";
 import {
   extractJsonFromText,
   parseBiomeFindings,
-  parseFallowDupesFindings,
   parseFallowFindings,
   parseOxlintFindings,
 } from "../src/static/parsers";
+import {
+  parseFallowDupesFindings,
+  parseRuffFindings,
+  parseSwiftLintFindings,
+} from "../src/static/parsers-extra";
 import { runStaticEngine } from "../src/static/tools";
 import { runWorkspaceStaticChecks } from "../src/static/workspace";
 
@@ -94,35 +107,11 @@ describe("import edge extraction and LLM JSON parsing", () => {
 
 describe("suitabilityWarnings, compareScoreboards, and UI HTTP server", () => {
   test("suitabilityWarnings flags same-provider scorers and fast-tier broad model", () => {
-    const warnings = suitabilityWarnings({
-      scorerA: {
-        id: "claude-sonnet-4-6",
-        provider: "anthropic",
-        cli: "claude",
-        tier: "middle",
-        contextWindow: 1_000_000,
-        defaultEffort: "medium",
-        source: "fallback",
-      },
-      scorerB: {
-        id: "claude-opus-4-6",
-        provider: "anthropic",
-        cli: "claude",
-        tier: "top",
-        contextWindow: 1_000_000,
-        defaultEffort: "high",
-        source: "fallback",
-      },
-      broad: {
-        id: "gemini-2.5-flash",
-        provider: "google",
-        cli: "gemini",
-        tier: "fast",
-        contextWindow: 1_000_000,
-        defaultEffort: "low",
-        source: "fallback",
-      },
-    });
+    const warnings = suitabilityWarnings(
+      { cli: "claude", tier: "middle" },
+      { cli: "claude", tier: "top" },
+      { tier: "fast" },
+    );
     expect(warnings.length).toBe(2);
   });
 
@@ -235,20 +224,14 @@ describe("UI HTTP server security and static clause evaluation", () => {
   });
 
   test("CLI exits non-zero on unknown model ID and UI bundle exists", async () => {
-    const proc = Bun.spawn(
+    const res = await runCommand(
       ["bun", "run", "src/cli/index.ts", "audit", ".", "--scorer-a", "definitely-unknown-model-xyz"],
-      { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" },
+      { cwd: process.cwd(), timeoutMs: 15_000 },
     );
-    const code = await proc.exited;
-    const stderr = await new Response(proc.stderr).text();
-    expect(code).not.toBe(0);
-    expect(stderr.length).toBeGreaterThan(0);
-    const build = Bun.spawn(["bun", "run", "ui:build"], {
-      cwd: process.cwd(),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(await build.exited).toBe(0);
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr.length).toBeGreaterThan(0);
+    const build = await runCommand(["bun", "run", "ui:build"], { cwd: process.cwd(), timeoutMs: 30_000 });
+    expect(build.exitCode).toBe(0);
   });
 });
 
@@ -426,5 +409,272 @@ describe("Audit rigor: A+B enforcement, workspace gating, and duplicate-type sca
     });
     expect(map.areas[0]?.key).toBe("workspace");
     expect(MapSchema.safeParse(map).success).toBe(true);
+  });
+});
+
+describe("Ruff and SwiftLint parsers", () => {
+  test("parseRuffFindings and parseSwiftLintFindings parse valid JSON and ignore malformed output", () => {
+    const ruff = parseRuffFindings(
+      JSON.stringify([{ code: "F401", filename: "app.py", message: "unused import", location: { row: 3 } }]),
+    );
+    expect(ruff).toHaveLength(1);
+    expect(ruff[0]?.rule).toBe("F401");
+    expect(parseRuffFindings("not json")).toEqual([]);
+
+    const swift = parseSwiftLintFindings(
+      JSON.stringify([
+        { rule_id: "line_length", file: "App.swift", line: 12, severity: "Error", reason: "too long" },
+      ]),
+    );
+    expect(swift).toHaveLength(1);
+    expect(swift[0]?.severity).toBe("error");
+    expect(parseSwiftLintFindings("{}")).toEqual([]);
+  });
+});
+
+describe("Deterministic architecture & a11y gates", () => {
+  test("MapSchema rejects path-traversal slugs and duplicate check ids; RawScoreSchema requires evidence on problem rows", () => {
+    expect(MapSchema.safeParse({ repo: "../evil", areas: [], criteria: [] }).success).toBe(false);
+    expect(
+      MapSchema.safeParse({
+        repo: "ok",
+        areas: [{ key: "core", scope: ["src/**"] }],
+        criteria: [
+          {
+            id: "core-a",
+            area: "core",
+            angle: "structure",
+            question: "q",
+            labels: { A: "A", B: "B", C: "C", D: "D", E: "E" },
+            checks: [
+              { id: "dup", grade: "B", ask: "b" },
+              { id: "dup", grade: "A", ask: "a" },
+              { id: "d1", grade: "D", ask: "d" },
+            ],
+          },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      RawScoreSchema.safeParse({
+        area: "core",
+        grades: [
+          { id: "c1", checks: { a: false }, rows: [{ file: "a.ts", verdict: "problem" }], why: "bad" },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  test("runAuditPipeline emits run.failed on bad ref and UI components forbid bare outline-none", async () => {
+    const tmpRuns = await mkdtemp(join(tmpdir(), "health-fail-"));
+    try {
+      await expect(
+        runAuditPipeline({
+          repo: process.cwd(),
+          ref: "nonexistent-ref-xyz-000",
+          runsDir: tmpRuns,
+          runId: "fail-test",
+          staticOnly: true,
+        }),
+      ).rejects.toThrow();
+      const evs = await new EventLog(
+        join(tmpRuns, "codebase-health-audit", "fail-test", "events.jsonl"),
+      ).readAll();
+      expect(evs.some((e) => e.type === "run.failed")).toBe(true);
+    } finally {
+      await rm(tmpRuns, { recursive: true, force: true });
+    }
+
+    const glob = new Bun.Glob("ui/src/**/*.tsx");
+    for await (const file of glob.scan(process.cwd())) {
+      const content = await Bun.file(file).text();
+      expect(/(?<!focus-visible:)outline-none/.test(content)).toBe(false);
+    }
+  });
+
+  test("static-only self-audit runs cleanly on this repository with zero static findings", async () => {
+    const tmpRuns = await mkdtemp(join(tmpdir(), "health-dogfood-"));
+    try {
+      const map = MapSchema.parse(await Bun.file(join(process.cwd(), "docs/health/map.json")).json());
+      const out = await runAuditPipeline({
+        repo: process.cwd(),
+        runsDir: tmpRuns,
+        runId: "dogfood-static",
+        staticOnly: true,
+        map,
+      });
+      expect(out.staticDossier.findings).toEqual([]);
+      expect(out.staticDossier.tools.every((t) => t.status !== "failed")).toBe(true);
+    } finally {
+      await rm(tmpRuns, { recursive: true, force: true });
+    }
+  }, 15_000);
+});
+
+describe("Token usage, CLI envelopes, probes, and EventLog resilience", () => {
+  test("parseCliEnvelope extracts Claude JSON, Codex JSONL, and plain-text fallback usage", () => {
+    const claudeOut = JSON.stringify({
+      result: '{"ok":true}',
+      total_cost_usd: 0.123,
+      usage: {
+        input_tokens: 100,
+        cache_read_input_tokens: 5000,
+        cache_creation_input_tokens: 2000,
+        output_tokens: 45,
+      },
+    });
+    const claude = parseCliEnvelope("claude", claudeOut, "prompt", "claude-sonnet-5-5");
+    expect(claude.text).toBe('{"ok":true}');
+    expect(claude.usage.costUsd).toBe(0.123);
+    expect(claude.usage.cachedInputTokens).toBe(5000);
+    expect(claude.usage.cacheWriteTokens).toBe(2000);
+    expect(claude.usage.estimated).toBe(false);
+
+    const codexOut = [
+      JSON.stringify({ type: "thread.started", thread_id: "t1" }),
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: '{"ok":true}' } }),
+      JSON.stringify({
+        type: "turn.completed",
+        usage: { input_tokens: 10_000, cached_input_tokens: 6_000, output_tokens: 200 },
+      }),
+    ].join("\n");
+    const codex = parseCliEnvelope("codex", codexOut, "prompt", "gpt-6.1-sol");
+    expect(codex.text).toBe('{"ok":true}');
+    expect(codex.usage.inputTokens).toBe(4_000);
+    expect(codex.usage.cachedInputTokens).toBe(6_000);
+    expect(codex.usage.outputTokens).toBe(200);
+    expect(codex.usage.costUsd).toBeGreaterThan(0);
+    expect(codex.usage.estimated).toBe(true);
+
+    const summary = summarizeRunUsage([
+      { model: "claude-sonnet-5-5", usage: claude.usage },
+      { model: "gpt-6.1-sol", usage: codex.usage },
+    ]);
+    expect(summary?.total.outputTokens).toBe(245);
+    expect(Object.keys(summary?.byModel ?? {})).toHaveLength(2);
+
+    const fallback = parseCliEnvelope("gemini", "plain text reply", "hello world", "gemini-3-pro");
+    expect(fallback.text).toBe("plain text reply");
+    expect(fallback.usage.estimated).toBe(true);
+
+    const gemini = parseCliEnvelope(
+      "gemini",
+      JSON.stringify({ response: '{"ok":true}' }),
+      "p",
+      "gemini-3-pro",
+    );
+    expect(gemini.text).toBe('{"ok":true}');
+  });
+
+  test("probeCodexModels infers tiers, filters non-code models, and EventLog skips corrupt lines", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-ev-"));
+    try {
+      await writeFile(
+        join(dir, "models_cache.json"),
+        JSON.stringify({
+          models: [
+            { slug: "claude-opus-5-5", visibility: "list" },
+            { slug: "gpt-6.1-sol", visibility: "list" },
+            { slug: "gpt-5-mini", visibility: "list" },
+            { slug: "grok-imagine-video", visibility: "list" },
+          ],
+        }),
+      );
+      const models = await probeCodexModels(dir, "openai");
+      expect(models.map((m) => [m.id, m.tier])).toEqual([
+        ["claude-opus-5-5", "top"],
+        ["gpt-6.1-sol", "middle"],
+        ["gpt-5-mini", "fast"],
+      ]);
+
+      await writeFile(join(dir, "models_cache.json"), "{broken json");
+      await writeFile(join(dir, "config.toml"), 'model = "gpt-6.1-sol"\n');
+      expect((await probeCodexModels(dir, "openai")).map((m) => m.id)).toEqual(["gpt-6.1-sol"]);
+
+      await mkdir(join(dir, "cache/model-catalog"), { recursive: true });
+      await writeFile(join(dir, "cache/model-catalog/bad.json"), "{not json");
+      await writeFile(join(dir, "settings.json"), JSON.stringify({ model: "claude-sonnet-5-5" }));
+      expect((await probeClaudeModels(dir, "anthropic", "p")).map((m) => m.id)).toEqual([
+        "p::claude-sonnet-5-5",
+      ]);
+
+      const logPath = join(dir, "events.jsonl");
+      const log = new EventLog(logPath);
+      log.emit({ type: "run.failed", at: new Date().toISOString(), error: "boom" });
+      await writeFile(logPath, `${await Bun.file(logPath).text()}not-valid-json\n{"type":"bogus"}\n`);
+      const events = await log.readAll();
+      expect(events).toHaveLength(1);
+      expect(events[0]?.type).toBe("run.failed");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Partial-run carry-forward", () => {
+  test("carryForwardUntouched keeps hash-matched untouched criteria and drops changed or removed ones", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-carry-"));
+    try {
+      const map = MapSchema.parse(await Bun.file(join(process.cwd(), "docs/health/map.json")).json());
+      const first = map.criteria[0];
+      const second = map.criteria[1];
+      if (!first || !second) throw new Error("expected criteria");
+      const prevRunDir = join(dir, map.repo, "2026-01-01T00-00-00-000Z");
+      await mkdir(prevRunDir, { recursive: true });
+      const { criterionHash } = await import("../src/core/ladder");
+      await writeFile(
+        join(prevRunDir, "scoreboard.json"),
+        JSON.stringify({
+          sha: "abc1234",
+          commitUrl: null,
+          areas: {},
+          fixPackets: [],
+          criteria: [
+            {
+              id: first.id,
+              area: first.area,
+              angle: first.angle,
+              question: first.question,
+              hash: criterionHash(first),
+              counted: true,
+              grade: "A",
+              previous: null,
+              trend: "new",
+              disputed: false,
+              single: false,
+              checks: {},
+              failingClauses: [],
+              quotesByClause: {},
+              defects: [],
+              a: null,
+              b: null,
+            },
+            {
+              id: second.id,
+              area: second.area,
+              angle: second.angle,
+              question: second.question,
+              hash: "stale-hash",
+              counted: true,
+              grade: "B",
+              previous: null,
+              trend: "new",
+              disputed: false,
+              single: false,
+              checks: {},
+              failingClauses: [],
+              quotesByClause: {},
+              defects: [],
+              a: null,
+              b: null,
+            },
+          ],
+        }),
+      );
+      const out = await carryForwardUntouched([], dir, map.repo, "2026-01-02T00-00-00-000Z", true, map);
+      expect(out.map((c) => [c.id, c.trend])).toEqual([[first.id, "carried"]]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -61,7 +61,29 @@ export function runCommandSync(
     cwd: opts.cwd,
     stdio: "ignore",
     timeout: opts.timeoutMs ?? 5_000,
+    killSignal: "SIGKILL",
   });
+}
+
+const SECRET_RE =
+  /(?:https?:\/\/[^/\s:@]+:[^/\s@]+@|(?:Bearer|Basic)\s+[A-Za-z0-9._+/=-]+|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]+|(?:api_?key|token|secret|password)\s*[:=]\s*["']?[^\s'",}]+["']?)/gi;
+
+const SECRET_ENV_KEY_RE = /(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL)/i;
+
+function collectSecretEnvValues(env: Record<string, string | undefined>): string[] {
+  const vals: string[] = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (v && v.length >= 8 && SECRET_ENV_KEY_RE.test(k)) vals.push(v);
+  }
+  return vals;
+}
+
+function redactSecrets(text: string, env: Record<string, string | undefined> = process.env): string {
+  let out = text.replace(SECRET_RE, "[REDACTED]");
+  for (const secret of collectSecretEnvValues(env)) {
+    if (out.includes(secret)) out = out.replaceAll(secret, "[REDACTED]");
+  }
+  return out;
 }
 
 function killProcessGroup(pid: number | undefined): void {
@@ -87,16 +109,21 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
   }
 
   return new Promise<ExecResult>((resolve) => {
+    const childEnv = opts.env ? { ...process.env, ...opts.env } : process.env;
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
-      env: opts.env ? { ...process.env, ...opts.env } : process.env,
+      env: childEnv,
       detached: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
     if (child.pid) liveGroups.add(child.pid);
+    const maxBytes = 20 * 1024 * 1024;
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let overflowed = false;
     let timedOut = false;
     let settled = false;
 
@@ -105,12 +132,16 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       settled = true;
       clearTimeout(timer);
       if (child.pid) liveGroups.delete(child.pid);
-      const stdout = Buffer.concat(stdoutChunks).toString("utf8");
-      const rawStderr = errMsg ?? Buffer.concat(stderrChunks).toString("utf8");
+      const stdout = redactSecrets(Buffer.concat(stdoutChunks).toString("utf8"), childEnv);
+      const rawStderr = redactSecrets(errMsg ?? Buffer.concat(stderrChunks).toString("utf8"), childEnv);
       resolve({
-        exitCode: timedOut ? null : exitCode,
+        exitCode: timedOut || overflowed ? null : exitCode,
         stdout,
-        stderr: timedOut ? `exceeded ${Math.round(timeoutMs / 1000)}s` : rawStderr,
+        stderr: timedOut
+          ? `exceeded ${Math.round(timeoutMs / 1000)}s`
+          : overflowed
+            ? "output exceeded 20MB cap"
+            : rawStderr,
         timedOut,
         durationMs: Math.round(performance.now() - start),
       });
@@ -121,11 +152,27 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       killProcessGroup(child.pid);
     }, timeoutMs);
 
-    child.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
-    child.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+    const pushBounded = (chunks: Buffer[], chunk: Buffer, cur: number): number => {
+      const next = cur + chunk.length;
+      if (next > maxBytes) {
+        overflowed = true;
+        killProcessGroup(child.pid);
+        return cur;
+      }
+      chunks.push(chunk);
+      return next;
+    };
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdoutBytes = pushBounded(stdoutChunks, chunk, stdoutBytes);
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderrBytes = pushBounded(stderrChunks, chunk, stderrBytes);
+    });
     child.on("error", (err) => finish(null, err.message));
     child.on("close", (code) => finish(code));
 
+    child.stdin?.on("error", () => {});
     if (opts.stdin !== undefined) {
       child.stdin?.end(opts.stdin);
     } else {

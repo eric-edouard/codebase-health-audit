@@ -3,6 +3,7 @@
   "ignorePatterns": ["test/**"],
   "boundaries": {
     "zones": [
+      { "name": "shared", "patterns": ["src/shared/**"] },
       { "name": "core", "patterns": ["src/core/**"] },
       { "name": "adapters", "patterns": ["src/git/**", "src/discovery/**", "src/static/**", "src/graph/**", "src/llm/**"] },
       { "name": "engine", "patterns": ["src/engine/**"] },
@@ -11,12 +12,13 @@
       { "name": "ui", "patterns": ["ui/**"] }
     ],
     "rules": [
-      { "from": "core", "allow": ["core"] },
-      { "from": "adapters", "allow": ["core", "adapters"] },
-      { "from": "engine", "allow": ["core", "adapters", "engine"] },
-      { "from": "server", "allow": ["core", "adapters", "engine", "server"] },
-      { "from": "cli", "allow": ["core", "adapters", "engine", "server", "cli"] },
-      { "from": "ui", "allow": ["ui"] }
+      { "from": "shared", "allow": ["shared", "core"] },
+      { "from": "core", "allow": ["shared", "core"] },
+      { "from": "adapters", "allow": ["shared", "core", "adapters"] },
+      { "from": "engine", "allow": ["shared", "core", "adapters", "engine"] },
+      { "from": "server", "allow": ["shared", "core", "adapters", "engine", "server"] },
+      { "from": "cli", "allow": ["shared", "core", "adapters", "engine", "server", "cli"] },
+      { "from": "ui", "allow": ["shared", "core", "ui"] }
     ]
   }
 }

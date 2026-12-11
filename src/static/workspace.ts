@@ -27,13 +27,15 @@ function sourceRootOf(relPath: string): string {
 }
 
 function collectTsSourceRoots(trackedFiles: readonly string[]): string[] {
-  const roots = new Set<string>();
+  const raw = new Set<string>();
   for (const file of trackedFiles) {
     if (!TS_EXT_RE.test(file) || TEST_PATH_RE.test(file)) continue;
+    if (/(?:^|\/)(?:vite|vitest|jest|tailwind|postcss|eslint)\.config\.[cm]?[jt]s$/i.test(file)) continue;
     const root = sourceRootOf(file);
-    if (root !== ".") roots.add(root);
+    if (root !== ".") raw.add(root);
   }
-  return [...roots].sort();
+  const list = [...raw].sort();
+  return list.filter((r) => !list.some((other) => other !== r && other.startsWith(`${r}/`)));
 }
 
 function parseJsonc(raw: string): Record<string, unknown> | null {
@@ -103,8 +105,9 @@ function missingGatesForRoot(
   const missing: string[] = [];
   const rootTop = root.split("/")[0] ?? root;
   const inRootTsconfig = isRootCoveredByPrefix(root, tsconfigDirs);
-  const hasSubTsconfig = trackedFiles.includes(`${rootTop}/tsconfig.json`);
-  const subTsconfigChecked = hasSubTsconfig && checkCmd.includes(rootTop);
+  const subCfg = `${rootTop}/tsconfig.json`;
+  const hasSubTsconfig = trackedFiles.includes(subCfg);
+  const subTsconfigChecked = hasSubTsconfig && checkCmd.includes(subCfg);
 
   if (!inRootTsconfig && !subTsconfigChecked) missing.push("typecheck (tsconfig)");
   else if (hasSubTsconfig && !subTsconfigChecked && rootTop !== "src") missing.push("typecheck script");
@@ -125,9 +128,11 @@ async function checkGatingCoverage(
   const pkg = pkgRaw ? parseJsonc(pkgRaw) : null;
   const scripts = (pkg?.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<
     string,
-    string
+    unknown
   >;
-  const checkCmd = [scripts.check, scripts.lint, scripts.typecheck].filter(Boolean).join(" && ");
+  const checkCmd = [scripts.check, scripts.lint, scripts.typecheck]
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .join(" && ");
   const tsconfigDirs = await readTsconfigCoverage(repoDir, trackedFiles);
 
   for (const root of roots) {
@@ -227,18 +232,4 @@ export async function runWorkspaceStaticChecks(
     checkDuplicateTypes(repoDir, trackedFiles),
   ]);
   return [...gating, ...dupTypes];
-}
-
-/** Build a compact directory tree + cross-root finding summary for the workspace area prompt. */
-export function buildWorkspaceSummary(trackedFiles: readonly string[]): string {
-  const byDir = new Map<string, number>();
-  for (const f of trackedFiles) {
-    const parts = f.split("/");
-    const dir = parts.length <= 1 ? "." : parts.slice(0, Math.min(2, parts.length - 1)).join("/");
-    byDir.set(dir, (byDir.get(dir) ?? 0) + 1);
-  }
-  const treeLines = [...byDir.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([dir, count]) => `- ${dir}/ (${count} file${count === 1 ? "" : "s"})`);
-  return ["## Repository Folder Structure (compact tree)", ...treeLines].join("\n");
 }

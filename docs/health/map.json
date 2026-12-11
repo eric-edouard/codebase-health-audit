@@ -6,8 +6,8 @@
     {
       "key": "core",
       "kinds": ["library"],
-      "scope": ["src/core/**"],
-      "owns": ["Zod schemas", "ladder grading", "quote matching", "dual-provider merge", "Fix Packets"]
+      "scope": ["src/core/**", "src/shared/**"],
+      "owns": ["Shared contracts", "Zod schemas", "ladder grading", "quote matching", "dual-provider merge", "Fix Packets"]
     },
     {
       "key": "adapters",

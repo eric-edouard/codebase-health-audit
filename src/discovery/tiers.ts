@@ -1,9 +1,6 @@
-import {
-  type DiscoveredModel,
-  discoverLocalProviders,
-  flattenDiscoveredModels,
-  type ThinkingEffort,
-} from "./providers";
+import { shouldIncludeBroadByDefault } from "../shared/policy";
+import type { EffortLevel as ThinkingEffort } from "../shared/types";
+import { type DiscoveredModel, discoverLocalProviders, flattenDiscoveredModels } from "./providers";
 
 export interface SelectedModel {
   model: DiscoveredModel;
@@ -50,36 +47,6 @@ export function recommendModels(discovered: readonly DiscoveredModel[]): AuditMo
   };
 }
 
-/** Non-blocking suitability warnings for the UI / CLI when a user overrides recommended models. */
-export function suitabilityWarnings(selection: {
-  scorerA?: DiscoveredModel | null;
-  scorerB?: DiscoveredModel | null;
-  broad?: DiscoveredModel | null;
-}): string[] {
-  const warnings: string[] = [];
-  if (selection.scorerA && selection.scorerB && selection.scorerA.cli === selection.scorerB.cli) {
-    warnings.push(
-      `Scorer A and Scorer B are both on ${selection.scorerA.cli}. Cross-provider scoring catches more blind spots.`,
-    );
-  }
-  if (selection.scorerA?.tier === "fast") {
-    warnings.push(
-      `${selection.scorerA.id} is a fast-tier model; it may miss subtle architecture issues as Scorer A.`,
-    );
-  }
-  if (selection.scorerB?.tier === "fast") {
-    warnings.push(
-      `${selection.scorerB.id} is a fast-tier model; it may miss subtle architecture issues as Scorer B.`,
-    );
-  }
-  if (selection.broad && selection.broad.tier !== "top") {
-    warnings.push(
-      `${selection.broad.id} is not a top-tier model; Broad Read works best with a top-tier reasoning model.`,
-    );
-  }
-  return warnings;
-}
-
 /** Resolve run models (CLI flags or server request): exact IDs win, else the recommendation; `broadModel: null` skips Broad Read. */
 export async function resolveRunModels(opts: {
   staticOnly?: boolean;
@@ -87,15 +54,21 @@ export async function resolveRunModels(opts: {
   scorerB?: string;
   broadModel?: string | null;
   effort?: ThinkingEffort;
+  areas?: string | readonly string[];
+  angles?: string | readonly string[];
 }): Promise<{ scorerA?: SelectedModel; scorerB?: SelectedModel; broadModel: SelectedModel | null }> {
   if (opts.staticOnly) return { broadModel: null };
   const models = flattenDiscoveredModels(await discoverLocalProviders());
   const rec = recommendModels(models);
+  const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const pick = (id: string | undefined, fallback: SelectedModel | undefined) =>
     id ? resolveExactModel(id, models, opts.effort) : fallback;
   return {
     scorerA: pick(opts.scorerA, rec?.scorerA),
     scorerB: pick(opts.scorerB, rec?.scorerB),
-    broadModel: opts.broadModel === null ? null : (pick(opts.broadModel, rec?.broad ?? undefined) ?? null),
+    broadModel:
+      opts.broadModel === null || (opts.broadModel === undefined && !shouldIncludeBroadByDefault(isPartial))
+        ? null
+        : (pick(opts.broadModel, rec?.broad ?? undefined) ?? null),
   };
 }

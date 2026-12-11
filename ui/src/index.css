@@ -1,24 +1,239 @@
+@import "@fontsource-variable/schibsted-grotesk";
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Cool neutrals replace Tailwind's warm stone; good/warn/bad/live are the only hues. */
+@theme {
+  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  --color-stone-50: #f7f8fa;
+  --color-stone-100: #eef0f4;
+  --color-stone-200: #e2e5eb;
+  --color-stone-300: #c9ced7;
+  --color-stone-400: #9aa1ad;
+  --color-stone-500: #6e7582;
+  --color-stone-600: #545b67;
+  --color-stone-700: #3d434d;
+  --color-stone-800: #23272e;
+  --color-stone-900: #181b20;
+  --color-stone-950: #0f1114;
+
+  /* Semantic hues map onto Tailwind's vivid scales: good = emerald, warn = amber, bad = rose, live = ink (black, white in dark mode). */
+  --color-good-50: var(--color-emerald-50);
+  --color-good-100: var(--color-emerald-100);
+  --color-good-200: var(--color-emerald-200);
+  --color-good-300: var(--color-emerald-300);
+  --color-good-400: var(--color-emerald-400);
+  --color-good-500: var(--color-emerald-500);
+  --color-good-600: var(--color-emerald-600);
+  --color-good-700: var(--color-emerald-700);
+  --color-good-800: var(--color-emerald-800);
+  --color-good-900: var(--color-emerald-900);
+  --color-good-950: var(--color-emerald-950);
+  --color-warn-50: var(--color-amber-50);
+  --color-warn-100: var(--color-amber-100);
+  --color-warn-200: var(--color-amber-200);
+  --color-warn-300: var(--color-amber-300);
+  --color-warn-400: var(--color-amber-400);
+  --color-warn-500: var(--color-amber-500);
+  --color-warn-600: var(--color-amber-600);
+  --color-warn-700: var(--color-amber-700);
+  --color-warn-800: var(--color-amber-800);
+  --color-warn-900: var(--color-amber-900);
+  --color-warn-950: var(--color-amber-950);
+  --color-bad-50: var(--color-rose-50);
+  --color-bad-100: var(--color-rose-100);
+  --color-bad-200: var(--color-rose-200);
+  --color-bad-300: var(--color-rose-300);
+  --color-bad-400: var(--color-rose-400);
+  --color-bad-500: var(--color-rose-500);
+  --color-bad-600: var(--color-rose-600);
+  --color-bad-700: var(--color-rose-700);
+  --color-bad-800: var(--color-rose-800);
+  --color-bad-900: var(--color-rose-900);
+  --color-bad-950: var(--color-rose-950);
+  --color-live-300: var(--live-300);
+  --color-live-400: var(--live-400);
+  --color-live-500: var(--live-500);
+  --color-live-600: var(--live-600);
+  --color-live-700: var(--live-700);
+}
+
 :root {
-  --surface: #fafaf9;
-  --surface-muted: #f5f5f4;
-  --fg: #1c1917;
-  --fg-muted: #57534e;
+  --surface: var(--color-stone-50);
+  --surface-muted: var(--color-stone-100);
+  --surface-raised: #ffffff;
+  --fg: var(--color-stone-900);
+  --fg-muted: var(--color-stone-500);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --live-300: #9aa1ad;
+  --live-400: #6e7582;
+  --live-500: #181b20;
+  --live-600: #0f1114;
+  --live-700: #000000;
 }
 
 .dark {
-  --surface: #0c0a09;
-  --surface-muted: #1c1917;
-  --fg: #f5f5f4;
-  --fg-muted: #a8a29e;
+  --surface: #101216;
+  --surface-muted: #181b20;
+  --surface-raised: #1c2026;
+  --fg: #e8ebef;
+  --fg-muted: #8b93a0;
+  --live-300: #c9ced7;
+  --live-400: #8b93a0;
+  --live-500: #e8ebef;
+  --live-600: #f3f5f7;
+  --live-700: #ffffff;
 }
 
 @layer base {
   body {
     background-color: var(--surface);
     color: var(--fg);
-    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-live-500);
+    outline-offset: 2px;
+  }
+}
+
+/* Flat tonal panel: no border, no radius, no shadow. */
+@utility glass {
+  background-color: var(--surface-raised);
+}
+
+@utility section-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+/* Motion: one vocabulary (blur-in entrances, settle, shimmer, indeterminate), all off under reduced motion. */
+@keyframes enter {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(8px);
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0.3;
+    filter: blur(3px);
+    transform: scale(0.8);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 160% 0;
+  }
+  to {
+    background-position: -60% 0;
+  }
+}
+@keyframes indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+
+@utility animate-enter {
+  animation: enter 0.6s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+@utility animate-settle {
+  animation: settle 0.5s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+@keyframes drift {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-2px);
+  }
+  80% {
+    transform: translateX(1px);
+  }
+}
+@utility animate-drift {
+  animation: drift 0.5s var(--ease-out);
+}
+@keyframes pop {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.25);
+  }
+}
+@utility animate-pop {
+  animation: pop 0.45s var(--ease-out) both;
+}
+@utility live-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in oklab, var(--color-live-400) 35%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 220% 100%;
+  animation: shimmer 1.8s linear infinite;
+}
+@utility animate-indeterminate {
+  animation: indeterminate 1.6s var(--ease-out) infinite;
+}
+
+::view-transition-old(root) {
+  animation: 0.25s ease both vt-out;
+}
+::view-transition-new(root) {
+  animation: 0.45s var(--ease-out) 0.05s both vt-in;
+}
+::view-transition-group(hero),
+::view-transition-group(eyebrow) {
+  animation-duration: 0.6s;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-group(cell) {
+  animation-duration: 0.42s;
+  animation-timing-function: var(--ease-out);
+}
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    filter: blur(8px);
+  }
+}
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every animation */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: same */
+    transition: none !important;
   }
 }

@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../src/core/batches";
+import { buildFixPackets, matchesAnyGlob } from "../src/core/batches";
+import { AuditEventSchema } from "../src/core/events-schema";
 import { allFailingClauses, areaPassRatio, criterionHash, ladder, worstGrade } from "../src/core/ladder";
 import { mergeCriterion } from "../src/core/merge";
-import { extractQuotesByClause, findQuoteLine } from "../src/core/quotes";
+import { dedupeQuotes, extractQuotesByClause, findQuoteLine } from "../src/core/quotes";
 import type { Criterion } from "../src/core/schemas";
+import { estimateCostUsd } from "../src/core/usage";
+import { formatFixPacketMarkdown } from "../src/shared/policy";
 
 const LABELS = { A: "best", B: "pass", C: "partial", D: "missing", E: "absent" } as const;
 const CHECKS = [
@@ -168,5 +171,78 @@ describe("core/merge & batches", () => {
     const md = formatFixPacketMarkdown(first);
     expect(md).toContain("src/cli.ts");
     expect(md).toContain("bun test");
+
+    // Overlapping second criterion in the same area merges into 1 packet deterministically
+    const c2 = { ...c1, id: "api-modularity", angle: "modularity" };
+    const merged = buildFixPackets([c2, c1], ["docs/glossary.md"]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.criteria).toEqual(["api-modularity", CRIT.id]);
+    expect(merged[0]?.id).toBe("batch-01");
+  });
+});
+
+describe("core/quotes edge cases", () => {
+  test("findQuoteLine handles CRLF and empty snippets cleanly", () => {
+    expect(findQuoteLine("const a = 1;\r\nconst b = 2;\r\n", "const b = 2;")).toBe(2);
+    expect(findQuoteLine("const a = 1;\n", "   ")).toBeNull();
+  });
+
+  test("dedupeQuotes preserves lowest line, criterionHash is order-independent, and prototype keys are ignored", () => {
+    const deduped = dedupeQuotes([
+      { file: "a.ts", text: "const  x = 1", line: 20 },
+      { file: "a.ts", text: "const x = 1", line: 5 },
+      { file: "a.ts", text: "const  x = 1" },
+    ]);
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]?.line).toBe(5);
+
+    const quotes = extractQuotesByClause([
+      { file: "a.ts", verdict: "problem", clause: "__proto__", text: "bad" },
+      { file: "a.ts", verdict: "problem", clause: "constructor", text: "bad" },
+      { file: "a.ts", verdict: "problem", clause: "valid", text: "ok" },
+    ]);
+    expect(Object.keys(quotes)).toEqual(["valid"]);
+
+    const base: Criterion = {
+      id: "core-test",
+      area: "core",
+      angle: "structure",
+      question: "Q",
+      labels: { ...LABELS },
+      checks: [...CHECKS],
+    };
+    expect(criterionHash({ ...base, checks: [...CHECKS].reverse() })).toBe(criterionHash(base));
+    expect(AuditEventSchema.safeParse({ type: "run.failed", at: "", error: "x" }).success).toBe(false);
+    expect(
+      estimateCostUsd("claude-opus-5-5", {
+        inputTokens: 1_000_000,
+        cachedInputTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+      }),
+    ).toBe(15);
+
+    const unruled = mergeCriterion({
+      criterion: base,
+      staticAnswers: {},
+      rawA: {
+        id: "core-test",
+        checks: { d: true, c: true, b: false, a: true },
+        rows: [{ file: "src/a.ts", verdict: "problem", clause: "b", text: "bad()" }],
+        why: "b fails",
+        fix: "fix",
+      },
+      rawB: {
+        id: "core-test",
+        checks: { d: true, c: true, b: true, a: true },
+        rows: [],
+        why: "ok",
+        fix: "",
+      },
+      rulings: {},
+      previousGrade: null,
+    });
+    expect(unruled.unruled).toEqual(["core-test|b|a"]);
+    expect(unruled.record.grade).toBeNull();
   });
 });

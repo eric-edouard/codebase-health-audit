@@ -14,6 +14,8 @@ const BINARY_OR_VENDORED_EXTS = new Set([
   ".jpg",
   ".jpeg",
   ".webp",
+  ".avif",
+  ".heic",
   ".gif",
   ".ico",
   ".pdf",
@@ -29,7 +31,7 @@ const BINARY_OR_VENDORED_EXTS = new Set([
 ]);
 
 const BINARY_OR_VENDORED_RE =
-  /(?:^|\/)(?:vendor|third_party|dist|build|\.next)\/|(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|uv\.lock|Cargo\.lock|poetry\.lock|Gemfile\.lock)$|\.min\.(?:js|css)$/i;
+  /(?:^|\/)(?:node_modules|vendor|third_party|dist|build|\.next)\/|(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|uv\.lock|Cargo\.lock|poetry\.lock|Gemfile\.lock)$|\.min\.(?:js|css)$/i;
 
 const activeWorktrees = new Map<string, string>();
 
@@ -75,7 +77,7 @@ export async function listTrackedFiles(repo: string, sha?: string): Promise<stri
   return out.split(/\r?\n/).filter(Boolean);
 }
 
-/** Convert origin remote URL + commit SHA into a 1-click browser commit URL (GitHub/GitLab). */
+/** Convert origin remote URL + commit SHA into a 1-click browser commit URL (GitHub/GitLab), stripping any embedded credentials. */
 function buildCommitUrl(remoteUrl: string, sha: string): string | null {
   const trimmed = remoteUrl.trim().replace(/\.git$/, "");
   const ssh = trimmed.match(/^git@([^:]+):(.+)$/);
@@ -83,7 +85,14 @@ function buildCommitUrl(remoteUrl: string, sha: string): string | null {
     return `https://${ssh[1]}/${ssh[2]}/commit/${sha}`;
   }
   if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
-    return `${trimmed}/commit/${sha}`;
+    try {
+      const u = new URL(trimmed);
+      u.username = "";
+      u.password = "";
+      return `${u.toString().replace(/\/$/, "")}/commit/${sha}`;
+    } catch {
+      return null;
+    }
   }
   return null;
 }
