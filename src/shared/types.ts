@@ -1,64 +1,17 @@
 import type {
   BroadRead,
+  FixPacket,
   Grade,
+  MergedCriterion,
   PonytailMarker,
-  Quote,
+  SlotResult,
   StaticDossier,
   StaticFinding,
-  Tier,
 } from "../core/schemas";
 
-export type { BroadRead, Grade, PonytailMarker, StaticFinding };
+export type { BroadRead, FixPacket, Grade, MergedCriterion, PonytailMarker, SlotResult, StaticFinding };
 export type ModelTier = "top" | "middle" | "fast";
 export type EffortLevel = "low" | "medium" | "high";
-
-export interface FixPacket {
-  id: string;
-  area: string;
-  worst: Grade;
-  criteria: string[];
-  failingClauses: { criterion: string; clause: string; tier: Tier; ask: string }[];
-  quotes: (Quote & { criterion: string; clause: string })[];
-  files: string[];
-  callers: string[];
-  verificationCommands: string[];
-  projectedLift: number;
-}
-
-export interface SlotResult {
-  grade: Grade | null;
-  answers: Record<string, boolean | null>;
-  quotesByClause: Record<string, Quote[]>;
-  why: string;
-  fix: string;
-}
-
-export interface MergedCriterion {
-  id: string;
-  area: string;
-  angle: string;
-  question: string;
-  hash: string;
-  counted: boolean;
-  grade: Grade | null;
-  previous: Grade | null;
-  trend: "new" | "same" | "better" | "worse" | "carried";
-  disputed: boolean;
-  single: boolean;
-  checks: Record<string, boolean | null>;
-  failingClauses: { id: string; tier: Tier; ask: string }[];
-  quotesByClause: Record<string, Quote[]>;
-  defects: {
-    criterion: string;
-    harm: string;
-    file: string;
-    text: string;
-    slot: "a" | "b";
-    confirmed: boolean;
-  }[];
-  a: SlotResult | null;
-  b: SlotResult | null;
-}
 
 export interface DiscoveredModel {
   id: string;

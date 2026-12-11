@@ -1,6 +1,5 @@
-import type { FixPacket, Grade } from "../shared/types";
+import type { FixPacket, Grade, MergedCriterion } from "../shared/types";
 import { gradeIndex, isPassing, worstGrade } from "./ladder";
-import type { MergedCriterion } from "./merge";
 import type { Quote } from "./schemas";
 
 interface WorkingBatch {
@@ -46,6 +45,12 @@ function collectOverlapping(
   return [...found];
 }
 
+function absorbBatch(target: WorkingBatch, other: WorkingBatch): void {
+  for (const oc of other.criteria) target.criteria.push(oc);
+  for (const ofile of other.files) target.files.add(ofile);
+  for (const ojoin of other.joins) target.joins.add(ojoin);
+}
+
 function groupFailingCriteria(criteria: readonly MergedCriterion[], hubs: readonly string[]): WorkingBatch[] {
   const groups = new Set<WorkingBatch>();
   const byAreaFile = new Map<string, WorkingBatch>();
@@ -55,16 +60,22 @@ function groupFailingCriteria(criteria: readonly MergedCriterion[], hubs: readon
     const files = problemFilesOf(c);
     const joins = new Set([...files].filter((f) => !matchesAnyGlob(f, hubs)));
     const overlapList = collectOverlapping(c.area, joins, byAreaFile);
-    const merged: WorkingBatch = {
+    const target: WorkingBatch = overlapList[0] ?? {
       area: c.area,
-      criteria: [c, ...overlapList.flatMap((g) => g.criteria)],
-      joins: new Set([...joins, ...overlapList.flatMap((g) => [...g.joins])]),
-      files: new Set([...files, ...overlapList.flatMap((g) => [...g.files])]),
+      criteria: [],
+      joins: new Set<string>(),
+      files: new Set<string>(),
     };
-    for (const g of overlapList) groups.delete(g);
-    groups.add(merged);
+    target.criteria.push(c);
+    for (const f of files) target.files.add(f);
+    for (const f of joins) target.joins.add(f);
+    for (const other of overlapList.slice(1)) {
+      absorbBatch(target, other);
+      groups.delete(other);
+    }
+    groups.add(target);
     if (c.area !== "workspace") {
-      for (const f of merged.joins) byAreaFile.set(`${c.area}\0${f}`, merged);
+      for (const f of target.joins) byAreaFile.set(`${c.area}\0${f}`, target);
     }
   }
   return [...groups];
@@ -81,34 +92,40 @@ export function buildFixPackets(
   callersByFile: Record<string, string[]> = {},
   verificationByCriterion: Record<string, string[]> = {},
 ): FixPacket[] {
-  const packets = groupFailingCriteria(criteria, hubs).map((g, idx): FixPacket => {
-    const worst = (worstGrade(g.criteria.map((c) => c.grade)) ?? "E") as Grade;
+  const packets = groupFailingCriteria(criteria, hubs).map((g): FixPacket => {
+    const sortedCriteria = [...g.criteria].sort((a, b) => a.id.localeCompare(b.id));
+    const worst = (worstGrade(sortedCriteria.map((c) => c.grade)) ?? "E") as Grade;
     const files = [...g.files].sort();
     const callers = [...new Set(files.flatMap((f) => callersByFile[f] ?? []))]
       .filter((c) => !g.files.has(c))
       .sort();
     const verificationCommands = [
-      ...new Set(g.criteria.flatMap((c) => verificationByCriterion[c.id] ?? [])),
+      ...new Set(sortedCriteria.flatMap((c) => verificationByCriterion[c.id] ?? [])),
     ].sort();
-    const failingClauses = g.criteria.flatMap((c) =>
+    const failingClauses = sortedCriteria.flatMap((c) =>
       c.failingClauses.map((fc) => ({ criterion: c.id, clause: fc.id, tier: fc.tier, ask: fc.ask })),
     );
-    const quotes: (Quote & { criterion: string; clause: string })[] = g.criteria.flatMap((c) =>
-      Object.entries(c.quotesByClause).flatMap(([clause, list]) =>
-        list.map((q) => ({ ...q, criterion: c.id, clause })),
-      ),
-    );
+    const quotes: (Quote & { criterion: string; clause: string })[] = sortedCriteria
+      .flatMap((c) =>
+        Object.entries(c.quotesByClause)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .flatMap(([clause, list]) => list.map((q) => ({ ...q, criterion: c.id, clause }))),
+      )
+      .sort(
+        (a, b) =>
+          a.file.localeCompare(b.file) || a.clause.localeCompare(b.clause) || a.text.localeCompare(b.text),
+      );
     return {
-      id: `batch-${String(idx + 1).padStart(2, "0")}`,
+      id: "",
       area: g.area,
       worst,
-      criteria: g.criteria.map((c) => c.id).sort(),
+      criteria: sortedCriteria.map((c) => c.id),
       failingClauses,
       quotes,
       files,
       callers,
       verificationCommands,
-      projectedLift: g.criteria.length,
+      projectedLift: sortedCriteria.length,
     };
   });
 

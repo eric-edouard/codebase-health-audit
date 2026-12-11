@@ -88,11 +88,11 @@ function dedupeQuotes(quotes: readonly Quote[]): Quote[] {
   for (const q of quotes) {
     const key = `${q.file}\0${q.text.trim()}`;
     const existing = seen.get(key);
-    if (!existing || (existing.line === undefined && q.line !== undefined)) {
+    if (!existing || (q.line !== undefined && (existing.line === undefined || q.line < existing.line))) {
       seen.set(key, q);
     }
   }
-  return [...seen.values()];
+  return [...seen.values()].sort((a, b) => a.file.localeCompare(b.file) || a.text.localeCompare(b.text));
 }
 
 export function mergeCriterion(input: MergeCriterionInput): { record: MergedCriterion; unruled: string[] } {

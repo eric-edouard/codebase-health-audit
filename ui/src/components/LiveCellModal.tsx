@@ -52,6 +52,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
       onKeyDown={modalBackdropKeyDown(onClose)}
       role="dialog"
       aria-modal="true"
+      aria-labelledby="live-cell-modal-title"
     >
       <div class="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-7 shadow-2xl space-y-5">
         <div class="flex items-start justify-between gap-4">
@@ -59,7 +60,9 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
             <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
               {cell.area} · {cell.angle} · Live
             </div>
-            <h2 class="text-lg font-medium font-mono">{cell.criterionId}</h2>
+            <h2 id="live-cell-modal-title" class="text-lg font-medium font-mono">
+              {cell.criterionId}
+            </h2>
           </div>
           <div class="flex items-center gap-2">
             <span class={`px-3 py-1 rounded-full text-xs font-mono ${stateBadgeClass}`}>

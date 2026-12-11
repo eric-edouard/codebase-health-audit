@@ -168,5 +168,19 @@ describe("core/merge & batches", () => {
     const md = formatFixPacketMarkdown(first);
     expect(md).toContain("src/cli.ts");
     expect(md).toContain("bun test");
+
+    // Overlapping second criterion in the same area merges into 1 packet deterministically
+    const c2 = { ...c1, id: "api-modularity", angle: "modularity" };
+    const merged = buildFixPackets([c2, c1], ["docs/glossary.md"]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.criteria).toEqual(["api-modularity", CRIT.id]);
+    expect(merged[0]?.id).toBe("batch-01");
+  });
+});
+
+describe("core/quotes edge cases", () => {
+  test("findQuoteLine handles CRLF and empty snippets cleanly", () => {
+    expect(findQuoteLine("const a = 1;\r\nconst b = 2;\r\n", "const b = 2;")).toBe(2);
+    expect(findQuoteLine("const a = 1;\n", "   ")).toBeNull();
   });
 });

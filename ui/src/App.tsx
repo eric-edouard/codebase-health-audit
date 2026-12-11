@@ -323,7 +323,7 @@ export function App() {
 
   const latestRepoRun = discovery ? (runs.find((r) => r.repo === discovery.repoSlug) ?? null) : null;
 
-  const handleLiveFinished = () => {
+  const handleLiveFinished = useCallback(() => {
     if (!liveRun) return;
     const { runId, repoSlug } = liveRun;
     setLiveRun(null);
@@ -331,7 +331,7 @@ export function App() {
       const matched = list.find((r) => r.runId === runId && r.repo === repoSlug) ?? list[0] ?? null;
       navigateTo({ screen: "reader", run: matched, live: null, cell: null, replace: true });
     });
-  };
+  }, [liveRun, refreshRuns, navigateTo]);
 
   return (
     <div class="min-h-screen bg-[var(--surface)] text-[var(--fg)] transition-colors">

@@ -32,7 +32,7 @@ function ModelSelectField({
         id={id}
         value={value}
         onChange={(e) => onChange((e.target as HTMLSelectElement).value)}
-        class="w-full rounded-xl bg-stone-50 dark:bg-stone-950 px-4 py-3 text-sm outline-none"
+        class="w-full rounded-xl bg-stone-50 dark:bg-stone-950 px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
       >
         <option value="">None</option>
         {providers

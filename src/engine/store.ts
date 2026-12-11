@@ -11,6 +11,7 @@ import type {
   RunListEntry,
   StoredScoreboard,
 } from "../shared/types";
+import { runPool } from "../static/exec";
 import { EventLog } from "./events";
 
 export type { StoredScoreboard };
@@ -50,18 +51,18 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
     if (repo.startsWith(".")) continue;
     let runIds: string[];
     try {
-      runIds = await readdir(join(runsDir, repo));
+      runIds = (await readdir(join(runsDir, repo))).sort().reverse().slice(0, 50);
     } catch {
       continue;
     }
-    for (const runId of runIds) {
+    const loaded = await runPool(runIds, 6, async (runId) => {
       const board = await readJsonSafe<StoredScoreboard>(join(runsDir, repo, runId, "scoreboard.json"));
-      if (!board) continue;
+      if (!board) return null;
       const counted = board.criteria.filter((c) => c.counted);
       const passing = counted.filter((c) => isPassing(c.grade)).length;
       const fresh = board.criteria.filter((c) => c.trend !== "carried");
       const nonA = board.criteria.filter((c) => c.grade !== "A");
-      entries.push({
+      return {
         runId,
         repo,
         at: board.at ?? runId,
@@ -80,7 +81,10 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
           areas: [...new Set(nonA.map((c) => c.area))],
           angles: [...new Set(nonA.map((c) => c.angle))],
         },
-      });
+      } satisfies RunListEntry;
+    });
+    for (const item of loaded) {
+      if (item) entries.push(item);
     }
   }
   return entries.sort((a, b) => b.runId.localeCompare(a.runId));

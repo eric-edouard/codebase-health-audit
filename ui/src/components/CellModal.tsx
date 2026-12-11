@@ -26,6 +26,7 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
       onKeyDown={modalBackdropKeyDown(onClose)}
       role="dialog"
       aria-modal="true"
+      aria-labelledby="cell-modal-title"
     >
       <div class="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-8 shadow-2xl space-y-6">
         <div class="flex items-start justify-between gap-4">
@@ -33,7 +34,9 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
             <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)] dark:text-stone-400">
               {criterion.area} · {criterion.angle}
             </div>
-            <h2 class="text-xl font-medium tracking-tight">{criterion.question}</h2>
+            <h2 id="cell-modal-title" class="text-xl font-medium tracking-tight">
+              {criterion.question}
+            </h2>
             <div class="text-xs font-mono text-stone-600 dark:text-stone-400">{criterion.id}</div>
           </div>
           <div class="flex items-center gap-3">

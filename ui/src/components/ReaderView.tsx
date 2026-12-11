@@ -268,7 +268,7 @@ function ReaderHeader({
         {(runs.length > 1 || activeRun) && selectedRun && (
           <select
             aria-label="Select audit run"
-            class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-3.5 py-2 text-xs outline-none"
+            class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
             value={selectedRun.runId}
             onChange={(e) => {
               const val = (e.target as HTMLSelectElement).value;

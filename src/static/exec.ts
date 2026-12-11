@@ -95,8 +95,12 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
     });
 
     if (child.pid) liveGroups.add(child.pid);
+    const maxBytes = 20 * 1024 * 1024;
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let overflowed = false;
     let timedOut = false;
     let settled = false;
 
@@ -108,9 +112,13 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       const stdout = Buffer.concat(stdoutChunks).toString("utf8");
       const rawStderr = errMsg ?? Buffer.concat(stderrChunks).toString("utf8");
       resolve({
-        exitCode: timedOut ? null : exitCode,
+        exitCode: timedOut || overflowed ? null : exitCode,
         stdout,
-        stderr: timedOut ? `exceeded ${Math.round(timeoutMs / 1000)}s` : rawStderr,
+        stderr: timedOut
+          ? `exceeded ${Math.round(timeoutMs / 1000)}s`
+          : overflowed
+            ? "output exceeded 20MB cap"
+            : rawStderr,
         timedOut,
         durationMs: Math.round(performance.now() - start),
       });
@@ -121,8 +129,23 @@ export async function runCommand(argv: readonly string[], opts: ExecOptions = {}
       killProcessGroup(child.pid);
     }, timeoutMs);
 
-    child.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
-    child.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+    const pushBounded = (chunks: Buffer[], chunk: Buffer, cur: number): number => {
+      const next = cur + chunk.length;
+      if (next > maxBytes) {
+        overflowed = true;
+        killProcessGroup(child.pid);
+        return cur;
+      }
+      chunks.push(chunk);
+      return next;
+    };
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdoutBytes = pushBounded(stdoutChunks, chunk, stdoutBytes);
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderrBytes = pushBounded(stderrChunks, chunk, stderrBytes);
+    });
     child.on("error", (err) => finish(null, err.message));
     child.on("close", (code) => finish(code));
 

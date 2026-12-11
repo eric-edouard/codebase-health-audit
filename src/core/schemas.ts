@@ -5,11 +5,11 @@ export const TIERS = ["D", "C", "B", "A"] as const;
 
 export const GradeSchema = z.enum(GRADES);
 export const TierSchema = z.enum(TIERS);
-export const AngleSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Angle must be a lowercase slug");
-const KindSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Kind must be a lowercase slug");
+const SlugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Must be a lowercase slug");
+export const AngleSchema = SlugSchema;
+const KindSchema = SlugSchema;
 
 export type Grade = z.infer<typeof GradeSchema>;
-export type Tier = z.infer<typeof TierSchema>;
 
 const QuoteSchema = z.object({
   file: z.string().min(1),
@@ -111,12 +111,20 @@ const StaticDossierSchema = z.object({
 });
 export type StaticDossier = z.infer<typeof StaticDossierSchema>;
 
-const RawRowSchema = z.object({
-  file: z.string().min(1),
-  verdict: z.enum(["fine", "problem"]),
-  clause: z.string().optional(),
-  text: z.string().optional(),
-});
+const RawRowSchema = z.discriminatedUnion("verdict", [
+  z.object({
+    file: z.string().min(1),
+    verdict: z.literal("fine"),
+    clause: z.string().optional(),
+    text: z.string().optional(),
+  }),
+  z.object({
+    file: z.string().min(1),
+    verdict: z.literal("problem"),
+    clause: z.string().min(1),
+    text: z.string().min(1),
+  }),
+]);
 
 const RawGradeSchema = z.object({
   id: z.string().min(1),
@@ -222,3 +230,49 @@ export const BroadReadSchema = z
     };
   });
 export type BroadRead = z.infer<typeof BroadReadSchema>;
+
+const SlotResultSchema = z.object({
+  grade: GradeSchema.nullable(),
+  answers: z.record(z.string(), z.boolean().nullable()),
+  quotesByClause: z.record(z.string(), z.array(QuoteSchema)),
+  why: z.string(),
+  fix: z.string(),
+});
+export type SlotResult = z.infer<typeof SlotResultSchema>;
+
+const MergedCriterionSchema = z.object({
+  id: z.string().min(1),
+  area: z.string().min(1),
+  angle: AngleSchema,
+  question: z.string().min(1),
+  hash: z.string().min(1),
+  counted: z.boolean(),
+  grade: GradeSchema.nullable(),
+  previous: GradeSchema.nullable(),
+  trend: z.enum(["new", "same", "better", "worse", "carried"]),
+  disputed: z.boolean(),
+  single: z.boolean(),
+  checks: z.record(z.string(), z.boolean().nullable()),
+  failingClauses: z.array(z.object({ id: z.string(), tier: TierSchema, ask: z.string() })),
+  quotesByClause: z.record(z.string(), z.array(QuoteSchema)),
+  defects: z.array(DefectSchema.extend({ slot: z.enum(["a", "b"]), confirmed: z.boolean() })),
+  a: SlotResultSchema.nullable(),
+  b: SlotResultSchema.nullable(),
+});
+export type MergedCriterion = z.infer<typeof MergedCriterionSchema>;
+
+const FixPacketSchema = z.object({
+  id: z.string().min(1),
+  area: z.string().min(1),
+  worst: GradeSchema,
+  criteria: z.array(z.string()),
+  failingClauses: z.array(
+    z.object({ criterion: z.string(), clause: z.string(), tier: TierSchema, ask: z.string() }),
+  ),
+  quotes: z.array(QuoteSchema.extend({ criterion: z.string(), clause: z.string() })),
+  files: z.array(z.string()),
+  callers: z.array(z.string()),
+  verificationCommands: z.array(z.string()),
+  projectedLift: z.number().int().nonnegative(),
+});
+export type FixPacket = z.infer<typeof FixPacketSchema>;
