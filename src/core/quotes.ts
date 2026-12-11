@@ -34,24 +34,34 @@ export function findQuoteLine(fileContent: string, snippet: string): number | nu
   return Math.max(1, lo);
 }
 
+/** Deduplicate quotes by (file, normalized text), preserving lowest defined line number and sorting canonically. */
+export function dedupeQuotes(quotes: readonly Quote[]): Quote[] {
+  const seen = new Map<string, Quote>();
+  for (const q of quotes) {
+    const key = `${q.file}\0${normalizeWs(q.text)}`;
+    const existing = seen.get(key);
+    if (!existing || (q.line !== undefined && (existing.line === undefined || q.line < existing.line))) {
+      seen.set(key, q);
+    }
+  }
+  return [...seen.values()].sort((a, b) => a.file.localeCompare(b.file) || a.text.localeCompare(b.text));
+}
+
 /**
  * Extract ALL problem quotes per clause (fixes v1's single-quote overwrite bug where 11 of 12
  * violating files were silently dropped). Deduplicates identical (file, text) pairs.
  */
 export function extractQuotesByClause(rows: RawScore["grades"][number]["rows"]): Record<string, Quote[]> {
-  const out: Record<string, Quote[]> = {};
-  const seen = new Set<string>();
+  const grouped: Record<string, Quote[]> = {};
   for (const row of rows) {
     if (row.verdict !== "problem" || !row.clause || !row.text) continue;
-    const key = `${row.clause}|${row.file}|${normalizeWs(row.text)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const list = out[row.clause] ?? [];
+    const list = grouped[row.clause] ?? [];
     list.push({ file: row.file, text: row.text });
-    out[row.clause] = list;
+    grouped[row.clause] = list;
   }
-  for (const list of Object.values(out)) {
-    list.sort((a, b) => a.file.localeCompare(b.file) || a.text.localeCompare(b.text));
+  const out: Record<string, Quote[]> = {};
+  for (const [clause, list] of Object.entries(grouped)) {
+    out[clause] = dedupeQuotes(list);
   }
   return out;
 }

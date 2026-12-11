@@ -1,5 +1,5 @@
 import type { BroadRead } from "../core/broad-schema";
-import type { FixPacket, Grade, MergedCriterion, StaticDossier } from "../core/schemas";
+import type { Grade, GraphSummary, StaticDossier, StoredScoreboard } from "../core/schemas";
 
 export type ModelTier = "top" | "middle" | "fast";
 export type EffortLevel = "low" | "medium" | "high";
@@ -62,28 +62,12 @@ export interface BroadMeta {
   totalCount: number;
 }
 
-export interface StoredScoreboard {
-  runId?: string;
-  repo?: string;
-  sha: string;
-  commitUrl: string | null;
-  at?: string;
-  models?: { scorerA: string | null; scorerB: string | null; broad: string | null };
-  areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
-  criteria: MergedCriterion[];
-  fixPackets: FixPacket[];
-}
-
 export interface RunDetail {
   runId: string;
   repo: string;
   scoreboard: StoredScoreboard | null;
   staticDossier: StaticDossier | null;
-  graphSummary: {
-    cycles: string[][];
-    twoWayAreaPairs: { a: string; b: string; aToB: number; bToA: number }[];
-    callersByFile?: Record<string, string[]>;
-  } | null;
+  graphSummary: GraphSummary | null;
   broadRead: BroadRead | null;
   broadMeta?: BroadMeta | null;
   events?: AuditEventPayload[];

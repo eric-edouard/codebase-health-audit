@@ -68,7 +68,9 @@ function groupFailingCriteria(criteria: readonly MergedCriterion[], hubs: readon
     if (!c.counted || c.grade === null || isPassing(c.grade)) continue;
     const files = problemFilesOf(c);
     const joins = new Set([...files].filter((f) => !matchesAnyGlob(f, hubs)));
-    const overlapList = collectOverlapping(c.area, joins, byAreaFile);
+    const overlapList = collectOverlapping(c.area, joins, byAreaFile).sort(
+      (a, b) => b.criteria.length - a.criteria.length,
+    );
     const target: WorkingBatch = overlapList[0] ?? {
       area: c.area,
       criteria: [],

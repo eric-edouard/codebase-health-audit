@@ -4,7 +4,13 @@ import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../cor
 import type { CutCandidate } from "../core/broad-schema";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
 import { mergeCriterion } from "../core/merge";
-import type { HealthMap, MergedCriterion, PonytailMarker, StaticDossier } from "../core/schemas";
+import type {
+  HealthMap,
+  MergedCriterion,
+  PonytailMarker,
+  StaticDossier,
+  StoredScoreboard,
+} from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
 import {
   createWorktreeSnapshot,
@@ -19,7 +25,6 @@ import { extractImportEdges } from "../graph/edges";
 import { splitAreaIntoChunks } from "../graph/splitter";
 import { packForceFedPrompt } from "../llm/prompt-packer";
 import { clauseStateOf } from "../shared/policy";
-import type { StoredScoreboard } from "../shared/types";
 import { runStaticEngine } from "../static/tools";
 import { buildWorkspaceSummary } from "../static/workspace";
 import { EventLog } from "./events";

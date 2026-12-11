@@ -67,8 +67,8 @@ const AreaSchema = z.object({
 
 export const MapSchema = z.object({
   repo: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
-  exclude: z.array(z.string()).default([]),
-  hubs: z.array(z.string()).default([]),
+  exclude: z.array(z.string().min(1)).default([]),
+  hubs: z.array(z.string().min(1)).default([]),
   setup: z.string().min(1).optional(),
   inbox: z
     .array(z.object({ command: z.string().min(1), why: z.string().min(1), from: z.string().min(1) }))
@@ -169,7 +169,7 @@ const SlotResultSchema = z.object({
 });
 export type SlotResult = z.infer<typeof SlotResultSchema>;
 
-export const MergedCriterionSchema = z.object({
+const MergedCriterionSchema = z.object({
   id: z.string().min(1),
   area: z.string().min(1),
   angle: AngleSchema,
@@ -190,7 +190,7 @@ export const MergedCriterionSchema = z.object({
 });
 export type MergedCriterion = z.infer<typeof MergedCriterionSchema>;
 
-export const FixPacketSchema = z.object({
+const FixPacketSchema = z.object({
   id: z.string().min(1),
   area: z.string().min(1),
   worst: GradeSchema,
@@ -205,3 +205,43 @@ export const FixPacketSchema = z.object({
   projectedLift: z.number().int().nonnegative(),
 });
 export type FixPacket = z.infer<typeof FixPacketSchema>;
+
+export const StoredScoreboardSchema = z.object({
+  runId: z.string().optional(),
+  repo: z.string().optional(),
+  sha: z.string(),
+  commitUrl: z.string().nullable(),
+  at: z.string().optional(),
+  models: z
+    .object({
+      scorerA: z.string().nullable(),
+      scorerB: z.string().nullable(),
+      broad: z.string().nullable(),
+    })
+    .optional(),
+  areas: z.record(
+    z.string(),
+    z.object({
+      passing: z.number().int().nonnegative(),
+      counted: z.number().int().nonnegative(),
+      worst: GradeSchema.nullable(),
+    }),
+  ),
+  criteria: z.array(MergedCriterionSchema),
+  fixPackets: z.array(FixPacketSchema),
+});
+export type StoredScoreboard = z.infer<typeof StoredScoreboardSchema>;
+
+export const GraphSummarySchema = z.object({
+  cycles: z.array(z.array(z.string())),
+  twoWayAreaPairs: z.array(
+    z.object({
+      a: z.string(),
+      b: z.string(),
+      aToB: z.number().int().nonnegative(),
+      bToA: z.number().int().nonnegative(),
+    }),
+  ),
+  callersByFile: z.record(z.string(), z.array(z.string())).optional(),
+});
+export type GraphSummary = z.infer<typeof GraphSummarySchema>;

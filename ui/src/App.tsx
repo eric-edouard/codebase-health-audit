@@ -213,28 +213,33 @@ function useRunList(
   setSelectedRun: (run: RunListEntry | null) => void,
 ) {
   const [runs, setRuns] = useState<RunListEntry[]>([]);
+  const [runsLoaded, setRunsLoaded] = useState(false);
   const refreshRuns = useCallback(
     async (selectFirst = false) => {
-      const res = await fetch("/api/runs");
-      const data = (await res.json()) as { runs: RunListEntry[]; activeRuns?: LiveRunRef[] };
-      setRuns(data.runs);
-      const active = data.activeRuns?.[0] ?? null;
-      if (active) setLiveRun((prev) => prev ?? active);
-      const url = readUrlNav();
-      if (url.view === "run" && url.repo && url.run) {
-        const matched = data.runs.find((r) => r.repo === url.repo && r.runId === url.run);
-        if (matched) setSelectedRun(matched);
-      } else if (selectFirst && data.runs[0]) {
-        setSelectedRun(data.runs[0]);
+      try {
+        const res = await fetch("/api/runs");
+        const data = (await res.json()) as { runs: RunListEntry[]; activeRuns?: LiveRunRef[] };
+        setRuns(data.runs);
+        const active = data.activeRuns?.[0] ?? null;
+        if (active) setLiveRun((prev) => prev ?? active);
+        const url = readUrlNav();
+        if (url.view === "run" && url.repo && url.run) {
+          const matched = data.runs.find((r) => r.repo === url.repo && r.runId === url.run);
+          if (matched) setSelectedRun(matched);
+        } else if (selectFirst && data.runs[0]) {
+          setSelectedRun(data.runs[0]);
+        }
+        return data.runs;
+      } finally {
+        setRunsLoaded(true);
       }
-      return data.runs;
     },
     [setLiveRun, setSelectedRun],
   );
   useEffect(() => {
     void refreshRuns(false);
   }, [refreshRuns]);
-  return { runs, refreshRuns };
+  return { runs, runsLoaded, refreshRuns };
 }
 
 function usePopStateSync(opts: {
@@ -293,7 +298,7 @@ export function App() {
     setScreen((prev) => (prev === "discovering" ? "configure" : prev));
   }, []);
   const { probing, providers, discovery, error } = useDiscoveryStream(onDiscoveryReady);
-  const { runs, refreshRuns } = useRunList(setLiveRun, setSelectedRun);
+  const { runs, runsLoaded, refreshRuns } = useRunList(setLiveRun, setSelectedRun);
 
   const navigateTo = useCallback(
     (next: NavUpdate) => {
@@ -365,6 +370,7 @@ export function App() {
       {screen === "reader" && (
         <ReaderView
           runs={runs}
+          runsLoaded={runsLoaded}
           selectedRun={selectedRun}
           activeRun={liveRun}
           selectedCellId={selectedCellId}

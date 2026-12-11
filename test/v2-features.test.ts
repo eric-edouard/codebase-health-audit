@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BroadReadSchema } from "../src/core/broad-schema";
 import { mergeCriterion } from "../src/core/merge";
-import { MapSchema, RawScoreSchema } from "../src/core/schemas";
+import { MapSchema, RawScoreSchema, type StoredScoreboard } from "../src/core/schemas";
 import { EventLog } from "../src/engine/events";
 import { runAuditPipeline } from "../src/engine/pipeline";
 import { evaluateStaticClauses } from "../src/engine/scoring";
@@ -13,7 +13,6 @@ import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";
 import { startUiServer } from "../src/server/index";
 import { suitabilityWarnings } from "../src/shared/policy";
-import type { StoredScoreboard } from "../src/shared/types";
 import { runCommand } from "../src/static/exec";
 import {
   extractJsonFromText,
@@ -483,6 +482,23 @@ describe("Deterministic architecture & a11y gates", () => {
     for await (const file of glob.scan(process.cwd())) {
       const content = await Bun.file(file).text();
       expect(/(?<!focus-visible:)outline-none/.test(content)).toBe(false);
+    }
+  });
+
+  test("static-only self-audit runs cleanly on this repository with zero static findings", async () => {
+    const tmpRuns = await mkdtemp(join(tmpdir(), "health-dogfood-"));
+    try {
+      const map = MapSchema.parse(await Bun.file(join(process.cwd(), "docs/health/map.json")).json());
+      const out = await runAuditPipeline({
+        repo: process.cwd(),
+        runsDir: tmpRuns,
+        runId: "dogfood-static",
+        staticOnly: true,
+        map,
+      });
+      expect(out.staticDossier.findings).toEqual([]);
+    } finally {
+      await rm(tmpRuns, { recursive: true, force: true });
     }
   });
 });

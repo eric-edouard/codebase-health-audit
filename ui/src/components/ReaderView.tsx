@@ -8,6 +8,7 @@ import { MatrixTableShell } from "./MatrixTableShell";
 
 interface ReaderViewProps {
   runs: RunListEntry[];
+  runsLoaded: boolean;
   selectedRun: RunListEntry | null;
   activeRun: { runId: string; repoSlug: string } | null;
   selectedCellId: string | null;
@@ -227,6 +228,7 @@ function useRunDetail(selectedRun: RunListEntry | null, runs: RunListEntry[]) {
 
 function ReaderHeader({
   runs,
+  runsLoaded,
   selectedRun,
   activeRun,
   comparison,
@@ -235,6 +237,7 @@ function ReaderHeader({
   onStartNewRun,
 }: {
   runs: RunListEntry[];
+  runsLoaded: boolean;
   selectedRun: RunListEntry | null;
   activeRun: { runId: string; repoSlug: string } | null;
   comparison: RunComparison | null;
@@ -249,7 +252,9 @@ function ReaderHeader({
         <h1 class="text-2xl font-medium tracking-tight">
           {selectedRun
             ? `${selectedRun.repo} · ${selectedRun.passing}/${selectedRun.counted} passing`
-            : "No runs yet"}
+            : runsLoaded
+              ? "No runs yet"
+              : "Loading runs…"}
         </h1>
         {selectedRun && (
           <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--fg-muted)]">
@@ -323,6 +328,7 @@ function ReaderHeader({
 
 export function ReaderView({
   runs,
+  runsLoaded,
   selectedRun,
   activeRun,
   selectedCellId,
@@ -352,6 +358,7 @@ export function ReaderView({
     <div class="max-w-5xl mx-auto py-12 px-6 space-y-12">
       <ReaderHeader
         runs={runs}
+        runsLoaded={runsLoaded}
         selectedRun={selectedRun}
         activeRun={activeRun}
         comparison={comparison}

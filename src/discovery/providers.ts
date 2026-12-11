@@ -85,8 +85,8 @@ function expandHome(pathStr: string): string {
   return pathStr.startsWith("~/") ? join(homedir(), pathStr.slice(2)) : pathStr;
 }
 
-const TOP_TIER_RE = /(?:^|[-_.])(opus|o3|astra|neon|grok-4)(?:$|[-_.])/;
-const FAST_TIER_RE = /(?:^|[-_.])(haiku|mini|flash|nano|lite|luna)(?:$|[-_.])/;
+const TOP_TIER_RE = /(?:^|[-_.])(opus|pro)(?:$|[-_.])/;
+const FAST_TIER_RE = /(?:^|[-_.])(haiku|mini|flash|nano|lite)(?:$|[-_.])/;
 
 function inferTier(id: string): {
   tier: CapabilityTier;

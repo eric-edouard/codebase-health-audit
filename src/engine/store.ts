@@ -1,40 +1,18 @@
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { z } from "zod";
+import type { z } from "zod";
 import { type BroadRead, BroadReadSchema } from "../core/broad-schema";
 import { gradeIndex, isPassing } from "../core/ladder";
-import { FixPacketSchema, GradeSchema, MergedCriterionSchema, StaticDossierSchema } from "../core/schemas";
-import type { BroadMeta, RunComparison, RunDetail, RunListEntry, StoredScoreboard } from "../shared/types";
+import {
+  GraphSummarySchema,
+  StaticDossierSchema,
+  type StoredScoreboard,
+  StoredScoreboardSchema,
+} from "../core/schemas";
+import type { BroadMeta, RunComparison, RunDetail, RunListEntry } from "../shared/types";
 import { runPool } from "../static/exec";
 import { EventLog } from "./events";
-
-const StoredScoreboardSchema = z.object({
-  runId: z.string().optional(),
-  repo: z.string().optional(),
-  sha: z.string(),
-  commitUrl: z.string().nullable(),
-  at: z.string().optional(),
-  models: z
-    .object({
-      scorerA: z.string().nullable(),
-      scorerB: z.string().nullable(),
-      broad: z.string().nullable(),
-    })
-    .optional(),
-  areas: z.record(
-    z.string(),
-    z.object({ passing: z.number(), counted: z.number(), worst: GradeSchema.nullable() }),
-  ),
-  criteria: z.array(MergedCriterionSchema),
-  fixPackets: z.array(FixPacketSchema),
-});
-
-const GraphSummarySchema = z.object({
-  cycles: z.array(z.array(z.string())),
-  twoWayAreaPairs: z.array(z.object({ a: z.string(), b: z.string(), aToB: z.number(), bToA: z.number() })),
-  callersByFile: z.record(z.string(), z.array(z.string())).optional(),
-});
 
 export function defaultRunsDir(): string {
   return process.env.HEALTH_RUNS_DIR ?? join(homedir(), ".local/share/codebase-health-audit");
