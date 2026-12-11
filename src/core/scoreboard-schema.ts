@@ -23,6 +23,13 @@ const SlotResultSchema = z.object({
 });
 export type SlotResult = z.infer<typeof SlotResultSchema>;
 
+const MeasuredResultSchema = z.object({
+  value: z.number(),
+  command: z.string().min(1),
+  max: z.record(z.string(), z.number()),
+});
+export type MeasuredResult = z.infer<typeof MeasuredResultSchema>;
+
 const MergedCriterionSchema = z.object({
   id: z.string().min(1),
   area: z.string().min(1),
@@ -36,6 +43,7 @@ const MergedCriterionSchema = z.object({
   disputed: z.boolean(),
   single: z.boolean(),
   checks: z.record(z.string(), z.boolean().nullable()),
+  measured: MeasuredResultSchema.optional(),
   failingClauses: z.array(z.object({ id: z.string().min(1), tier: TierSchema, ask: z.string().min(1) })),
   quotesByClause: z.record(z.string(), z.array(QuoteSchema)),
   defects: z.array(DefectSchema.extend({ slot: z.enum(["a", "b"]), confirmed: z.boolean() })),

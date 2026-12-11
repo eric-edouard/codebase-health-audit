@@ -254,7 +254,7 @@ export function LiveCellModal({
           />
         </div>
 
-        {cell.clauses && cell.clauses.length > 0 && (
+        {cell.clauses && cell.clauses.length > 0 ? (
           <div class="space-y-2">
             <div class="section-label">Live Clause States</div>
             <div class="space-y-1.5">
@@ -272,6 +272,15 @@ export function LiveCellModal({
               ))}
             </div>
           </div>
+        ) : (
+          cell.grade && (
+            <div class="space-y-2">
+              <div class="section-label">Measured Check</div>
+              <div class="bg-stone-100/80 dark:bg-stone-800/60 px-4 py-3 text-xs text-[var(--fg-muted)]">
+                Graded deterministically from its configured command (no clause ladder).
+              </div>
+            </div>
+          )
         )}
 
         {areaJobs.length > 0 && (

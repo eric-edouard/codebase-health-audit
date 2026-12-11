@@ -1,12 +1,17 @@
 import { allFailingClauses, criterionHash, gradeIndex, isPassing, ladder } from "./ladder";
 import { dedupeQuotes, extractQuotesByClause } from "./quotes";
 import type { Criterion, Grade, Quote, RawScore } from "./schemas";
-import type { MergedCriterion, SlotResult } from "./scoreboard-schema";
+import type { MeasuredResult, MergedCriterion, SlotResult } from "./scoreboard-schema";
+
+export interface MeasuredOutcome {
+  grade: Grade;
+  measured: MeasuredResult;
+}
 
 interface MergeCriterionInput {
   criterion: Criterion;
   staticAnswers: Record<string, boolean | null>;
-  measuredGrade?: Grade | null;
+  measuredOutcome?: MeasuredOutcome | null;
   rawA: RawScore["grades"][number] | null;
   rawB: RawScore["grades"][number] | null;
   rulings: Record<string, boolean>;
@@ -103,7 +108,7 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     if (combined.length > 0) quotesByClause[check.id] = combined;
   }
 
-  let grade = checks.length > 0 ? ladder(checks, merged) : (input.measuredGrade ?? null);
+  let grade = checks.length > 0 ? ladder(checks, merged) : (input.measuredOutcome?.grade ?? null);
   let single = checks.length > 0 && grade !== null && ladder(checks, proven) !== grade;
   if (single && isPassing(grade)) {
     grade = null;
@@ -130,6 +135,7 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
       disputed,
       single,
       checks: merged,
+      ...(input.measuredOutcome ? { measured: input.measuredOutcome.measured } : {}),
       failingClauses: allFailingClauses(checks, merged).map((c) => ({ id: c.id, tier: c.grade, ask: c.ask })),
       quotesByClause,
       defects: input.defects ?? [],

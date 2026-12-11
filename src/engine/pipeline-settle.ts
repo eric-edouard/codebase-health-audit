@@ -1,8 +1,8 @@
 import { buildFixPackets } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
-import { mergeCriterion } from "../core/merge";
-import type { Grade, HealthMap } from "../core/schemas";
+import { type MeasuredOutcome, mergeCriterion } from "../core/merge";
+import type { Criterion, HealthMap } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { clauseStateOf } from "../shared/policy";
 import type { EventLog } from "./events";
@@ -15,7 +15,7 @@ export function mergeAllCriteria(
   slotA: ScoredSlotData,
   slotB: ScoredSlotData,
   rulings: Record<string, boolean>,
-  measuredGrades: Record<string, Grade> = {},
+  measuredOutcomes: Record<string, MeasuredOutcome> = {},
 ): { merged: MergedCriterion[]; unruled: string[] } {
   const merged: MergedCriterion[] = [];
   const allUnruled: string[] = [];
@@ -23,7 +23,7 @@ export function mergeAllCriteria(
     const res = mergeCriterion({
       criterion,
       staticAnswers: staticByCriterion[criterion.id] ?? {},
-      measuredGrade: measuredGrades[criterion.id] ?? null,
+      measuredOutcome: measuredOutcomes[criterion.id] ?? null,
       rawA: slotA.byCriterion.get(criterion.id) ?? null,
       rawB: slotB.byCriterion.get(criterion.id) ?? null,
       rulings,
@@ -39,11 +39,12 @@ export function emitStaticCellEvents(
   map: HealthMap | undefined,
   staticByCriterion: Record<string, Record<string, boolean>>,
   events: EventLog,
-  measuredGrades: Record<string, Grade> = {},
+  measuredOutcomes: Record<string, MeasuredOutcome> = {},
 ): void {
   for (const c of map?.criteria ?? []) {
     const checks = c.checks ?? [];
-    if (checks.length === 0 && c.id in measuredGrades) {
+    const outcome = measuredOutcomes[c.id];
+    if (checks.length === 0 && outcome) {
       events.emit({
         type: "cell.state",
         at: new Date().toISOString(),
@@ -51,7 +52,7 @@ export function emitStaticCellEvents(
         angle: c.angle,
         criterionId: c.id,
         state: "settled",
-        grade: measuredGrades[c.id],
+        grade: outcome.grade,
       });
       continue;
     }
@@ -73,6 +74,55 @@ export function emitStaticCellEvents(
       state: anyFail ? "static-fail" : anyStatic ? "static-pass" : "queued",
       provisionalGrade,
       clauses,
+    });
+  }
+}
+
+export function emitProvisionalCellEvents(
+  criteria: readonly Criterion[],
+  staticByCriterion: Record<string, Record<string, boolean>>,
+  slotA: ScoredSlotData,
+  slotB: ScoredSlotData,
+  slot: "a" | "b",
+  model: string,
+  events: EventLog,
+): void {
+  const now = new Date().toISOString();
+  for (const criterion of criteria) {
+    if (!criterion.checks?.length) continue;
+    const rawA = slotA.byCriterion.get(criterion.id) ?? null;
+    const rawB = slotB.byCriterion.get(criterion.id) ?? null;
+    if (!rawA && !rawB) continue;
+    const { record, unruled } = mergeCriterion({
+      criterion,
+      staticAnswers: staticByCriterion[criterion.id] ?? {},
+      rawA,
+      rawB,
+      rulings: {},
+      previousGrade: null,
+    });
+    const unruledSet = new Set(unruled);
+    const provisionalGrade = record.grade ?? record.a?.grade ?? record.b?.grade ?? null;
+    const clauses = criterion.checks.map((ch) => {
+      const disputed =
+        unruledSet.has(`${criterion.id}|${ch.id}|a`) || unruledSet.has(`${criterion.id}|${ch.id}|b`);
+      const val = record.checks[ch.id] ?? record.a?.answers[ch.id] ?? record.b?.answers[ch.id];
+      return {
+        id: ch.id,
+        tier: ch.grade,
+        status: disputed ? ("disputed" as const) : clauseStateOf(val),
+      };
+    });
+    events.emit({
+      type: "cell.state",
+      at: now,
+      area: criterion.area,
+      angle: criterion.angle,
+      criterionId: criterion.id,
+      state: unruled.length > 0 ? "cross-checking" : slot === "a" ? "scorer-a" : "scorer-b",
+      provisionalGrade,
+      clauses,
+      model,
     });
   }
 }

@@ -1,7 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CutCandidate } from "../core/broad-schema";
-import { mergeCriterion } from "../core/merge";
 import { findQuoteLine } from "../core/quotes";
 import {
   CheckerRulingsSchema,
@@ -14,9 +13,9 @@ import {
 import type { TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
-import { clauseStateOf } from "../shared/policy";
 import { runPool } from "../static/exec";
 import type { EventLog } from "./events";
+import { emitProvisionalCellEvents } from "./pipeline-settle";
 
 export interface AreaChunkTask {
   area: string;
@@ -109,54 +108,6 @@ interface ScorerJob {
   target: ScoredSlotData;
 }
 
-function emitProvisionalCellStates(
-  criteria: readonly Criterion[],
-  staticByCriterion: Record<string, Record<string, boolean>>,
-  slotA: ScoredSlotData,
-  slotB: ScoredSlotData,
-  slot: "a" | "b",
-  model: string,
-  events: EventLog,
-): void {
-  const now = new Date().toISOString();
-  for (const criterion of criteria) {
-    const rawA = slotA.byCriterion.get(criterion.id) ?? null;
-    const rawB = slotB.byCriterion.get(criterion.id) ?? null;
-    if (!rawA && !rawB) continue;
-    const { record, unruled } = mergeCriterion({
-      criterion,
-      staticAnswers: staticByCriterion[criterion.id] ?? {},
-      rawA,
-      rawB,
-      rulings: {},
-      previousGrade: null,
-    });
-    const unruledSet = new Set(unruled);
-    const provisionalGrade = record.grade ?? record.a?.grade ?? record.b?.grade ?? null;
-    const clauses = (criterion.checks ?? []).map((ch) => {
-      const disputed =
-        unruledSet.has(`${criterion.id}|${ch.id}|a`) || unruledSet.has(`${criterion.id}|${ch.id}|b`);
-      const val = record.checks[ch.id] ?? record.a?.answers[ch.id] ?? record.b?.answers[ch.id];
-      return {
-        id: ch.id,
-        tier: ch.grade,
-        status: disputed ? ("disputed" as const) : clauseStateOf(val),
-      };
-    });
-    events.emit({
-      type: "cell.state",
-      at: now,
-      area: criterion.area,
-      angle: criterion.angle,
-      criterionId: criterion.id,
-      state: unruled.length > 0 ? "cross-checking" : slot === "a" ? "scorer-a" : "scorer-b",
-      provisionalGrade,
-      clauses,
-      model,
-    });
-  }
-}
-
 async function runSingleScorerJob(
   job: ScorerJob,
   ctx: {
@@ -207,7 +158,7 @@ async function runSingleScorerJob(
 
   if (res.ok) {
     mergeSlotChunk(job.target, res.data);
-    emitProvisionalCellStates(
+    emitProvisionalCellEvents(
       job.task.criteria,
       ctx.staticByCriterion,
       ctx.slotA,
