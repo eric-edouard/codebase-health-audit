@@ -25,14 +25,14 @@ function ModelSelectField({
 }) {
   return (
     <div class="space-y-1.5">
-      <label for={id} class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+      <label for={id} class="section-label">
         {label}
       </label>
       <select
         id={id}
         value={value}
         onChange={(e) => onChange((e.target as HTMLSelectElement).value)}
-        class="w-full rounded-xl bg-stone-50 dark:bg-stone-950 px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
+        class="w-full rounded-xl bg-[var(--surface-raised)] px-4 py-3 text-sm"
       >
         <option value="">None</option>
         {providers
@@ -68,7 +68,7 @@ function ScopeChips({
 }) {
   return (
     <div class="space-y-1.5">
-      <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+      <div class="section-label">
         {label} ({selected.length}/{all.length})
       </div>
       <div class="flex flex-wrap gap-1.5">
@@ -79,9 +79,9 @@ function ScopeChips({
               key={item}
               type="button"
               onClick={() => onToggle(item)}
-              class={`px-3 py-1 rounded-full text-xs transition ${
+              class={`px-3 py-1.5 rounded-full text-[13px] transition duration-200 active:scale-95 ${
                 active
-                  ? "bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900"
+                  ? "bg-[var(--fg)] text-[var(--surface)]"
                   : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400"
               }`}
             >
@@ -155,7 +155,7 @@ function ScopeSection({
                   latestRepoRun.nonAScope?.angles ?? allAngles,
                 )
               }
-              class="rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200 px-2.5 py-0.5 hover:bg-amber-500/25"
+              class="rounded-full bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 hover:bg-warn-500/25"
             >
               Non-A cells
             </button>
@@ -242,9 +242,9 @@ function ModelSection({
 }) {
   if (!editingModels) {
     return (
-      <div class="rounded-2xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-4">
+      <div class="rounded-2xl bg-[var(--surface-muted)] p-5 flex items-center justify-between gap-4">
         <div class="space-y-1 min-w-0">
-          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+          <div class="section-label">
             Models · {modelsSource === "last" ? "from last run" : "recommended"}
           </div>
           <div class="text-sm font-mono truncate">
@@ -265,7 +265,7 @@ function ModelSection({
   return (
     <div class="space-y-4 rounded-2xl bg-stone-100/60 dark:bg-stone-900/60 p-4">
       <div class="flex items-center justify-between">
-        <span class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Select Models</span>
+        <span class="section-label">Select Models</span>
         <button
           type="button"
           onClick={() => onEditToggle(false)}
@@ -425,15 +425,15 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
 
   return (
     <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 py-16 space-y-8">
-      <div class="space-y-2">
-        <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">{discovery.repoSlug}</div>
-        <h1 class="text-3xl font-medium tracking-tight">Configure Audit</h1>
+      <div class="space-y-3 animate-enter">
+        <div class="section-label">{discovery.repoSlug}</div>
+        <h1 class="text-4xl font-semibold tracking-[-0.035em]">Configure Audit</h1>
         <p class="text-sm text-[var(--fg-muted)]">
           {discovery.models.length} local model(s) detected across{" "}
           {discovery.providers.filter((p) => p.installed).length} installed harness(es).
         </p>
       </div>
-      <div class="space-y-4">
+      <div class="space-y-5 animate-enter" style={{ "--i": 1 }}>
         <label class="flex items-center gap-3 text-sm cursor-pointer">
           <input
             type="checkbox"
@@ -498,22 +498,30 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
           }}
         />
         {warnings.length > 0 && (
-          <div class="rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-200 p-4 text-xs space-y-1">
+          <div class="rounded-xl bg-warn-500/10 text-warn-800 dark:text-warn-200 p-4 text-xs space-y-1">
             {warnings.map((w) => (
               <div key={w}>{w}</div>
             ))}
           </div>
         )}
         {error && (
-          <div class="rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 p-4 text-xs">{error}</div>
+          <div class="rounded-xl bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-xs">{error}</div>
         )}
       </div>
       <button
         type="button"
         disabled={launching}
         onClick={() => void startAudit()}
-        class="w-full rounded-2xl bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900 py-4 text-sm font-medium hover:opacity-90 disabled:opacity-50 transition"
+        style={{ "--i": 2 }}
+        class="animate-enter group w-full rounded-full bg-[var(--fg)] text-[var(--surface)] py-5 text-base font-semibold flex items-center justify-center gap-3 shadow-[0_18px_40px_-18px_rgb(15_17_20/0.55)] hover:-translate-y-0.5 hover:shadow-[0_24px_50px_-20px_rgb(15_17_20/0.6)] active:translate-y-0 active:scale-[0.99] disabled:opacity-60 transition duration-300"
       >
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+          class={`w-4 h-4 fill-current transition-transform duration-300 group-hover:scale-110 ${launching ? "animate-pulse" : ""}`}
+        >
+          <path d="M4 2.5v11a.5.5 0 0 0 .77.42l8.5-5.5a.5.5 0 0 0 0-.84l-8.5-5.5A.5.5 0 0 0 4 2.5Z" />
+        </svg>
         {launching ? "Starting audit…" : "Start Audit"}
       </button>
     </main>

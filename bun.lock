@@ -5,7 +5,9 @@
     "": {
       "name": "codebase-health-audit",
       "dependencies": {
+        "@fontsource-variable/schibsted-grotesk": "^5.3.1",
         "commander": "^13.1.0",
+        "preact": "^11.3.0",
         "zod": "^3.24.2",
       },
       "devDependencies": {
@@ -14,7 +16,6 @@
         "@tailwindcss/vite": "^4.3.5",
         "@types/bun": "latest",
         "fallow": "^3.56.0",
-        "preact": "^11.3.0",
         "tailwindcss": "^4.3.5",
         "typescript": "^5.8.2",
         "vite": "^8.4.2",
@@ -101,6 +102,8 @@
     "@fallow-cli/win32-arm64-msvc": ["@fallow-cli/win32-arm64-msvc@3.57.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-f2YWvY4dh6E1eDCQDm41KH8Eb+cCAy3c7xm8TOebjpd1dR1AYIqe55rT6veOgMFlWeW8Fh12t5NInNO/uTp9Zw=="],
 
     "@fallow-cli/win32-x64-msvc": ["@fallow-cli/win32-x64-msvc@3.57.0", "", { "os": "win32", "cpu": "x64" }, "sha512-dDjEsZXuPWPiLy+yuujX/ODo1Hy2FVn0SSoIFW6K5Crv/BjswRBW3M8drnB4cdckCnQWMVm0wakOuP5az0RtEQ=="],
+
+    "@fontsource-variable/schibsted-grotesk": ["@fontsource-variable/schibsted-grotesk@5.3.1", "", {}, "sha512-DGwLap+tg8ssTRMU7ih/qbg9HKKWTe9AXGTbrJS9ikk/6YWUpSSiWPhTK0DpaQoTAuMlPoJEmn9RKP7fioBgSQ=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 

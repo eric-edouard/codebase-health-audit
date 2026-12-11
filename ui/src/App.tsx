@@ -3,6 +3,7 @@ import type { DiscoveredProvider, DiscoveryPayload, RunListEntry } from "../../s
 import { ConfigureView } from "./components/ConfigureView";
 import { LiveRunView } from "./components/LiveRunView";
 import { ReaderView } from "./components/ReaderView";
+import { transition } from "./styles";
 
 type Screen = "discovering" | "configure" | "running" | "reader";
 
@@ -53,18 +54,23 @@ function DiscoveringView({
 }) {
   const names = [...new Set([...Object.keys(probing), ...providers.map((p) => p.provider)])];
   return (
-    <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 space-y-6">
-      <div class="space-y-2">
-        <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">System Check</div>
-        <h1 class="text-2xl font-medium tracking-tight">Identifying available harnesses & models…</h1>
+    <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 space-y-8">
+      <div class="space-y-3 animate-enter">
+        <div class="section-label flex items-center gap-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-live-500 animate-pulse" />
+          System Check
+        </div>
+        <h1 class="text-4xl font-semibold tracking-[-0.035em] text-balance">
+          Identifying available harnesses & models…
+        </h1>
       </div>
       {error && (
-        <div class="rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 px-4 py-3 text-xs font-mono whitespace-pre-wrap">
+        <div class="rounded-xl bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs font-mono whitespace-pre-wrap">
           {error}
         </div>
       )}
       <div class="space-y-2">
-        {names.map((name) => {
+        {names.map((name, i) => {
           const p = providers.find((item) => item.provider === name);
           const state = probing[name];
           const label = p
@@ -77,10 +83,21 @@ function DiscoveringView({
           return (
             <div
               key={name}
-              class="rounded-xl bg-[var(--surface-muted)] px-4 py-3 flex items-center justify-between text-sm"
+              style={{ "--i": i }}
+              class={`animate-enter rounded-2xl px-5 py-4 flex items-center justify-between text-[15px] transition-colors duration-500 ${
+                p?.installed
+                  ? "bg-[var(--surface-raised)] shadow-[0_8px_30px_-12px_rgb(15_17_20/0.12)]"
+                  : "bg-[var(--surface-muted)]"
+              }`}
             >
-              <span>{p?.displayName ?? name}</span>
-              <span class="text-xs font-mono text-[var(--fg-muted)]">{label}</span>
+              <span class="font-medium">{p?.displayName ?? name}</span>
+              <span
+                class={`text-sm tabular-nums ${p?.installed ? "text-good-600 dark:text-good-300" : "text-[var(--fg-muted)]"} ${
+                  p ? "" : "animate-pulse"
+                }`}
+              >
+                {label}
+              </span>
             </div>
           );
         })}
@@ -112,9 +129,9 @@ function TopNav({
         <button
           type="button"
           onClick={onOpenLive}
-          class="rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-3.5 py-1.5 text-xs font-medium flex items-center gap-1.5 hover:bg-indigo-500/25 transition"
+          class="rounded-full bg-live-500/12 text-live-700 dark:text-live-300 px-3.5 py-1.5 text-sm font-medium flex items-center gap-2 hover:bg-live-500/20 transition"
         >
-          <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
+          <span class="w-1.5 h-1.5 rounded-full bg-live-500 animate-pulse" />
           Live Run
         </button>
       )}
@@ -122,7 +139,7 @@ function TopNav({
         <button
           type="button"
           onClick={onOpenRuns}
-          class="rounded-full bg-stone-200/70 dark:bg-stone-800/80 px-3.5 py-1.5 text-xs hover:bg-stone-200 dark:hover:bg-stone-700 transition"
+          class="rounded-full px-3.5 py-1.5 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition"
         >
           Previous Runs ({runsCount})
         </button>
@@ -130,7 +147,7 @@ function TopNav({
       <button
         type="button"
         onClick={onToggleDark}
-        class="rounded-full bg-stone-200/70 dark:bg-stone-800/80 px-3.5 py-1.5 text-xs hover:bg-stone-200 dark:hover:bg-stone-700 transition"
+        class="rounded-full px-3.5 py-1.5 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition"
       >
         {dark ? "Light" : "Dark"}
       </button>
@@ -295,6 +312,42 @@ interface NavUpdate {
   replace?: boolean;
 }
 
+/** Every in-app navigation: updates state + URL inside a view transition (cell changes morph tile ↔ modal). */
+function useNavigateTo(
+  current: { selectedRun: RunListEntry | null; liveRun: LiveRunRef | null; selectedCellId: string | null },
+  set: {
+    setScreen: (s: Screen) => void;
+    setSelectedRun: (r: RunListEntry | null) => void;
+    setLiveRun: (l: LiveRunRef | null) => void;
+    setSelectedCellId: (c: string | null) => void;
+  },
+) {
+  const { selectedRun, liveRun, selectedCellId } = current;
+  const { setScreen, setSelectedRun, setLiveRun, setSelectedCellId } = set;
+  return useCallback(
+    (next: NavUpdate) => {
+      const cellChanges = next.cell !== undefined && next.cell !== selectedCellId;
+      transition(
+        () => {
+          setScreen(next.screen);
+          if (next.run !== undefined) setSelectedRun(next.run);
+          if (next.live !== undefined) setLiveRun(next.live);
+          if (next.cell !== undefined) setSelectedCellId(next.cell);
+          syncUrl(
+            next.screen,
+            next.run !== undefined ? next.run : selectedRun,
+            next.live !== undefined ? next.live : liveRun,
+            next.cell !== undefined ? next.cell : selectedCellId,
+            next.replace,
+          );
+        },
+        cellChanges ? { from: selectedCellId, to: next.cell ?? null } : undefined,
+      );
+    },
+    [selectedRun, liveRun, selectedCellId, setScreen, setSelectedRun, setLiveRun, setSelectedCellId],
+  );
+}
+
 export function App() {
   const initialNav = readUrlNav();
   const { dark, toggleDark } = useDarkMode();
@@ -303,25 +356,16 @@ export function App() {
   const [selectedCellId, setSelectedCellId] = useState<string | null>(initialNav.cell);
   const [liveRun, setLiveRun] = useState<LiveRunRef | null>(() => initialLiveOf(initialNav));
 
-  const onDiscoveryReady = useCallback(() => setScreen((p) => (p === "discovering" ? "configure" : p)), []);
+  const onDiscoveryReady = useCallback(
+    () => transition(() => setScreen((p) => (p === "discovering" ? "configure" : p))),
+    [],
+  );
   const { probing, providers, discovery, error } = useDiscoveryStream(onDiscoveryReady);
   const { runs, runsLoaded, runsError, refreshRuns } = useRunList(setLiveRun, setSelectedRun);
 
-  const navigateTo = useCallback(
-    (next: NavUpdate) => {
-      setScreen(next.screen);
-      if (next.run !== undefined) setSelectedRun(next.run);
-      if (next.live !== undefined) setLiveRun(next.live);
-      if (next.cell !== undefined) setSelectedCellId(next.cell);
-      syncUrl(
-        next.screen,
-        next.run !== undefined ? next.run : selectedRun,
-        next.live !== undefined ? next.live : liveRun,
-        next.cell !== undefined ? next.cell : selectedCellId,
-        next.replace,
-      );
-    },
-    [selectedRun, liveRun, selectedCellId],
+  const navigateTo = useNavigateTo(
+    { selectedRun, liveRun, selectedCellId },
+    { setScreen, setSelectedRun, setLiveRun, setSelectedCellId },
   );
 
   usePopStateSync({
@@ -357,7 +401,7 @@ export function App() {
         onOpenRuns={() => navigateTo({ screen: "reader", run: selectedRun ?? runs[0] ?? null, cell: null })}
       />
       {runsError && (
-        <div class="max-w-5xl mx-auto px-6 pt-4 text-xs text-rose-700 dark:text-rose-300">
+        <div class="max-w-5xl mx-auto px-6 pt-4 text-xs text-bad-700 dark:text-bad-300">
           Could not load audit runs: {runsError}
         </div>
       )}

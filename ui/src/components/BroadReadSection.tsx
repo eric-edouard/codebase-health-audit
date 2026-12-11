@@ -3,12 +3,12 @@ import type { BroadRead } from "../../../src/core/broad-schema";
 import type { PonytailMarker } from "../../../src/core/schemas";
 
 const TAG_STYLE: Record<string, string> = {
-  delete: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-  yagni: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-  shrink: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  native: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  stdlib: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  library: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+  delete: "bg-bad-500/15 text-bad-700 dark:text-bad-300",
+  yagni: "bg-warn-500/15 text-warn-700 dark:text-warn-300",
+  shrink: "bg-warn-500/15 text-warn-700 dark:text-warn-300",
+  native: "bg-live-500/15 text-live-700 dark:text-live-300",
+  stdlib: "bg-good-500/15 text-good-700 dark:text-good-300",
+  library: "bg-live-500/15 text-live-700 dark:text-live-300",
 };
 
 interface BroadReadSectionProps {
@@ -50,7 +50,7 @@ function CutItem({
   return (
     <div
       class={`rounded-xl p-4 flex items-start justify-between gap-4 ${
-        writtenDecision ? "bg-amber-500/10" : "bg-[var(--surface-muted)]"
+        writtenDecision ? "bg-warn-500/10" : "bg-[var(--surface-muted)]"
       }`}
     >
       <div class="space-y-1 min-w-0">
@@ -65,7 +65,7 @@ function CutItem({
         </div>
         <div class="text-xs text-[var(--fg-muted)]">Replacement: {cut.replacement}</div>
         {writtenDecision && (
-          <div class="text-xs text-amber-800 dark:text-amber-200">Reverses: {writtenDecision}</div>
+          <div class="text-xs text-warn-800 dark:text-warn-200">Reverses: {writtenDecision}</div>
         )}
         {cut.paths.length > 0 && (
           <div class="text-[11px] font-mono text-[var(--fg-muted)]">{cut.paths.join(", ")}</div>
@@ -99,9 +99,9 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
     <section class={`space-y-6 ${isCarried ? "opacity-75" : ""}`}>
       <div class="rounded-2xl bg-[var(--surface-muted)] p-6 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Global Read</div>
+          <div class="section-label">Global Read</div>
           {broadMeta && (
-            <span class="rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200 px-2.5 py-0.5 text-[11px] font-mono">
+            <span class="rounded-full bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 text-[11px] font-mono">
               {broadMeta.carriedFromRunId
                 ? `Carried from ${(broadMeta.carriedFromSha ?? broadMeta.carriedFromRunId).slice(0, 8)} · ${broadMeta.freshCount} cell(s) updated since`
                 : `Scoped to ${broadMeta.freshCount}/${broadMeta.totalCount} cells`}
@@ -111,11 +111,11 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
         <p class="text-lg font-medium tracking-tight">{broadRead.headline}</p>
         {net && (net.cleanLines > 0 || net.withDecisionsLines > 0) && (
           <div class="pt-1 flex flex-wrap gap-2 text-xs font-mono">
-            <span class="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-3 py-1">
+            <span class="rounded-full bg-good-500/15 text-good-700 dark:text-good-300 px-3 py-1">
               clean cuts: -{net.cleanLines} lines{formatDepDelta(net.cleanDeps)}
             </span>
             {net.withDecisionsLines > net.cleanLines && (
-              <span class="rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 px-3 py-1">
+              <span class="rounded-full bg-warn-500/15 text-warn-700 dark:text-warn-300 px-3 py-1">
                 with owner decisions: -{net.withDecisionsLines} lines{formatDepDelta(net.withDecisionsDeps)}
               </span>
             )}
@@ -125,18 +125,18 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
 
       {broadRead.systemicRisks.length > 0 && (
         <div class="space-y-2.5">
-          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Systemic Risks</h2>
+          <h2 class="section-label">Systemic Risks</h2>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             {broadRead.systemicRisks.map((r) => (
               <div key={r.title} class="rounded-2xl bg-[var(--surface-muted)] p-5 space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-sm font-medium">{r.title}</span>
                   <span
-                    class={`text-[11px] uppercase px-2 py-0.5 rounded-full ${
+                    class={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
                       r.severity === "high"
-                        ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                        ? "bg-bad-500/15 text-bad-700 dark:text-bad-300"
                         : r.severity === "medium"
-                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          ? "bg-warn-500/15 text-warn-700 dark:text-warn-300"
                           : "bg-stone-200 dark:bg-stone-800 text-[var(--fg-muted)]"
                     }`}
                   >
@@ -164,7 +164,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
 
       {broadRead.topPriorities.length > 0 && (
         <div class="space-y-2.5">
-          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Top Priorities</h2>
+          <h2 class="section-label">Top Priorities</h2>
           <div class="space-y-2">
             {broadRead.topPriorities.map((p) => (
               <div
@@ -188,9 +188,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
 
       {broadRead.cleanCuts.length > 0 && (
         <div class="space-y-2.5">
-          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
-            Clean Cuts — Biggest First ({broadRead.cleanCuts.length})
-          </h2>
+          <h2 class="section-label">Clean Cuts — Biggest First ({broadRead.cleanCuts.length})</h2>
           <div class="space-y-2">
             {broadRead.cleanCuts.map((c, idx) => {
               const key = `clean-${idx}-${c.what}`;
@@ -204,9 +202,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
 
       {broadRead.needsOwnerDecision.length > 0 && (
         <div class="space-y-2.5">
-          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
-            Needs Owner Decision ({broadRead.needsOwnerDecision.length})
-          </h2>
+          <h2 class="section-label">Needs Owner Decision ({broadRead.needsOwnerDecision.length})</h2>
           <div class="space-y-2">
             {broadRead.needsOwnerDecision.map((c, idx) => (
               <CutItem key={`dec-${idx}-${c.what}`} cut={c} writtenDecision={c.writtenDecision} />
@@ -217,7 +213,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
 
       {broadRead.e2eGaps.length > 0 && (
         <div class="space-y-2.5">
-          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Cross-Area E2E Gaps</h2>
+          <h2 class="section-label">Cross-Area E2E Gaps</h2>
           <div class="space-y-2">
             {broadRead.e2eGaps.map((g) => (
               <div key={g.flow} class="rounded-xl bg-[var(--surface-muted)] p-4 space-y-1">
@@ -233,7 +229,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
         <div class="rounded-xl bg-stone-100/60 dark:bg-stone-900/60 p-4 space-y-2 text-xs text-[var(--fg-muted)]">
           {broadRead.lookedAtAndKept.length > 0 && (
             <div class="space-y-1">
-              <div class="uppercase tracking-wider font-medium">Looked At & Kept</div>
+              <div class="section-label">Looked At & Kept</div>
               {broadRead.lookedAtAndKept.map((k) => (
                 <div key={k.subject}>
                   <span class="font-medium text-stone-800 dark:text-stone-200">{k.subject}:</span> {k.why}
@@ -247,7 +243,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
 
       {markers.length > 0 && (
         <div class="space-y-2">
-          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+          <h2 class="section-label">
             Ponytail Debt Markers ({markers.length} · {markers.filter((m) => !m.hasTrigger).length}{" "}
             no-trigger)
           </h2>
@@ -261,7 +257,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
                   {m.file}:{m.line} — {m.note}
                 </span>
                 {!m.hasTrigger && (
-                  <span class="shrink-0 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 px-2 py-0.5 text-[10px] font-mono">
+                  <span class="shrink-0 rounded-full bg-bad-500/15 text-bad-700 dark:text-bad-300 px-2 py-0.5 text-[10px] font-mono">
                     no-trigger
                   </span>
                 )}

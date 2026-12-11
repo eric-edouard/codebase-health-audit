@@ -5,7 +5,7 @@ import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared
 import { clauseDotClass, clauseLabel, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
-import { MatrixTableShell } from "./MatrixTableShell";
+import { GradeTile, MatrixTableShell } from "./MatrixTableShell";
 
 interface ReaderViewProps {
   runs: RunListEntry[];
@@ -19,7 +19,7 @@ interface ReaderViewProps {
   onStartNewRun: () => void;
 }
 
-function MatrixCellButton({
+function MatrixCell({
   c,
   hasCarried,
   onSelect,
@@ -29,31 +29,22 @@ function MatrixCellButton({
   onSelect: () => void;
 }) {
   const isCarried = c.trend === "carried";
-  const clauseEntries = Object.entries(c.checks);
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      class={`inline-flex flex-col items-center gap-1 group transition ${isCarried ? "opacity-40 hover:opacity-80" : ""}`}
+    <GradeTile
+      cellId={c.id}
+      label={c.grade ?? "?"}
+      tone={gradeBadgeClass(c.grade)}
+      dots={Object.entries(c.checks).map(([id, passed]) => ({
+        id,
+        title: `${id}: ${clauseLabel(passed)}`,
+        class: clauseDotClass(passed),
+      }))}
       title={isCarried ? `${c.question} (carried from previous run)` : c.question}
-    >
-      <span
-        class={`w-9 h-9 rounded-xl text-sm font-semibold inline-flex items-center justify-center transition group-hover:scale-105 ${gradeBadgeClass(c.grade)} ${hasCarried && !isCarried ? "ring-1 ring-stone-500/40 dark:ring-stone-400/40" : ""}`}
-      >
-        {c.grade ?? "—"}
-      </span>
-      {clauseEntries.length > 0 && (
-        <span class="flex items-center gap-0.5">
-          {clauseEntries.map(([clId, passed]) => (
-            <span
-              key={clId}
-              title={`${clId}: ${clauseLabel(passed)}`}
-              class={`w-2 h-2 rounded-[2px] ${clauseDotClass(passed)}`}
-            />
-          ))}
-        </span>
-      )}
-    </button>
+      muted={isCarried}
+      emphasized={hasCarried && !isCarried}
+      defect={c.defects.some((d) => d.confirmed)}
+      onSelect={onSelect}
+    />
   );
 }
 
@@ -71,10 +62,10 @@ function HealthMatrixTable({
   const hasCarried = criteria.some((c) => c.trend === "carried");
   return (
     <section class="space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2 text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+      <div class="flex flex-wrap items-center justify-between gap-2 section-label">
         <span>Health Matrix — click any cell to inspect</span>
         {hasCarried && (
-          <span class="normal-case font-normal">
+          <span class="font-normal">
             Muted cells carried from previous run · highlighted cells scored in this run
           </span>
         )}
@@ -84,9 +75,7 @@ function HealthMatrixTable({
         angles={angles}
         renderCell={(area, angle) => {
           const c = criteria.find((item) => item.area === area && item.angle === angle);
-          return c ? (
-            <MatrixCellButton c={c} hasCarried={hasCarried} onSelect={() => onSelectCell(c.id)} />
-          ) : null;
+          return c ? <MatrixCell c={c} hasCarried={hasCarried} onSelect={() => onSelectCell(c.id)} /> : null;
         }}
       />
     </section>
@@ -104,7 +93,7 @@ function FixBatchesSection({
 }) {
   return (
     <section class="space-y-3">
-      <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Fix Batches ({packets.length})</h2>
+      <h2 class="section-label">Fix Batches ({packets.length})</h2>
       <div class="space-y-3">
         {packets.map((p) => (
           <div
@@ -137,9 +126,7 @@ function FixBatchesSection({
 function StaticSummarySection({ dossier }: { dossier: NonNullable<RunDetail["staticDossier"]> }) {
   return (
     <section class="space-y-2">
-      <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
-        Static Engine ({dossier.findings.length} findings)
-      </h2>
+      <h2 class="section-label">Static Engine ({dossier.findings.length} findings)</h2>
       <div class="flex flex-wrap gap-2">
         {dossier.tools.map((t) => (
           <span
@@ -209,6 +196,81 @@ function useRunDetail(selectedRun: RunListEntry | null, runs: RunListEntry[]) {
   return { detail, comparison, loading, loadError };
 }
 
+const shortDate = (iso: string) => iso.slice(0, 16).replace("T", " ");
+
+/** Run history as a score line: one dot per run of this repo, height = passing share, click to open. */
+function RunTimeline({
+  runs,
+  selectedRun,
+  onSelectRun,
+}: {
+  runs: RunListEntry[];
+  selectedRun: RunListEntry;
+  onSelectRun: (run: RunListEntry) => void;
+}) {
+  const [hovered, setHovered] = useState<RunListEntry | null>(null);
+  const series = runs.filter((r) => r.repo === selectedRun.repo).reverse();
+  if (series.length < 2) return null;
+  const x = (i: number) => (i / (series.length - 1)) * 100;
+  const y = (r: RunListEntry) => 100 - (r.counted ? (r.passing / r.counted) * 100 : 0);
+  const shown = hovered ?? selectedRun;
+  return (
+    <div class="space-y-2 animate-enter" style={{ "--i": 2 }}>
+      <div class="relative h-16 mx-2">
+        <svg
+          class="absolute inset-0 w-full h-full overflow-visible"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <polyline
+            points={series.map((r, i) => `${x(i)},${y(r)}`).join(" ")}
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            vector-effect="non-scaling-stroke"
+            class="text-stone-300 dark:text-stone-700"
+          />
+        </svg>
+        {series.map((r, i) => {
+          const active = r.runId === selectedRun.runId;
+          return (
+            <button
+              key={r.runId}
+              type="button"
+              aria-label={`${shortDate(r.at)} · ${r.sha.slice(0, 7)} · ${r.passing}/${r.counted}`}
+              aria-current={active}
+              onClick={() => onSelectRun(r)}
+              onMouseEnter={() => setHovered(r)}
+              onMouseLeave={() => setHovered(null)}
+              onFocus={() => setHovered(r)}
+              onBlur={() => setHovered(null)}
+              class="absolute -translate-x-1/2 -translate-y-1/2 p-2 group"
+              style={{ left: `${x(i)}%`, top: `${y(r)}%` }}
+            >
+              <span
+                class={`block rounded-full transition duration-200 group-hover:scale-150 ${
+                  active
+                    ? "w-3 h-3 bg-[var(--fg)] ring-4 ring-stone-300/60 dark:ring-stone-700/60"
+                    : "w-2 h-2 bg-stone-400 dark:bg-stone-500"
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
+      <div class="flex justify-between gap-3 text-xs text-[var(--fg-muted)] tabular-nums">
+        <span>{shortDate(series[0]?.at ?? "")}</span>
+        <span class="text-[var(--fg)]">
+          <span class="font-mono">{shown.sha.slice(0, 7)}</span> · {shortDate(shown.at)} · {shown.passing}/
+          {shown.counted}
+        </span>
+        <span>{shortDate(series[series.length - 1]?.at ?? "")}</span>
+      </div>
+    </div>
+  );
+}
+
 function ReaderHeader({
   runs,
   runsLoaded,
@@ -228,102 +290,84 @@ function ReaderHeader({
   onOpenLiveRun: () => void;
   onStartNewRun: () => void;
 }) {
+  const usage = selectedRun?.usage?.total;
   return (
-    <header class="flex flex-wrap items-end justify-between gap-4">
-      <div class="space-y-1">
-        <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Codebase Health</div>
-        <h1 class="text-2xl font-medium tracking-tight">
-          {selectedRun
-            ? `${selectedRun.repo} · ${selectedRun.passing}/${selectedRun.counted} passing`
-            : runsLoaded
-              ? "No runs yet"
-              : "Loading runs…"}
-        </h1>
-        {selectedRun && (
-          <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--fg-muted)]">
-            {selectedRun.commitUrl ? (
-              <a
-                href={selectedRun.commitUrl}
-                target="_blank"
-                rel="noreferrer"
-                class="font-mono underline decoration-stone-400/50 hover:text-stone-900 dark:hover:text-stone-100"
-              >
-                {selectedRun.sha.slice(0, 9)}
-              </a>
-            ) : (
-              <span class="font-mono">{selectedRun.sha.slice(0, 9)}</span>
-            )}
-            <span>·</span>
-            <span>{selectedRun.at.slice(0, 16).replace("T", " ")}</span>
-            {selectedRun.usage && (
+    <header class="space-y-6">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="space-y-2 animate-enter">
+          <div class="section-label">{selectedRun ? selectedRun.repo : "Codebase Health"}</div>
+          <h1 class="text-4xl sm:text-5xl font-semibold tracking-[-0.035em] tabular-nums">
+            {selectedRun ? (
               <>
-                <span>·</span>
-                <span
-                  class="font-mono"
-                  title={`Uncached: ${selectedRun.usage.total.inputTokens.toLocaleString()} · Cached: ${selectedRun.usage.total.cachedInputTokens.toLocaleString()} · Cache write: ${selectedRun.usage.total.cacheWriteTokens.toLocaleString()} · Output: ${selectedRun.usage.total.outputTokens.toLocaleString()}`}
-                >
-                  {formatTokens(
-                    selectedRun.usage.total.inputTokens + selectedRun.usage.total.cachedInputTokens,
-                  )}{" "}
-                  in ({formatTokens(selectedRun.usage.total.cachedInputTokens)} cached) ·{" "}
-                  {formatTokens(selectedRun.usage.total.outputTokens)} out ·{" "}
-                  {formatCostUsd(selectedRun.usage.total.costUsd, selectedRun.usage.total.estimated)}
-                </span>
+                {selectedRun.passing}
+                <span class="text-stone-400 dark:text-stone-600 font-normal"> / {selectedRun.counted}</span>
+                <span class="ml-3 text-lg font-medium tracking-normal text-[var(--fg-muted)]">passing</span>
               </>
+            ) : runsLoaded ? (
+              "No runs yet"
+            ) : (
+              "Loading runs…"
             )}
-            {comparison && (
-              <>
-                <span>·</span>
+          </h1>
+          {selectedRun && (
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--fg-muted)] tabular-nums">
+              {selectedRun.commitUrl ? (
+                <a
+                  href={selectedRun.commitUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  class="font-mono text-[var(--fg)] underline decoration-stone-300 dark:decoration-stone-600 underline-offset-4 hover:decoration-current"
+                >
+                  {selectedRun.sha.slice(0, 9)}
+                </a>
+              ) : (
+                <span class="font-mono">{selectedRun.sha.slice(0, 9)}</span>
+              )}
+              <span>{shortDate(selectedRun.at)}</span>
+              {comparison && (
                 <span
                   class={
                     comparison.passingDelta >= 0
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400"
+                      ? "text-good-600 dark:text-good-300"
+                      : "text-bad-600 dark:text-bad-300"
                   }
                 >
                   {comparison.passingDelta >= 0 ? `+${comparison.passingDelta}` : comparison.passingDelta} vs
                   previous run ({comparison.improved.length} ↑ · {comparison.regressed.length} ↓)
                 </span>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-      <div class="flex items-center gap-3">
-        {activeRun && (
+              )}
+              {usage && (
+                <span
+                  title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
+                >
+                  {formatTokens(usage.inputTokens + usage.cachedInputTokens)} in ·{" "}
+                  {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        <div class="flex items-center gap-2 animate-enter" style={{ "--i": 1 }}>
+          {activeRun && (
+            <button
+              type="button"
+              onClick={onOpenLiveRun}
+              class="rounded-full bg-live-500/12 text-live-700 dark:text-live-300 px-4 py-2 text-sm font-medium flex items-center gap-2 hover:bg-live-500/20 transition"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-live-500 animate-pulse" />
+              Live · {activeRun.runId.slice(0, 16)}
+            </button>
+          )}
           <button
             type="button"
-            onClick={onOpenLiveRun}
-            class="rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-3.5 py-2 text-xs font-medium hover:bg-indigo-500/25 transition"
+            onClick={onStartNewRun}
+            class="rounded-full bg-[var(--fg)] text-[var(--surface)] px-4 py-2 text-sm font-medium hover:opacity-85 active:scale-[0.98] transition"
           >
-            ● Live · {activeRun.runId.slice(0, 16)}
+            New Audit
           </button>
-        )}
-        {runs.length > 1 && selectedRun && (
-          <select
-            aria-label="Select audit run"
-            class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-3.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
-            value={selectedRun.runId}
-            onChange={(e) => {
-              const next = runs.find((r) => r.runId === (e.target as HTMLSelectElement).value);
-              if (next) onSelectRun(next);
-            }}
-          >
-            {runs.map((r) => (
-              <option key={r.runId} value={r.runId}>
-                {r.runId.slice(0, 16)} · {r.sha.slice(0, 7)} ({r.passing}/{r.counted})
-              </option>
-            ))}
-          </select>
-        )}
-        <button
-          type="button"
-          onClick={onStartNewRun}
-          class="rounded-full bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900 px-4 py-2 text-xs font-medium hover:opacity-90 transition"
-        >
-          New Audit
-        </button>
+        </div>
       </div>
+      {selectedRun && <RunTimeline runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />}
     </header>
   );
 }
@@ -370,7 +414,7 @@ export function ReaderView({
       />
 
       {loadError && (
-        <div class="rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 px-4 py-3 text-xs">
+        <div class="rounded-xl bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs">
           Failed to load run details: {loadError}
         </div>
       )}

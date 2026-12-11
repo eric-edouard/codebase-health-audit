@@ -44,7 +44,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
 
   return (
     <div
-      class="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/35 backdrop-blur-md p-6"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/25 dark:bg-black/50 backdrop-blur-lg backdrop-saturate-150 p-4 sm:p-8"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -56,11 +56,12 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
       <div
         ref={dialogRef}
         tabIndex={-1}
-        class="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-7 shadow-2xl space-y-5 focus-visible:outline-none"
+        style={{ viewTransitionName: "cell" }}
+        class="w-full max-w-2xl max-h-[88vh] overflow-y-auto overscroll-contain rounded-[28px] bg-[var(--surface-raised)] text-[var(--fg)] p-8 sm:p-10 shadow-[0_40px_120px_-30px_rgb(15_17_20/0.45)] space-y-7 focus-visible:outline-none"
       >
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
-            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+            <div class="section-label">
               {cell.area} · {cell.angle} · Live
             </div>
             <h2 id="live-cell-modal-title" class="text-lg font-medium font-mono">
@@ -84,7 +85,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
 
         {cell.clauses && cell.clauses.length > 0 && (
           <div class="space-y-2">
-            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Live Clause States</div>
+            <div class="section-label">Live Clause States</div>
             <div class="space-y-1.5">
               {cell.clauses.map((cl) => (
                 <div
@@ -98,11 +99,11 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
                   <span
                     class={
                       cl.status === "pass"
-                        ? "text-emerald-600 dark:text-emerald-400"
+                        ? "text-good-600 dark:text-good-400"
                         : cl.status === "fail"
-                          ? "text-rose-600 dark:text-rose-400"
+                          ? "text-bad-600 dark:text-bad-400"
                           : cl.status === "disputed"
-                            ? "text-amber-600 dark:text-amber-400"
+                            ? "text-warn-600 dark:text-warn-400"
                             : "text-stone-600 dark:text-stone-400"
                     }
                   >
@@ -116,7 +117,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
 
         {areaJobs.length > 0 && (
           <div class="space-y-2">
-            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Active Area Scorers</div>
+            <div class="section-label">Active Area Scorers</div>
             <div class="space-y-1.5">
               {areaJobs.map((j) => (
                 <div
@@ -136,9 +137,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
         )}
 
         <div class="space-y-2">
-          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
-            Live Events ({cellEvents.length})
-          </div>
+          <div class="section-label">Live Events ({cellEvents.length})</div>
           <div class="max-h-48 overflow-y-auto rounded-xl bg-stone-100/80 dark:bg-stone-950/60 p-3 font-mono text-[11px] text-stone-600 dark:text-stone-400 space-y-1">
             {cellEvents.length === 0 ? (
               <div>Waiting for events on this cell…</div>

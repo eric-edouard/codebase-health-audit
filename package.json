@@ -15,6 +15,7 @@
     "ui:build": "vite build --config ui/vite.config.ts"
   },
   "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "commander": "^13.1.0",
     "preact": "^11.3.0",
     "zod": "^3.24.2"
