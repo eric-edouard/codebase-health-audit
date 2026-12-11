@@ -1,13 +1,13 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { Grade } from "../../src/core/schemas";
 
-// A/B green, C-E amber to rose; letters always shown and A/E solid, so it reads without color too.
+// Consistent green -> amber -> orange -> red ramp; letters always shown, matching clause dots.
 const GRADE_STYLE: Record<Grade, string> = {
-  A: "bg-good-500 text-white",
+  A: "bg-good-600 text-white dark:bg-good-500",
   B: "bg-good-100 text-good-800 dark:bg-good-500/20 dark:text-good-300",
   C: "bg-warn-100 text-warn-800 dark:bg-warn-500/20 dark:text-warn-200",
-  D: "bg-orange-400 text-white dark:bg-orange-500",
-  E: "bg-bad-500 text-white",
+  D: "bg-orange-500 text-white dark:bg-orange-500",
+  E: "bg-bad-600 text-white dark:bg-bad-600",
 };
 
 export function gradeBadgeClass(grade: Grade | null): string {
@@ -15,8 +15,8 @@ export function gradeBadgeClass(grade: Grade | null): string {
 }
 
 export function clauseDotClass(status: "pass" | "fail" | "pending" | boolean | null): string {
-  if (status === "pass" || status === true) return "bg-good-500";
-  if (status === "fail" || status === false) return "bg-bad-500";
+  if (status === "pass" || status === true) return "bg-good-600 dark:bg-good-500";
+  if (status === "fail" || status === false) return "bg-bad-600 dark:bg-bad-500";
   return "bg-stone-300 dark:bg-stone-600";
 }
 

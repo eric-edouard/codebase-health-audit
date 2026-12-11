@@ -19,7 +19,7 @@
   --color-stone-900: #181b20;
   --color-stone-950: #0f1114;
 
-  /* Semantic hues map onto Tailwind's vivid scales: good = emerald, warn = amber, bad = rose, live = ink (black, white in dark mode). */
+  /* Semantic hues map onto Tailwind's vivid scales: good = emerald, warn = amber, bad = red, live = ink (black, white in dark mode). */
   --color-good-50: var(--color-emerald-50);
   --color-good-100: var(--color-emerald-100);
   --color-good-200: var(--color-emerald-200);
@@ -42,17 +42,17 @@
   --color-warn-800: var(--color-amber-800);
   --color-warn-900: var(--color-amber-900);
   --color-warn-950: var(--color-amber-950);
-  --color-bad-50: var(--color-rose-50);
-  --color-bad-100: var(--color-rose-100);
-  --color-bad-200: var(--color-rose-200);
-  --color-bad-300: var(--color-rose-300);
-  --color-bad-400: var(--color-rose-400);
-  --color-bad-500: var(--color-rose-500);
-  --color-bad-600: var(--color-rose-600);
-  --color-bad-700: var(--color-rose-700);
-  --color-bad-800: var(--color-rose-800);
-  --color-bad-900: var(--color-rose-900);
-  --color-bad-950: var(--color-rose-950);
+  --color-bad-50: var(--color-red-50);
+  --color-bad-100: var(--color-red-100);
+  --color-bad-200: var(--color-red-200);
+  --color-bad-300: var(--color-red-300);
+  --color-bad-400: var(--color-red-400);
+  --color-bad-500: var(--color-red-500);
+  --color-bad-600: var(--color-red-600);
+  --color-bad-700: var(--color-red-700);
+  --color-bad-800: var(--color-red-800);
+  --color-bad-900: var(--color-red-900);
+  --color-bad-950: var(--color-red-950);
   --color-live-300: var(--live-300);
   --color-live-400: var(--live-400);
   --color-live-500: var(--live-500);
@@ -111,7 +111,7 @@
   color: var(--fg-muted);
 }
 
-/* Motion: one vocabulary (blur-in entrances, settle, shimmer, indeterminate), all off under reduced motion. */
+/* Motion: flat breathing pulse for loading states (zero gradients), blur-in entrances, settle, indeterminate. */
 @keyframes enter {
   from {
     opacity: 0;
@@ -121,17 +121,25 @@
 }
 @keyframes settle {
   from {
-    opacity: 0.3;
-    filter: blur(3px);
-    transform: scale(0.8);
+    opacity: 0.35;
+    transform: scale(0.92);
   }
 }
-@keyframes shimmer {
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@keyframes shimmer-sweep {
   from {
-    background-position: 160% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: -60% 0;
+    transform: translateX(100%);
   }
 }
 @keyframes indeterminate {
@@ -184,15 +192,25 @@
 @utility animate-pop {
   animation: pop 0.45s var(--ease-out) both;
 }
+@utility animate-breathe {
+  animation: breathe 2.1s ease-in-out infinite;
+}
+/* Moving shimmer overlay on ::after so it never collides with tile settle animations and works over any grade fill. */
 @utility live-shimmer {
-  background-image: linear-gradient(
-    100deg,
-    transparent 30%,
-    color-mix(in oklab, var(--color-live-400) 35%, transparent) 50%,
-    transparent 70%
-  );
-  background-size: 220% 100%;
-  animation: shimmer 1.8s linear infinite;
+  overflow: hidden;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 20%,
+      color-mix(in oklab, white 38%, transparent) 50%,
+      transparent 80%
+    );
+    animation: shimmer-sweep 1.6s ease-in-out infinite;
+  }
 }
 @utility animate-indeterminate {
   animation: indeterminate 1.6s var(--ease-out) infinite;
