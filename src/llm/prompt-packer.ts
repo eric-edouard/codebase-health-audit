@@ -58,12 +58,21 @@ export async function packForceFedPrompt(opts: {
             text: "<exact verbatim code line>",
           },
         ],
-        wheels: [{ what: "homemade plumbing", category: "parser|http|etc", paths: ["relative/path.ts"] }],
+        cuts: [
+          {
+            tag: "delete | yagni | shrink | native | stdlib | library",
+            what: "over-engineered abstraction, dead code, or homemade helper to cut",
+            replacement: "nothing, exact stdlib/native API, shorter form, or maintained library name",
+            paths: ["relative/path.ts"],
+            estimatedLines: 40,
+            estimatedDeps: 0,
+          },
+        ],
       },
       null,
       2,
     ),
-    "Use empty arrays [] for defects or wheels when none apply. Every item in defects MUST have criterion, harm, file, and text.",
+    "Use empty arrays [] for defects or cuts when none apply. Every defect MUST have criterion, harm, file, and text. For cuts, use estimatedDeps < 0 when removing a dependency, +1 when adding a library, else 0.",
     "",
     "## Criteria to score",
     JSON.stringify(

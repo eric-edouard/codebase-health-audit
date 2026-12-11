@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { FixPacket, MergedCriterion, RunComparison, RunDetail, RunListEntry } from "../types";
+import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
 
 interface ReaderViewProps {
@@ -90,12 +91,12 @@ export function ReaderView({
     <div class="max-w-5xl mx-auto py-12 px-6 space-y-12">
       <header class="flex flex-wrap items-end justify-between gap-4">
         <div class="space-y-1">
-          <div class="text-xs uppercase tracking-wider text-stone-500">Codebase Health</div>
+          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Codebase Health</div>
           <h1 class="text-2xl font-medium tracking-tight">
             {selectedRun ? `${selectedRun.repo} · ${selectedRun.passing}/${selectedRun.counted} passing` : "No runs yet"}
           </h1>
           {selectedRun && (
-            <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--fg-muted)]">
               {selectedRun.commitUrl ? (
                 <a
                   href={selectedRun.commitUrl}
@@ -160,16 +161,21 @@ export function ReaderView({
       </header>
 
       {loading && (
-        <div class="py-16 text-center text-sm text-stone-500 animate-pulse">Loading run details…</div>
+        <div class="py-16 text-center text-sm text-[var(--fg-muted)] animate-pulse">Loading run details…</div>
       )}
 
-      {!loading && areas.length > 0 && (
+      {!loading && areas.length > 0 && (() => {
+        const hasCarried = criteria.some((c) => c.trend === "carried");
+        return (
         <section class="space-y-3">
-          <div class="text-xs uppercase tracking-wider text-stone-500">Health Matrix — click any cell to inspect</div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+            <span>Health Matrix — click any cell to inspect</span>
+            {hasCarried && <span class="normal-case font-normal">Muted cells carried from previous run · highlighted cells scored in this run</span>}
+          </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
               <thead>
-                <tr class="text-xs text-stone-500">
+                <tr class="text-xs text-[var(--fg-muted)]">
                   <th class="py-2 pr-4 font-normal">Area</th>
                   {angles.map((a) => (
                     <th key={a} class="py-2 px-2 font-normal text-center">{a}</th>
@@ -182,20 +188,23 @@ export function ReaderView({
                     <td class="py-3 pr-4 text-sm font-medium">{area}</td>
                     {angles.map((angle) => {
                       const c = criteria.find((item) => item.area === area && item.angle === angle);
-                      if (!c) return <td key={angle} class="py-2 px-2 text-center text-stone-500 dark:text-stone-500">·</td>;
+                      if (!c) return <td key={angle} class="py-2 px-2 text-center text-[var(--fg-muted)] dark:text-[var(--fg-muted)]">·</td>;
+                      const isCarried = c.trend === "carried";
                       const style = c.grade
                         ? (GRADE_STYLE[c.grade] ?? "bg-stone-200 text-stone-700")
-                        : "bg-stone-200/60 text-stone-500 dark:bg-stone-800 dark:text-stone-400";
+                        : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800 dark:text-stone-400";
                       const clauseEntries = Object.entries(c.checks);
                       return (
                         <td key={angle} class="py-2 px-2 text-center">
                           <button
                             type="button"
                             onClick={() => onSelectCell(c.id)}
-                            class="inline-flex flex-col items-center gap-1 group"
-                            title={c.question}
+                            class={`inline-flex flex-col items-center gap-1 group transition ${isCarried ? "opacity-40 hover:opacity-80" : ""}`}
+                            title={isCarried ? `${c.question} (carried from previous run)` : c.question}
                           >
-                            <span class={`w-9 h-9 rounded-xl text-sm font-semibold inline-flex items-center justify-center transition group-hover:scale-105 ${style}`}>
+                            <span
+                              class={`w-9 h-9 rounded-xl text-sm font-semibold inline-flex items-center justify-center transition group-hover:scale-105 ${style} ${hasCarried && !isCarried ? "ring-1 ring-stone-500/40 dark:ring-stone-400/40" : ""}`}
+                            >
                               {c.grade ?? "—"}
                             </span>
                             {clauseEntries.length > 0 && (
@@ -225,107 +234,20 @@ export function ReaderView({
             </table>
           </div>
         </section>
-      )}
+        );
+      })()}
 
       {!loading && detail?.broadRead && (
-        <section class="space-y-6">
-          <div class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-6 space-y-2">
-            <div class="text-xs uppercase tracking-wider text-stone-500">Global Read</div>
-            <p class="text-lg font-medium tracking-tight">{detail.broadRead.headline}</p>
-          </div>
-
-          {detail.broadRead.systemicRisks.length > 0 && (
-            <div class="space-y-2.5">
-              <h2 class="text-xs uppercase tracking-wider text-stone-500">Systemic Risks</h2>
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {detail.broadRead.systemicRisks.map((r) => (
-                  <div key={r.title} class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-5 space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-sm font-medium">{r.title}</span>
-                      <span
-                        class={`text-[11px] uppercase px-2 py-0.5 rounded-full ${
-                          r.severity === "high"
-                            ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                            : r.severity === "medium"
-                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                              : "bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-400"
-                        }`}
-                      >
-                        {r.severity}
-                      </span>
-                    </div>
-                    <p class="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">{r.summary}</p>
-                    {r.areas.length > 0 && (
-                      <div class="flex flex-wrap gap-1.5 pt-1">
-                        {r.areas.map((a) => (
-                          <span key={a} class="text-[11px] font-mono rounded-full bg-stone-200/70 dark:bg-stone-800 px-2 py-0.5">
-                            {a}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {detail.broadRead.topPriorities.length > 0 && (
-            <div class="space-y-2.5">
-              <h2 class="text-xs uppercase tracking-wider text-stone-500">Top Priorities</h2>
-              <div class="space-y-2">
-                {detail.broadRead.topPriorities.map((p) => (
-                  <div key={p.title} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 flex items-start justify-between gap-4">
-                    <div class="space-y-0.5">
-                      <div class="text-sm font-medium">{p.title}</div>
-                      <div class="text-xs text-stone-600 dark:text-stone-400">{p.why}</div>
-                    </div>
-                    {p.batchId && (
-                      <span class="text-xs font-mono shrink-0 rounded-full bg-stone-200/70 dark:bg-stone-800 px-2.5 py-1">
-                        {p.batchId}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {detail.broadRead.e2eGaps.length > 0 && (
-            <div class="space-y-2.5">
-              <h2 class="text-xs uppercase tracking-wider text-stone-500">Cross-Area E2E Gaps</h2>
-              <div class="space-y-2">
-                {detail.broadRead.e2eGaps.map((g) => (
-                  <div key={g.flow} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 space-y-1">
-                    <div class="text-sm font-medium">{g.flow}</div>
-                    <div class="text-xs text-stone-600 dark:text-stone-400">{g.gap}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {detail.broadRead.wheels.length > 0 && (
-            <div class="space-y-2.5">
-              <h2 class="text-xs uppercase tracking-wider text-stone-500">Library Swaps</h2>
-              <div class="space-y-2">
-                {detail.broadRead.wheels.map((w) => (
-                  <div key={w.what} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 text-xs space-y-1">
-                    <div class="text-sm font-medium">
-                      {w.what} → <span class="text-emerald-700 dark:text-emerald-300">{w.replaceWith}</span>
-                    </div>
-                    {w.paths.length > 0 && <div class="font-mono text-stone-500">{w.paths.join(", ")}</div>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
+        <BroadReadSection
+          broadRead={detail.broadRead}
+          broadMeta={detail.broadMeta}
+          markers={detail.staticDossier?.markers ?? []}
+        />
       )}
 
       {!loading && !detail?.broadRead && detail?.broadMarkdown && (
-        <section class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-6 space-y-2">
-          <h2 class="text-xs uppercase tracking-wider text-stone-500">Global Notes (Legacy Markdown)</h2>
+        <section class="rounded-2xl bg-[var(--surface-muted)] p-6 space-y-2">
+          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Global Notes (Legacy Markdown)</h2>
           <pre class="whitespace-pre-wrap font-sans text-sm leading-relaxed text-stone-700 dark:text-stone-300">
             {detail.broadMarkdown}
           </pre>
@@ -334,15 +256,15 @@ export function ReaderView({
 
       {!loading && packets.length > 0 && (
         <section class="space-y-3">
-          <h2 class="text-xs uppercase tracking-wider text-stone-500">Fix Batches ({packets.length})</h2>
+          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Fix Batches ({packets.length})</h2>
           <div class="space-y-3">
             {packets.map((p) => (
-              <div key={p.id} class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div key={p.id} class="rounded-2xl bg-[var(--surface-muted)] p-5 flex flex-wrap items-center justify-between gap-4">
                 <div class="space-y-1">
                   <div class="text-sm font-medium">
                     {p.id} · {p.area} · worst {p.worst} · +{p.projectedLift} passing
                   </div>
-                  <div class="text-xs text-stone-500 font-mono">
+                  <div class="text-xs text-[var(--fg-muted)] font-mono">
                     {p.files.slice(0, 4).join(", ")}
                     {p.files.length > 4 ? ` +${p.files.length - 4} more` : ""}
                   </div>
@@ -362,7 +284,7 @@ export function ReaderView({
 
       {!loading && detail?.staticDossier && (
         <section class="space-y-2">
-          <h2 class="text-xs uppercase tracking-wider text-stone-500">
+          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
             Static Engine ({detail.staticDossier.findings.length} findings)
           </h2>
           <div class="flex flex-wrap gap-2">

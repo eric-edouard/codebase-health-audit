@@ -69,6 +69,10 @@ export function App() {
   const [editingModels, setEditingModels] = useState(false);
   const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
   const [selectedAngles, setSelectedAngles] = useState<string[]>([]);
+  const [scopeSource, setScopeSource] = useState<"all" | "last" | "non-a" | "custom">("all");
+  const [prefilledScopeRunId, setPrefilledScopeRunId] = useState<string | null>(null);
+  const [includeBroad, setIncludeBroad] = useState(true);
+  const [broadTouched, setBroadTouched] = useState(false);
   const [staticOnly, setStaticOnly] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -196,6 +200,17 @@ export function App() {
     return () => es.close();
   }, [refreshRuns]);
 
+  const latestRepoRun = discovery ? runs.find((r) => r.repo === discovery.repoSlug) ?? null : null;
+  const isPartialScope = Boolean(
+    discovery &&
+      ((discovery.areas && selectedAreas.length > 0 && selectedAreas.length < discovery.areas.length) ||
+        (discovery.angles && selectedAngles.length > 0 && selectedAngles.length < discovery.angles.length)),
+  );
+
+  useEffect(() => {
+    if (!broadTouched) setIncludeBroad(!isPartialScope);
+  }, [isPartialScope, broadTouched]);
+
   useEffect(() => {
     if (!discovery || runs.length === 0) return;
     const lastWithModels = runs.find(
@@ -207,10 +222,25 @@ export function App() {
     if (prevA && prevB && knownIds.has(prevA) && knownIds.has(prevB)) {
       setScorerA(prevA);
       setScorerB(prevB);
-      setBroadModel(prevBroad && knownIds.has(prevBroad) ? prevBroad : "");
+      if (prevBroad && knownIds.has(prevBroad)) setBroadModel(prevBroad);
       setModelsSource("last");
     }
   }, [discovery, runs]);
+
+  useEffect(() => {
+    if (!discovery || !latestRepoRun?.scoredScope || prefilledScopeRunId === latestRepoRun.runId) return;
+    setPrefilledScopeRunId(latestRepoRun.runId);
+    const validAreas = latestRepoRun.scoredScope.areas.filter((a) => discovery.areas?.includes(a));
+    const validAngles = latestRepoRun.scoredScope.angles.filter((a) => discovery.angles?.includes(a));
+    const wasPartial =
+      (discovery.areas && validAreas.length > 0 && validAreas.length < discovery.areas.length) ||
+      (discovery.angles && validAngles.length > 0 && validAngles.length < discovery.angles.length);
+    if (wasPartial) {
+      setSelectedAreas(validAreas.length > 0 ? validAreas : (discovery.areas ?? []));
+      setSelectedAngles(validAngles.length > 0 ? validAngles : (discovery.angles ?? []));
+      setScopeSource("last");
+    }
+  }, [discovery, latestRepoRun, prefilledScopeRunId]);
 
   const warnings: string[] = [];
   if (!staticOnly && discovery) {
@@ -223,7 +253,7 @@ export function App() {
     if (mA?.tier === "fast" || mB?.tier === "fast") {
       warnings.push("Too low for primary scoring: pick Sonnet / Fable / GPT-6.1-Sol or above.");
     }
-    if (mBroad && mBroad.tier !== "top") {
+    if (includeBroad && mBroad && mBroad.tier !== "top") {
       warnings.push("Too low for Broad Read: pick Opus / Astra / Gemini-4-Neon (top tier).");
     }
   }
@@ -232,16 +262,24 @@ export function App() {
     setLaunching(true);
     setError(null);
     try {
+      const sendAreas =
+        discovery?.areas && selectedAreas.length > 0 && selectedAreas.length < discovery.areas.length
+          ? selectedAreas
+          : undefined;
+      const sendAngles =
+        discovery?.angles && selectedAngles.length > 0 && selectedAngles.length < discovery.angles.length
+          ? selectedAngles
+          : undefined;
       const res = await fetch("/api/runs", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           staticOnly,
-          areas: selectedAreas.length > 0 ? selectedAreas : undefined,
-          angles: selectedAngles.length > 0 ? selectedAngles : undefined,
+          areas: sendAreas,
+          angles: sendAngles,
           scorerA: staticOnly ? undefined : scorerA || undefined,
           scorerB: staticOnly ? undefined : scorerB || undefined,
-          broadModel: staticOnly ? null : broadModel || null,
+          broadModel: staticOnly || !includeBroad ? null : broadModel || null,
         }),
       });
       const data = (await res.json()) as { runId?: string; repoSlug?: string; streamUrl?: string; error?: string };
@@ -257,7 +295,7 @@ export function App() {
   };
 
   return (
-    <div class="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 transition-colors">
+    <div class="min-h-screen bg-[var(--surface)] text-[var(--fg)] transition-colors">
       <div class="fixed top-5 right-6 z-40 flex items-center gap-2">
         {liveRun && screen !== "running" && (
           <button
@@ -290,7 +328,7 @@ export function App() {
       {screen === "discovering" && (
         <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 space-y-6">
           <div class="space-y-2">
-            <div class="text-xs uppercase tracking-wider text-stone-500">System Check</div>
+            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">System Check</div>
             <h1 class="text-2xl font-medium tracking-tight">Identifying available harnesses & models…</h1>
           </div>
           {error && (
@@ -303,9 +341,9 @@ export function App() {
               const p = providers.find((item) => item.provider === name);
               const state = probing[name];
               return (
-                <div key={name} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 px-4 py-3 flex items-center justify-between text-sm">
+                <div key={name} class="rounded-xl bg-[var(--surface-muted)] px-4 py-3 flex items-center justify-between text-sm">
                   <span>{p?.displayName ?? name}</span>
-                  <span class="text-xs font-mono text-stone-500">
+                  <span class="text-xs font-mono text-[var(--fg-muted)]">
                     {p
                       ? p.installed
                         ? `ready · ${p.models.length} model(s)`
@@ -324,9 +362,9 @@ export function App() {
       {screen === "configure" && discovery && (
         <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 py-16 space-y-8">
           <div class="space-y-2">
-            <div class="text-xs uppercase tracking-wider text-stone-500">{discovery.repoSlug}</div>
+            <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">{discovery.repoSlug}</div>
             <h1 class="text-3xl font-medium tracking-tight">Configure Audit</h1>
-            <p class="text-sm text-stone-500">
+            <p class="text-sm text-[var(--fg-muted)]">
               {discovery.models.length} local model(s) detected across{" "}
               {discovery.providers.filter((p) => p.installed).length} installed harness(es).
             </p>
@@ -343,14 +381,34 @@ export function App() {
               <span>Static engine only (0 LLM tokens — linters + import graph)</span>
             </label>
 
+            {!staticOnly && (
+              <label class="flex items-center gap-3 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeBroad}
+                  onChange={(e) => {
+                    setBroadTouched(true);
+                    setIncludeBroad((e.target as HTMLInputElement).checked);
+                  }}
+                  class="rounded"
+                />
+                <span>
+                  Include Global Broad Read{" "}
+                  <span class="text-xs text-[var(--fg-muted)]">
+                    ({isPartialScope ? "recommended off for targeted runs" : "recommended for full runs"})
+                  </span>
+                </span>
+              </label>
+            )}
+
             {!staticOnly && !editingModels && (
-              <div class="rounded-2xl bg-stone-100/80 dark:bg-stone-900/80 p-4 flex items-center justify-between gap-4">
+              <div class="rounded-2xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-4">
                 <div class="space-y-1 min-w-0">
-                  <div class="text-xs uppercase tracking-wider text-stone-500">
+                  <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                     Models · {modelsSource === "last" ? "from last run" : "recommended"}
                   </div>
                   <div class="text-sm font-mono truncate">
-                    {[scorerA, scorerB, broadModel].filter(Boolean).join(" · ") || "None selected"}
+                    {[scorerA, scorerB, includeBroad ? broadModel : null].filter(Boolean).join(" · ") || "None selected"}
                   </div>
                 </div>
                 <button
@@ -366,7 +424,7 @@ export function App() {
             {!staticOnly && editingModels && (
               <div class="space-y-4 rounded-2xl bg-stone-100/60 dark:bg-stone-900/60 p-4">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs uppercase tracking-wider text-stone-500">Select Models</span>
+                  <span class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Select Models</span>
                   <button
                     type="button"
                     onClick={() => setEditingModels(false)}
@@ -381,7 +439,7 @@ export function App() {
                   { id: "model-broad", label: "Broad Read (Opus / Top Tier+)", value: broadModel, set: setBroadModel, minTier: "top" as const },
                 ].map((field) => (
                   <div key={field.id} class="space-y-1.5">
-                    <label for={field.id} class="text-xs uppercase tracking-wider text-stone-500">
+                    <label for={field.id} class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                       {field.label}
                     </label>
                     <select
@@ -414,8 +472,52 @@ export function App() {
 
             {discovery.areas && discovery.areas.length > 0 && (
               <div class="space-y-3 pt-1">
+                {latestRepoRun && (
+                  <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span class="text-[var(--fg-muted)] mr-1">
+                      Scope{scopeSource === "last" ? " · from last run" : ""}:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAreas(discovery.areas ?? []);
+                        setSelectedAngles(discovery.angles ?? []);
+                        setScopeSource("all");
+                      }}
+                      class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
+                    >
+                      All
+                    </button>
+                    {latestRepoRun.scoredScope && latestRepoRun.scoredScope.areas.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedAreas(latestRepoRun.scoredScope?.areas ?? discovery.areas ?? []);
+                          setSelectedAngles(latestRepoRun.scoredScope?.angles ?? discovery.angles ?? []);
+                          setScopeSource("last");
+                        }}
+                        class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
+                      >
+                        Last run
+                      </button>
+                    )}
+                    {latestRepoRun.nonAScope && latestRepoRun.nonAScope.areas.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedAreas(latestRepoRun.nonAScope?.areas ?? discovery.areas ?? []);
+                          setSelectedAngles(latestRepoRun.nonAScope?.angles ?? discovery.angles ?? []);
+                          setScopeSource("non-a");
+                        }}
+                        class="rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200 px-2.5 py-0.5 hover:bg-amber-500/25"
+                      >
+                        Non-A cells
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div class="space-y-1.5">
-                  <div class="text-xs uppercase tracking-wider text-stone-500">
+                  <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                     Areas ({selectedAreas.length}/{discovery.areas.length})
                   </div>
                   <div class="flex flex-wrap gap-1.5">
@@ -425,15 +527,16 @@ export function App() {
                         <button
                           key={area}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setScopeSource("custom");
                             setSelectedAreas((prev) =>
                               prev.includes(area) ? prev.filter((x) => x !== area) : [...prev, area],
-                            )
-                          }
+                            );
+                          }}
                           class={`px-3 py-1 rounded-full text-xs transition ${
                             active
                               ? "bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900"
-                              : "bg-stone-200/60 text-stone-500 dark:bg-stone-800/60 dark:text-stone-400"
+                              : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400"
                           }`}
                         >
                           {area}
@@ -445,7 +548,7 @@ export function App() {
 
                 {discovery.angles && discovery.angles.length > 0 && (
                   <div class="space-y-1.5">
-                    <div class="text-xs uppercase tracking-wider text-stone-500">
+                    <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
                       Angles ({selectedAngles.length}/{discovery.angles.length})
                     </div>
                     <div class="flex flex-wrap gap-1.5">
@@ -455,15 +558,16 @@ export function App() {
                           <button
                             key={angle}
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              setScopeSource("custom");
                               setSelectedAngles((prev) =>
                                 prev.includes(angle) ? prev.filter((x) => x !== angle) : [...prev, angle],
-                              )
-                            }
+                              );
+                            }}
                             class={`px-3 py-1 rounded-full text-xs transition ${
                               active
                                 ? "bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900"
-                                : "bg-stone-200/60 text-stone-500 dark:bg-stone-800/60 dark:text-stone-400"
+                                : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400"
                             }`}
                           >
                             {angle}

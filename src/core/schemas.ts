@@ -88,11 +88,20 @@ const StaticToolRunSchema = z.object({
 });
 export type StaticToolRun = z.infer<typeof StaticToolRunSchema>;
 
+const PonytailMarkerSchema = z.object({
+  file: z.string().min(1),
+  line: z.number().int().positive(),
+  note: z.string().min(1),
+  hasTrigger: z.boolean(),
+});
+export type PonytailMarker = z.infer<typeof PonytailMarkerSchema>;
+
 const StaticDossierSchema = z.object({
   generatedAt: z.string(),
   languages: z.array(z.string()),
   tools: z.array(StaticToolRunSchema),
   findings: z.array(StaticFindingSchema),
+  markers: z.array(PonytailMarkerSchema).default([]),
 });
 export type StaticDossier = z.infer<typeof StaticDossierSchema>;
 
@@ -119,13 +128,23 @@ const DefectSchema = z.object({
   text: z.string().min(1),
 });
 
+const CutTagSchema = z.enum(["delete", "yagni", "shrink", "native", "stdlib", "library"]);
+
+const CutCandidateSchema = z.object({
+  tag: CutTagSchema,
+  what: z.string().min(1),
+  replacement: z.string().min(1),
+  paths: z.array(z.string().min(1)).default([]),
+  estimatedLines: z.number().int().nonnegative().default(0),
+  estimatedDeps: z.number().int().default(0),
+});
+export type CutCandidate = z.infer<typeof CutCandidateSchema>;
+
 export const RawScoreSchema = z.object({
   area: z.string().min(1),
   grades: z.array(RawGradeSchema),
   defects: z.array(DefectSchema).default([]),
-  wheels: z
-    .array(z.object({ what: z.string(), category: z.string(), paths: z.array(z.string()) }))
-    .default([]),
+  cuts: z.array(CutCandidateSchema).default([]),
   conventions: z
     .array(z.object({ topic: z.string(), rule: z.string(), examples: z.string().default("") }))
     .default([]),
@@ -136,46 +155,75 @@ export const CheckerRulingsSchema = z.object({
   rulings: z.record(z.string(), z.boolean()),
 });
 
-export const BroadReadSchema = z.object({
-  headline: z.string().min(1),
-  systemicRisks: z
-    .array(
-      z.object({
-        title: z.string().min(1),
-        severity: z.enum(["high", "medium", "low"]),
-        areas: z.array(z.string()).default([]),
-        summary: z.string().min(1),
-      }),
-    )
-    .default([]),
-  topPriorities: z
-    .array(
-      z.object({
-        title: z.string().min(1),
-        why: z.string().min(1),
-        batchId: z.string().nullable().optional(),
-      }),
-    )
-    .default([]),
-  e2eGaps: z
-    .array(
-      z.object({
-        flow: z.string().min(1),
-        gap: z.string().min(1),
-        areas: z.array(z.string()).default([]),
-      }),
-    )
-    .default([]),
-  wheels: z
-    .array(
-      z.object({
-        what: z.string().min(1),
-        replaceWith: z.string().min(1),
-        paths: z.array(z.string()).default([]),
-      }),
-    )
-    .default([]),
+const OwnerDecisionCutSchema = CutCandidateSchema.extend({
+  writtenDecision: z.string().min(1),
 });
+
+const NetSavingsSchema = z.object({
+  cleanLines: z.number().int().nonnegative().default(0),
+  cleanDeps: z.number().int().default(0),
+  withDecisionsLines: z.number().int().nonnegative().default(0),
+  withDecisionsDeps: z.number().int().default(0),
+});
+
+export const BroadReadSchema = z
+  .object({
+    headline: z.string().min(1),
+    systemicRisks: z
+      .array(
+        z.object({
+          title: z.string().min(1),
+          severity: z.enum(["high", "medium", "low"]),
+          areas: z.array(z.string()).default([]),
+          summary: z.string().min(1),
+        }),
+      )
+      .default([]),
+    topPriorities: z
+      .array(
+        z.object({
+          title: z.string().min(1),
+          why: z.string().min(1),
+          batchId: z.string().nullable().optional(),
+        }),
+      )
+      .default([]),
+    e2eGaps: z
+      .array(
+        z.object({
+          flow: z.string().min(1),
+          gap: z.string().min(1),
+          areas: z.array(z.string()).default([]),
+        }),
+      )
+      .default([]),
+    cleanCuts: z.array(CutCandidateSchema).default([]),
+    needsOwnerDecision: z.array(OwnerDecisionCutSchema).default([]),
+    lookedAtAndKept: z.array(z.object({ subject: z.string().min(1), why: z.string().min(1) })).default([]),
+    netSavings: NetSavingsSchema.optional(),
+    limits: z.string().default(""),
+  })
+  .transform((raw) => {
+    const byLinesDesc = <T extends { estimatedLines: number; what: string }>(a: T, b: T) =>
+      b.estimatedLines - a.estimatedLines || a.what.localeCompare(b.what);
+    const cleanCuts = [...raw.cleanCuts].sort(byLinesDesc);
+    const needsOwnerDecision = [...raw.needsOwnerDecision].sort(byLinesDesc);
+    const cleanLines = cleanCuts.reduce((s, c) => s + c.estimatedLines, 0);
+    const cleanDeps = cleanCuts.reduce((s, c) => s + c.estimatedDeps, 0);
+    const decLines = needsOwnerDecision.reduce((s, c) => s + c.estimatedLines, 0);
+    const decDeps = needsOwnerDecision.reduce((s, c) => s + c.estimatedDeps, 0);
+    return {
+      ...raw,
+      cleanCuts,
+      needsOwnerDecision,
+      netSavings: {
+        cleanLines,
+        cleanDeps,
+        withDecisionsLines: cleanLines + decLines,
+        withDecisionsDeps: cleanDeps + decDeps,
+      },
+    };
+  });
 export type BroadRead = z.infer<typeof BroadReadSchema>;
 
 const FixPacketSchema = z.object({

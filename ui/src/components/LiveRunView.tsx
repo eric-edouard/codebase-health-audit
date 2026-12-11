@@ -21,7 +21,7 @@ interface ToolState {
 }
 
 const CELL_STATE_STYLE: Record<string, string> = {
-  queued: "bg-stone-200/60 text-stone-500 dark:bg-stone-800/60 dark:text-stone-400",
+  queued: "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400",
   "static-running": "bg-sky-500/15 text-sky-700 dark:text-sky-300 animate-pulse",
   "static-pass": "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
   "static-fail": "bg-rose-500/15 text-rose-700 dark:text-rose-300",
@@ -200,14 +200,14 @@ export function LiveRunView({
   return (
     <div class="max-w-5xl mx-auto py-12 px-6 space-y-10">
       <header class="space-y-2">
-        <div class="flex items-center gap-3 text-xs uppercase tracking-wider text-stone-500">
+        <div class="flex items-center gap-3 text-xs uppercase tracking-wider text-[var(--fg-muted)]">
           <span class="inline-block w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
           <span>{repoSlug}</span>
           <span>·</span>
           <span class="font-mono">{runId}</span>
         </div>
         <h1 class="text-2xl font-medium tracking-tight">{phaseDetail}</h1>
-        <p class="text-sm text-stone-500">
+        <p class="text-sm text-[var(--fg-muted)]">
           Phase: <span class="font-mono text-stone-700 dark:text-stone-300">{phase}</span>
           {graphInfo ? ` · ${graphInfo}` : ""}
           {doneSummary ? ` · ${doneSummary}` : ""}
@@ -219,13 +219,13 @@ export function LiveRunView({
 
       {toolList.length > 0 && (
         <section class="space-y-3">
-          <h2 class="text-xs uppercase tracking-wider text-stone-500">Static Linters</h2>
+          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Static Linters</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {toolList.map((t) => (
-              <div key={t.tool} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 space-y-1.5">
+              <div key={t.tool} class="rounded-xl bg-[var(--surface-muted)] p-4 space-y-1.5">
                 <div class="flex items-center justify-between">
                   <span class="font-medium text-sm">{t.tool}</span>
-                  <span class="text-xs font-mono text-stone-500">
+                  <span class="text-xs font-mono text-[var(--fg-muted)]">
                     {t.status === "running"
                       ? "running…"
                       : t.status === "skipped"
@@ -233,9 +233,9 @@ export function LiveRunView({
                         : `${t.findingCount ?? 0} hits · ${((t.durationMs ?? 0) / 1000).toFixed(1)}s`}
                   </span>
                 </div>
-                {t.reason && <div class="text-xs text-stone-500">{t.reason}</div>}
+                {t.reason && <div class="text-xs text-[var(--fg-muted)]">{t.reason}</div>}
                 {t.sampleFindings && t.sampleFindings.length > 0 && (
-                  <div class="text-[11px] font-mono text-stone-500 space-y-0.5 pt-1">
+                  <div class="text-[11px] font-mono text-[var(--fg-muted)] space-y-0.5 pt-1">
                     {t.sampleFindings.map((s) => (
                       <div key={s} class="truncate">{s}</div>
                     ))}
@@ -249,15 +249,15 @@ export function LiveRunView({
 
       {jobList.length > 0 && (
         <section class="space-y-3">
-          <h2 class="text-xs uppercase tracking-wider text-stone-500">Active Scorers & Checkers</h2>
+          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Active Scorers & Checkers</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {jobList.map((j) => (
-              <div key={j.key} class="rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-4 flex items-center justify-between gap-3">
+              <div key={j.key} class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-sm font-medium truncate">
-                    {j.key} <span class="text-xs font-normal text-stone-500">({j.model})</span>
+                    {j.key} <span class="text-xs font-normal text-[var(--fg-muted)]">({j.model})</span>
                   </div>
-                  <div class="text-xs text-stone-500 truncate">{j.detail}</div>
+                  <div class="text-xs text-[var(--fg-muted)] truncate">{j.detail}</div>
                 </div>
                 <span class="text-xs font-mono shrink-0 text-stone-600 dark:text-stone-400">{j.status}</span>
               </div>
@@ -268,11 +268,11 @@ export function LiveRunView({
 
       {areas.length > 0 && (
         <section class="space-y-3">
-          <h2 class="text-xs uppercase tracking-wider text-stone-500">Live Matrix</h2>
+          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Live Matrix</h2>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
               <thead>
-                <tr class="text-xs text-stone-500">
+                <tr class="text-xs text-[var(--fg-muted)]">
                   <th class="py-2 pr-4 font-normal">Area</th>
                   {angles.map((a) => (
                     <th key={a} class="py-2 px-2 font-normal text-center">{a}</th>
@@ -285,7 +285,7 @@ export function LiveRunView({
                     <td class="py-2.5 pr-4 text-sm font-medium">{area}</td>
                     {angles.map((angle) => {
                       const cell = cellList.find((c) => c.area === area && c.angle === angle);
-                      if (!cell) return <td key={angle} class="py-2 px-2 text-center text-stone-500 dark:text-stone-500">·</td>;
+                      if (!cell) return <td key={angle} class="py-2 px-2 text-center text-[var(--fg-muted)] dark:text-[var(--fg-muted)]">·</td>;
                       const displayGrade = cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}*` : cell.state);
                       return (
                         <td key={angle} class="py-2 px-2 text-center">
@@ -331,9 +331,9 @@ export function LiveRunView({
         </section>
       )}
 
-      <details class="text-xs text-stone-500">
+      <details class="text-xs text-[var(--fg-muted)]">
         <summary class="cursor-pointer select-none">Raw event stream ({eventLog.length} events)</summary>
-        <div class="mt-2 max-h-48 overflow-y-auto rounded-xl bg-stone-100/80 dark:bg-stone-900/80 p-3 font-mono space-y-1">
+        <div class="mt-2 max-h-48 overflow-y-auto rounded-xl bg-[var(--surface-muted)] p-3 font-mono space-y-1">
           {eventLog.map((e, i) => (
             <div key={`${e.at}-${i}`} class="truncate">
               {e.at.slice(11, 19)} {e.type} {JSON.stringify(e)}

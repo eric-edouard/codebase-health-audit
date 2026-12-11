@@ -75,10 +75,15 @@ program
   .option("--scorer-a <model>", "Exact model ID for Slot A scorer (must match a discovered local model)")
   .option("--scorer-b <model>", "Exact model ID for Slot B scorer (must match a discovered local model)")
   .option("--broad-model <model>", "Exact model ID for final Broad Read")
+  .option("--no-broad", "Skip the final Broad Read (useful for fast targeted re-audits)")
   .option("--effort <level>", "Override thinking effort (low|medium|high)")
   .option("--areas <list>", "Comma-separated area keys to audit (row filter)")
   .option("--angles <list>", "Comma-separated angle names to audit (column filter)")
   .option("--static-only", "Run only the ephemeral static engine (0 LLM tokens)")
+  .option(
+    "--skeptic-only",
+    "Re-run only the harsher/failing scorer from the previous run (fast iterative mode)",
+  )
   .option("--runs-dir <dir>", "Directory to store run artifacts")
   .option("--json", "Output summary as JSON")
   .action(
@@ -89,16 +94,22 @@ program
         scorerA?: string;
         scorerB?: string;
         broadModel?: string;
+        broad?: boolean;
         effort?: ThinkingEffort;
         areas?: string;
         angles?: string;
         staticOnly?: boolean;
+        skepticOnly?: boolean;
         runsDir?: string;
         json?: boolean;
       },
     ) => {
       const repo = resolve(repoArg);
-      const models = await resolveRunModels(opts);
+      const isPartial = Boolean(opts.areas || opts.angles);
+      const models = await resolveRunModels({
+        ...opts,
+        broadModel: opts.broad === false || (isPartial && !opts.broadModel) ? null : opts.broadModel,
+      });
 
       const mapFile = Bun.file(join(repo, "docs/health/map.json"));
       const map = (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
@@ -117,6 +128,7 @@ program
         ref: opts.ref,
         runsDir: opts.runsDir,
         staticOnly: opts.staticOnly,
+        skepticOnly: opts.skepticOnly,
         map,
         areas,
         angles,

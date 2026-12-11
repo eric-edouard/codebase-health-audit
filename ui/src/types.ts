@@ -33,7 +33,6 @@ export interface DiscoveryPayload {
     scorerB: { model: DiscoveredModel; effort: string };
     broad: { model: DiscoveredModel; effort: string } | null;
   } | null;
-  warnings: string[];
 }
 
 export interface RunListEntry {
@@ -47,6 +46,8 @@ export interface RunListEntry {
   counted: number;
   fixPacketCount: number;
   areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
+  scoredScope?: { areas: string[]; angles: string[] };
+  nonAScope?: { areas: string[]; angles: string[] };
 }
 
 interface Quote {
@@ -95,12 +96,37 @@ export interface StaticFinding {
   message: string;
 }
 
-interface BroadRead {
+export interface PonytailMarker {
+  file: string;
+  line: number;
+  note: string;
+  hasTrigger: boolean;
+}
+
+interface CutCandidate {
+  tag: "delete" | "yagni" | "shrink" | "native" | "stdlib" | "library";
+  what: string;
+  replacement: string;
+  paths: string[];
+  estimatedLines: number;
+  estimatedDeps: number;
+}
+
+export interface BroadRead {
   headline: string;
   systemicRisks: { title: string; severity: "high" | "medium" | "low"; areas: string[]; summary: string }[];
   topPriorities: { title: string; why: string; batchId?: string | null }[];
   e2eGaps: { flow: string; gap: string; areas: string[] }[];
-  wheels: { what: string; replaceWith: string; paths: string[] }[];
+  cleanCuts: CutCandidate[];
+  needsOwnerDecision: (CutCandidate & { writtenDecision: string })[];
+  lookedAtAndKept: { subject: string; why: string }[];
+  netSavings?: {
+    cleanLines: number;
+    cleanDeps: number;
+    withDecisionsLines: number;
+    withDecisionsDeps: number;
+  };
+  limits: string;
 }
 
 export interface RunDetail {
@@ -119,12 +145,19 @@ export interface RunDetail {
     languages: string[];
     tools: { tool: string; status: string; durationMs: number; findingCount: number; reason?: string }[];
     findings: StaticFinding[];
+    markers?: PonytailMarker[];
   } | null;
   graphSummary: {
     cycles: string[][];
     twoWayAreaPairs: { a: string; b: string; aToB: number; bToA: number }[];
   } | null;
   broadRead: BroadRead | null;
+  broadMeta?: {
+    carriedFromRunId?: string;
+    carriedFromSha?: string;
+    freshCount: number;
+    totalCount: number;
+  } | null;
   broadMarkdown: string | null;
 }
 

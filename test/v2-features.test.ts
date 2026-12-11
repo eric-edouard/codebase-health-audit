@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BroadReadSchema } from "../src/core/schemas";
 import { suitabilityWarnings } from "../src/discovery/tiers";
 import { evaluateStaticClauses } from "../src/engine/scoring";
 import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
@@ -13,6 +14,7 @@ import {
   parseFallowFindings,
   parseOxlintFindings,
 } from "../src/static/parsers";
+import { runStaticEngine } from "../src/static/tools";
 
 describe("v2 static tool Zod parsers", () => {
   test("parseBiomeFindings converts byte offsets to accurate 1-based line numbers", async () => {
@@ -221,6 +223,7 @@ describe("UI HTTP server security and static clause evaluation", () => {
         },
       ],
       findings: [],
+      markers: [],
     };
     const res = evaluateStaticClauses(map, dossier);
     expect(res["core-structure"]?.["biome-clean"]).toBe(true);
@@ -236,6 +239,82 @@ describe("UI HTTP server security and static clause evaluation", () => {
     const stderr = await new Response(proc.stderr).text();
     expect(code).not.toBe(0);
     expect(stderr.length).toBeGreaterThan(0);
-    expect(await Bun.file(join(process.cwd(), "ui/vite.config.ts")).exists()).toBe(true);
+    const build = Bun.spawn(["bun", "run", "ui:build"], {
+      cwd: process.cwd(),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(await build.exited).toBe(0);
+  });
+});
+
+describe("Ponytail cut ledger and debt-marker harvester", () => {
+  test("scanPonytailMarkers extracts 1-based lines and flags missing triggers", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-ponytail-"));
+    try {
+      await writeFile(
+        join(dir, "sample.txt"),
+        "const a = 1;\n// ponytail: global lock, split when throughput > 1k/s\n// ponytail: quick hack\n",
+      );
+      const dossier = await runStaticEngine(dir, ["sample.txt"]);
+      const markers = dossier.markers;
+      expect(markers).toHaveLength(2);
+      expect(markers[0]).toEqual({
+        file: "sample.txt",
+        line: 2,
+        note: "global lock, split when throughput > 1k/s",
+        hasTrigger: true,
+      });
+      expect(markers[1]?.line).toBe(3);
+      expect(markers[1]?.hasTrigger).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("finalizeBroadRead ranks cuts biggest-first, computes netSavings, and parses legacy broad.json", () => {
+    const legacy = BroadReadSchema.parse({ headline: "Old run" });
+    expect(legacy.cleanCuts).toEqual([]);
+    expect(legacy.needsOwnerDecision).toEqual([]);
+
+    const finalized = BroadReadSchema.parse({
+      headline: "Lean with two cuts",
+      cleanCuts: [
+        {
+          tag: "stdlib",
+          what: "hand-rolled escape",
+          replacement: "Bun.escapeHTML",
+          paths: ["a.ts"],
+          estimatedLines: 18,
+          estimatedDeps: 0,
+        },
+        {
+          tag: "delete",
+          what: "dead bench",
+          replacement: "nothing",
+          paths: ["b.ts"],
+          estimatedLines: 200,
+          estimatedDeps: -1,
+        },
+      ],
+      needsOwnerDecision: [
+        {
+          tag: "yagni",
+          what: "single backend interface",
+          replacement: "inline",
+          paths: ["c.ts"],
+          estimatedLines: 30,
+          estimatedDeps: 0,
+          writtenDecision: "comment in c.ts",
+        },
+      ],
+    });
+    expect(finalized.cleanCuts[0]?.what).toBe("dead bench");
+    expect(finalized.netSavings).toEqual({
+      cleanLines: 218,
+      cleanDeps: -1,
+      withDecisionsLines: 248,
+      withDecisionsDeps: -1,
+    });
   });
 });

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
 import { areaPassRatio, isPassing, ladder } from "../core/ladder";
 import { type MergedCriterion, mergeCriterion } from "../core/merge";
-import type { HealthMap, StaticDossier } from "../core/schemas";
+import type { CutCandidate, HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
 import {
   createWorktreeSnapshot,
@@ -29,7 +29,7 @@ import {
   runDualScorers,
   type ScoredSlotData,
 } from "./scoring";
-import { defaultRunsDir, resolveRepoSlug, type StoredScoreboard } from "./store";
+import { defaultRunsDir, loadLatestScoreboard, resolveRepoSlug, type StoredScoreboard } from "./store";
 
 interface RunOptions {
   repo: string;
@@ -37,6 +37,7 @@ interface RunOptions {
   runsDir?: string;
   runId?: string;
   staticOnly?: boolean;
+  skepticOnly?: boolean;
   maxTokensPerChunk?: number;
   map?: HealthMap;
   areas?: string[];
@@ -248,6 +249,47 @@ function emitSettledCellEvents(
   }
 }
 
+async function resolveSkepticPlan(runOpts: RunOptions): Promise<{
+  onlySlot?: "a" | "b";
+  prevBoard: StoredScoreboard | null;
+}> {
+  if (!runOpts.skepticOnly || !runOpts.map) return { prevBoard: null };
+  const prevBoard = await loadLatestScoreboard(
+    runOpts.runsDir ?? defaultRunsDir(),
+    runOpts.map.repo,
+    runOpts.runId,
+  );
+  if (!prevBoard) return { prevBoard: null };
+  const targetIds = new Set(runOpts.map.criteria.map((c) => c.id));
+  const relevant = prevBoard.criteria.filter((c) => targetIds.has(c.id));
+  const aFails = relevant.filter((c) => c.a?.grade !== "A").length;
+  const bFails = relevant.filter((c) => c.b?.grade !== "A").length;
+  const onlySlot = aFails > 0 && bFails === 0 ? "a" : bFails > 0 && aFails === 0 ? "b" : undefined;
+  return { onlySlot, prevBoard };
+}
+
+function hydrateCarriedSlot(
+  onlySlot: "a" | "b",
+  prevBoard: StoredScoreboard,
+  slotA: ScoredSlotData,
+  slotB: ScoredSlotData,
+): void {
+  const carriedTarget = onlySlot === "a" ? slotB : slotA;
+  const carriedKey = onlySlot === "a" ? "b" : "a";
+  for (const c of prevBoard.criteria) {
+    const prevSlot = c[carriedKey];
+    if (prevSlot && !carriedTarget.byCriterion.has(c.id)) {
+      carriedTarget.byCriterion.set(c.id, {
+        id: c.id,
+        checks: prevSlot.answers,
+        rows: [],
+        why: prevSlot.why,
+        fix: prevSlot.fix,
+      });
+    }
+  }
+}
+
 async function runLlmStages(opts: {
   runOpts: RunOptions;
   tasks: readonly AreaChunkTask[];
@@ -256,27 +298,32 @@ async function runLlmStages(opts: {
   runDir: string;
   events: EventLog;
 }): Promise<{ slotA: ScoredSlotData; slotB: ScoredSlotData; rulings: Record<string, boolean> }> {
-  const empty: ScoredSlotData = { byCriterion: new Map(), defects: [], wheels: [] };
+  const empty: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
   const { scorerA, scorerB, staticOnly, map } = opts.runOpts;
   if (staticOnly || !scorerA || !scorerB || opts.tasks.length === 0) {
     return { slotA: empty, slotB: empty, rulings: {} };
   }
 
+  const { onlySlot, prevBoard } = await resolveSkepticPlan(opts.runOpts);
   opts.events.emit({
     type: "phase.changed",
     at: new Date().toISOString(),
     phase: "scoring",
-    detail: `Scoring ${opts.tasks.length} area chunk(s) with ${scorerA.model.id} & ${scorerB.model.id}`,
+    detail: onlySlot
+      ? `Skeptic-only re-check (${opts.tasks.length} chunk(s)) with ${onlySlot === "a" ? scorerA.model.id : scorerB.model.id}`
+      : `Scoring ${opts.tasks.length} area chunk(s) with ${scorerA.model.id} & ${scorerB.model.id}`,
   });
 
   const { slotA, slotB } = await runDualScorers({
     tasks: opts.tasks,
     scorerA,
     scorerB,
+    onlySlot,
     srcDir: opts.srcDir,
     runDir: opts.runDir,
     events: opts.events,
   });
+  if (onlySlot && prevBoard) hydrateCarriedSlot(onlySlot, prevBoard, slotA, slotB);
 
   const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {});
   let rulings: Record<string, boolean> = {};
@@ -327,6 +374,35 @@ function buildDisputedClaims(
   return claims;
 }
 
+function dedupeCuts(cuts: readonly CutCandidate[]): CutCandidate[] {
+  const seen = new Map<string, CutCandidate>();
+  for (const c of cuts) {
+    const key = `${c.tag}\0${c.paths.join(",")}\0${c.what.toLowerCase().trim()}`;
+    const prev = seen.get(key);
+    if (!prev || c.estimatedLines > prev.estimatedLines) seen.set(key, c);
+  }
+  return [...seen.values()].sort((a, b) => b.estimatedLines - a.estimatedLines);
+}
+
+async function carryForwardUntouched(
+  merged: readonly MergedCriterion[],
+  runsDir: string,
+  slug: string,
+  runId: string,
+  isPartial: boolean,
+  fullMap?: HealthMap,
+): Promise<MergedCriterion[]> {
+  if (!isPartial) return [...merged];
+  const prev = await loadLatestScoreboard(runsDir, slug, runId);
+  if (!prev) return [...merged];
+  const freshIds = new Set(merged.map((c) => c.id));
+  const validIds = fullMap ? new Set(fullMap.criteria.map((c) => c.id)) : null;
+  const carried = prev.criteria
+    .filter((c) => !freshIds.has(c.id) && (!validIds || validIds.has(c.id)))
+    .map((c) => ({ ...c, trend: "carried" as const }));
+  return [...merged, ...carried];
+}
+
 async function writeScoreboardArtifacts(opts: {
   runId: string;
   slug: string;
@@ -338,8 +414,11 @@ async function writeScoreboardArtifacts(opts: {
   callersByFile: Record<string, string[]>;
 }): Promise<{ passing: number; counted: number; fixPacketCount: number; scoreboardJson: string }> {
   const { runOpts, merged } = opts;
+  const areaKeys = [
+    ...new Set([...(runOpts.map?.areas.map((a) => a.key) ?? []), ...merged.map((c) => c.area)]),
+  ];
   const areaStats = Object.fromEntries(
-    (runOpts.map?.areas ?? []).map((a) => [a.key, areaPassRatio(merged.filter((c) => c.area === a.key))]),
+    areaKeys.map((key) => [key, areaPassRatio(merged.filter((c) => c.area === key))]),
   );
   const counted = merged.filter((c) => c.counted);
   const passing = counted.filter((c) => isPassing(c.grade)).length;
@@ -383,6 +462,8 @@ async function finalizeScoreboard(opts: {
   runOpts: RunOptions;
   merged: readonly MergedCriterion[];
   unruled: readonly string[];
+  cuts: readonly CutCandidate[];
+  markers: readonly PonytailMarker[];
   callersByFile: Record<string, string[]>;
   events: EventLog;
   startedAt: number;
@@ -403,6 +484,8 @@ async function finalizeScoreboard(opts: {
       srcDir: opts.srcDir,
       runDir: opts.runDir,
       dossierJson: scoreboardJson,
+      cuts: opts.cuts,
+      markers: opts.markers,
       events,
     });
   }
@@ -595,6 +678,14 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       events,
     });
     const { merged, unruled } = mergeAllCriteria(activeMap, staticByCriterion, slotA, slotB, rulings);
+    const fullMerged = await carryForwardUntouched(
+      merged,
+      opts.runsDir ?? defaultRunsDir(),
+      slug,
+      runId,
+      Boolean(opts.areas?.length || opts.angles?.length),
+      opts.map,
+    );
     const totals = await finalizeScoreboard({
       runId,
       slug,
@@ -603,13 +694,14 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       runDir,
       srcDir,
       runOpts: effectiveOpts,
-      merged,
+      merged: fullMerged,
       unruled,
+      cuts: dedupeCuts([...slotA.cuts, ...slotB.cuts]),
+      markers: staticDossier.markers,
       callersByFile: graphSummary.callersByFile,
       events,
       startedAt,
     });
-
     return {
       runId,
       repoSlug: slug,
