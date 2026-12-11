@@ -40,6 +40,7 @@ function MatrixCell({
         class: clauseDotClass(passed),
       }))}
       title={isCarried ? `${c.question} (carried from previous run)` : c.question}
+      settleKey={c.grade ?? "?"}
       muted={isCarried}
       emphasized={hasCarried && !isCarried}
       defect={c.defects.some((d) => d.confirmed)}
@@ -96,10 +97,7 @@ function FixBatchesSection({
       <h2 class="section-label">Fix Batches ({packets.length})</h2>
       <div class="space-y-3">
         {packets.map((p) => (
-          <div
-            key={p.id}
-            class="rounded-2xl bg-[var(--surface-muted)] p-5 flex flex-wrap items-center justify-between gap-4"
-          >
+          <div key={p.id} class="glass p-5 flex flex-wrap items-center justify-between gap-4">
             <div class="space-y-1">
               <div class="text-sm font-medium">
                 {p.id} · {p.area} · worst {p.worst} · +{p.projectedLift} passing
@@ -112,7 +110,7 @@ function FixBatchesSection({
             <button
               type="button"
               onClick={() => onCopy(p)}
-              class="rounded-full bg-stone-200/80 dark:bg-stone-800 px-4 py-1.5 text-xs font-medium hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
+              class="bg-stone-200/80 dark:bg-stone-800 px-4 py-1.5 text-xs font-medium hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
             >
               {copiedId === p.id ? "Copied" : "Copy Agent Fix Packet"}
             </button>
@@ -131,9 +129,9 @@ function StaticSummarySection({ dossier }: { dossier: NonNullable<RunDetail["sta
         {dossier.tools.map((t) => (
           <span
             key={t.tool}
-            class="rounded-full bg-stone-100 dark:bg-stone-900 px-3 py-1 text-xs text-stone-600 dark:text-stone-400"
+            class="bg-stone-100 dark:bg-stone-900 px-3 py-1 text-xs text-stone-600 dark:text-stone-400"
           >
-            {t.tool}:{" "}
+            {t.tool}:{""}
             {t.status === "skipped" ? "skipped" : `${t.findingCount} (${(t.durationMs / 1000).toFixed(1)}s)`}
           </span>
         ))}
@@ -229,7 +227,7 @@ function RunTimeline({
             stroke="currentColor"
             stroke-width="1.5"
             vector-effect="non-scaling-stroke"
-            class="text-stone-300 dark:text-stone-700"
+            class="text-live-400/60"
           />
         </svg>
         {series.map((r, i) => {
@@ -249,10 +247,10 @@ function RunTimeline({
               style={{ left: `${x(i)}%`, top: `${y(r)}%` }}
             >
               <span
-                class={`block rounded-full transition duration-200 group-hover:scale-150 ${
+                class={`block transition duration-200 group-hover:scale-150 ${
                   active
-                    ? "w-3 h-3 bg-[var(--fg)] ring-4 ring-stone-300/60 dark:ring-stone-700/60"
-                    : "w-2 h-2 bg-stone-400 dark:bg-stone-500"
+                    ? "w-3.5 h-3.5 bg-live-500 ring-4 ring-live-500/25"
+                    : "w-2 h-2 bg-live-300 dark:bg-live-400/70"
                 }`}
               />
             </button>
@@ -296,7 +294,10 @@ function ReaderHeader({
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="space-y-2 animate-enter">
           <div class="section-label">{selectedRun ? selectedRun.repo : "Codebase Health"}</div>
-          <h1 class="text-4xl sm:text-5xl font-semibold tracking-[-0.035em] tabular-nums">
+          <h1
+            style={{ viewTransitionName: "hero" }}
+            class="text-4xl sm:text-5xl font-semibold tracking-[-0.035em] tabular-nums"
+          >
             {selectedRun ? (
               <>
                 {selectedRun.passing}
@@ -340,7 +341,7 @@ function ReaderHeader({
                 <span
                   title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
                 >
-                  {formatTokens(usage.inputTokens + usage.cachedInputTokens)} in ·{" "}
+                  {formatTokens(usage.inputTokens + usage.cachedInputTokens)} in ·{""}
                   {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
                 </span>
               )}
@@ -352,16 +353,16 @@ function ReaderHeader({
             <button
               type="button"
               onClick={onOpenLiveRun}
-              class="rounded-full bg-live-500/12 text-live-700 dark:text-live-300 px-4 py-2 text-sm font-medium flex items-center gap-2 hover:bg-live-500/20 transition"
+              class="bg-live-500/12 text-live-700 dark:text-live-300 px-4 py-2 text-sm font-medium flex items-center gap-2 hover:bg-live-500/20 transition"
             >
-              <span class="w-1.5 h-1.5 rounded-full bg-live-500 animate-pulse" />
+              <span class="w-1.5 h-1.5 bg-live-500 animate-pulse" />
               Live · {activeRun.runId.slice(0, 16)}
             </button>
           )}
           <button
             type="button"
             onClick={onStartNewRun}
-            class="rounded-full bg-[var(--fg)] text-[var(--surface)] px-4 py-2 text-sm font-medium hover:opacity-85 active:scale-[0.98] transition"
+            class="bg-live-600 hover:bg-live-700 text-white px-4 py-2 text-sm font-medium active:scale-[0.98] transition"
           >
             New Audit
           </button>
@@ -414,7 +415,7 @@ export function ReaderView({
       />
 
       {loadError && (
-        <div class="rounded-xl bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs">
+        <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs">
           Failed to load run details: {loadError}
         </div>
       )}

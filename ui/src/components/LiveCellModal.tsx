@@ -57,7 +57,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
         ref={dialogRef}
         tabIndex={-1}
         style={{ viewTransitionName: "cell" }}
-        class="w-full max-w-2xl max-h-[88vh] overflow-y-auto overscroll-contain rounded-[28px] bg-[var(--surface-raised)] text-[var(--fg)] p-8 sm:p-10 shadow-[0_40px_120px_-30px_rgb(15_17_20/0.45)] space-y-7 focus-visible:outline-none"
+        class="w-full max-w-2xl max-h-[88vh] overflow-y-auto overscroll-contain bg-[var(--surface-raised)] text-[var(--fg)] p-8 sm:p-10 space-y-7 focus-visible:outline-none"
       >
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
@@ -69,14 +69,14 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
             </h2>
           </div>
           <div class="flex items-center gap-2">
-            <span class={`px-3 py-1 rounded-full text-xs font-mono ${stateBadgeClass}`}>
+            <span class={`px-3 py-1 text-xs font-mono ${stateBadgeClass}`}>
               {cell.grade ??
                 (cell.provisionalGrade ? `${cell.provisionalGrade}* · ${cell.state}` : cell.state)}
             </span>
             <button
               type="button"
               onClick={onClose}
-              class="px-3 py-1 rounded-full text-xs bg-stone-200/70 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700"
+              class="px-3 py-1 text-xs bg-stone-200/70 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700"
             >
               Close
             </button>
@@ -90,7 +90,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
               {cell.clauses.map((cl) => (
                 <div
                   key={cl.id}
-                  class="rounded-xl bg-stone-100/80 dark:bg-stone-800/60 px-4 py-2.5 flex items-center justify-between text-xs font-mono"
+                  class="bg-stone-100/80 dark:bg-stone-800/60 px-4 py-2.5 flex items-center justify-between text-xs font-mono"
                 >
                   <span>
                     <span class="text-stone-600 dark:text-stone-400 mr-2">[{cl.tier}]</span>
@@ -122,7 +122,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
               {areaJobs.map((j) => (
                 <div
                   key={j.key}
-                  class="rounded-xl bg-stone-100/80 dark:bg-stone-800/60 px-4 py-2.5 flex items-center justify-between text-xs"
+                  class="bg-stone-100/80 dark:bg-stone-800/60 px-4 py-2.5 flex items-center justify-between text-xs"
                 >
                   <span class="font-mono">
                     {j.key} <span class="text-[var(--fg-muted)]">({j.model})</span>
@@ -138,7 +138,7 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
 
         <div class="space-y-2">
           <div class="section-label">Live Events ({cellEvents.length})</div>
-          <div class="max-h-48 overflow-y-auto rounded-xl bg-stone-100/80 dark:bg-stone-950/60 p-3 font-mono text-[11px] text-stone-600 dark:text-stone-400 space-y-1">
+          <div class="max-h-48 overflow-y-auto bg-stone-100/80 dark:bg-stone-950/60 p-3 font-mono text-[11px] text-stone-600 dark:text-stone-400 space-y-1">
             {cellEvents.length === 0 ? (
               <div>Waiting for events on this cell…</div>
             ) : (

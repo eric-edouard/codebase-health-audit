@@ -28,7 +28,7 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
         ref={dialogRef}
         tabIndex={-1}
         style={{ viewTransitionName: "cell" }}
-        class="w-full max-w-4xl max-h-[88vh] overflow-y-auto overscroll-contain rounded-[28px] bg-[var(--surface-raised)] text-[var(--fg)] p-8 sm:p-10 shadow-[0_40px_120px_-30px_rgb(15_17_20/0.45)] space-y-7 focus-visible:outline-none"
+        class="w-full max-w-4xl max-h-[88vh] overflow-y-auto overscroll-contain bg-[var(--surface-raised)] text-[var(--fg)] p-8 sm:p-10 space-y-7 focus-visible:outline-none"
       >
         <div class="flex items-start justify-between gap-6">
           <div class="space-y-1.5 min-w-0 flex-1">
@@ -45,14 +45,14 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
           </div>
           <div class="flex items-center gap-3">
             <span
-              class={`w-12 h-12 rounded-[14px] inline-flex items-center justify-center text-xl font-semibold ${gradeClass}`}
+              class={`w-12 h-12 inline-flex items-center justify-center text-xl font-semibold ${gradeClass}`}
             >
               {criterion.grade ?? "?"}
             </span>
             <button
               type="button"
               onClick={onClose}
-              class="px-3 py-1.5 rounded-full text-xs text-[var(--fg)] bg-stone-200/70 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 transition"
+              class="px-3 py-1.5 text-xs text-[var(--fg)] bg-stone-200/70 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 transition"
             >
               Close
             </button>
@@ -66,11 +66,11 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
               const failing = criterion.failingClauses.find((f) => f.id === clauseId);
               const quotes = criterion.quotesByClause[clauseId] ?? [];
               return (
-                <div key={clauseId} class="rounded-xl bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-2">
+                <div key={clauseId} class="bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-2">
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-mono text-xs">{clauseId}</span>
                     <span
-                      class={`text-xs px-2 py-0.5 rounded-full ${
+                      class={`text-xs px-2 py-0.5 ${
                         passed === true
                           ? "bg-good-500/15 text-good-700 dark:text-good-300"
                           : passed === false
@@ -87,7 +87,7 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
                       {quotes.map((q, idx) => (
                         <div
                           key={`${q.file}-${idx}`}
-                          class="text-xs font-mono bg-stone-200/60 dark:bg-stone-950/60 rounded-lg p-2.5"
+                          class="text-xs font-mono bg-stone-200/60 dark:bg-stone-950/60 p-2.5"
                         >
                           <div class="text-[var(--fg-muted)] mb-1">
                             {q.file}
@@ -107,14 +107,14 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
         {(criterion.a || criterion.b) && (
           <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
             {criterion.a && (
-              <div class="rounded-xl bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-1.5">
+              <div class="bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-1.5">
                 <div class="section-label">Slot A · {criterion.a.grade ?? "—"}</div>
                 <p class="text-sm text-stone-700 dark:text-stone-300">{criterion.a.why}</p>
                 {criterion.a.fix && <p class="text-xs text-[var(--fg-muted)]">Fix: {criterion.a.fix}</p>}
               </div>
             )}
             {criterion.b && (
-              <div class="rounded-xl bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-1.5">
+              <div class="bg-stone-100/80 dark:bg-stone-800/60 p-4 space-y-1.5">
                 <div class="section-label">Slot B · {criterion.b.grade ?? "—"}</div>
                 <p class="text-sm text-stone-700 dark:text-stone-300">{criterion.b.why}</p>
                 {criterion.b.fix && <p class="text-xs text-[var(--fg-muted)]">Fix: {criterion.b.fix}</p>}
@@ -130,11 +130,12 @@ export function CellModal({ criterion, staticFindings, onClose }: CellModalProps
               {staticFindings.slice(0, 12).map((f, i) => (
                 <div
                   key={`${f.file}-${f.line}-${i}`}
-                  class="rounded-lg bg-stone-100/80 dark:bg-stone-800/60 px-3 py-2 text-xs"
+                  class="bg-stone-100/80 dark:bg-stone-800/60 px-3 py-2 text-xs"
                 >
                   <span class="font-mono text-[var(--fg-muted)]">
                     [{f.tool}/{f.rule}] {f.file}:{f.line}
-                  </span>{" "}
+                  </span>
+                  {""}
                   <span class="text-stone-800 dark:text-stone-200">{f.message}</span>
                 </div>
               ))}

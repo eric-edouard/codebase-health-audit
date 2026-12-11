@@ -43,6 +43,56 @@ function writeUrlNav(nav: UrlNavState, replace = false): void {
   else window.history.pushState(null, "", target);
 }
 
+function ProviderRow({
+  index,
+  name,
+  provider: p,
+  probing,
+}: {
+  index: number;
+  name: string;
+  provider: DiscoveredProvider | undefined;
+  probing: boolean;
+}) {
+  const label = p
+    ? p.installed
+      ? `ready · ${p.models.length} model(s)`
+      : "not installed"
+    : probing
+      ? "probing…"
+      : "waiting…";
+  return (
+    <div
+      style={{ "--i": index }}
+      class={`animate-enter px-5 py-4 flex items-center justify-between text-[15px] transition-colors duration-500 ${
+        p?.installed ? "bg-[var(--surface-raised)]" : "bg-[var(--surface-muted)]"
+      }`}
+    >
+      <span class="font-medium flex items-center gap-3">
+        <span
+          class={`w-5 h-5 inline-flex items-center justify-center text-[11px] text-white ${
+            p?.installed
+              ? "bg-good-500 animate-pop"
+              : p
+                ? "bg-stone-300 dark:bg-stone-700"
+                : "bg-live-500/25 animate-pulse"
+          }`}
+        >
+          {p?.installed ? "✓" : ""}
+        </span>
+        {p?.displayName ?? name}
+      </span>
+      <span
+        class={`text-sm tabular-nums ${p?.installed ? "text-good-600 dark:text-good-300" : "text-[var(--fg-muted)]"} ${
+          p ? "" : "animate-pulse"
+        }`}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
 function DiscoveringView({
   probing,
   providers,
@@ -56,51 +106,32 @@ function DiscoveringView({
   return (
     <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 space-y-8">
       <div class="space-y-3 animate-enter">
-        <div class="section-label flex items-center gap-2">
-          <span class="w-1.5 h-1.5 rounded-full bg-live-500 animate-pulse" />
+        <div style={{ viewTransitionName: "eyebrow" }} class="section-label flex items-center gap-2">
+          <span class="w-1.5 h-1.5 bg-live-500 animate-pulse" />
           System Check
         </div>
-        <h1 class="text-4xl font-semibold tracking-[-0.035em] text-balance">
+        <h1
+          style={{ viewTransitionName: "hero" }}
+          class="text-4xl font-semibold tracking-[-0.035em] text-balance"
+        >
           Identifying available harnesses & models…
         </h1>
       </div>
       {error && (
-        <div class="rounded-xl bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs font-mono whitespace-pre-wrap">
+        <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs font-mono whitespace-pre-wrap">
           {error}
         </div>
       )}
       <div class="space-y-2">
-        {names.map((name, i) => {
-          const p = providers.find((item) => item.provider === name);
-          const state = probing[name];
-          const label = p
-            ? p.installed
-              ? `ready · ${p.models.length} model(s)`
-              : "not installed"
-            : state === "probing"
-              ? "probing…"
-              : "waiting…";
-          return (
-            <div
-              key={name}
-              style={{ "--i": i }}
-              class={`animate-enter rounded-2xl px-5 py-4 flex items-center justify-between text-[15px] transition-colors duration-500 ${
-                p?.installed
-                  ? "bg-[var(--surface-raised)] shadow-[0_8px_30px_-12px_rgb(15_17_20/0.12)]"
-                  : "bg-[var(--surface-muted)]"
-              }`}
-            >
-              <span class="font-medium">{p?.displayName ?? name}</span>
-              <span
-                class={`text-sm tabular-nums ${p?.installed ? "text-good-600 dark:text-good-300" : "text-[var(--fg-muted)]"} ${
-                  p ? "" : "animate-pulse"
-                }`}
-              >
-                {label}
-              </span>
-            </div>
-          );
-        })}
+        {names.map((name, i) => (
+          <ProviderRow
+            key={name}
+            index={i}
+            name={name}
+            provider={providers.find((item) => item.provider === name)}
+            probing={probing[name] === "probing"}
+          />
+        ))}
       </div>
     </main>
   );
@@ -129,9 +160,9 @@ function TopNav({
         <button
           type="button"
           onClick={onOpenLive}
-          class="rounded-full bg-live-500/12 text-live-700 dark:text-live-300 px-3.5 py-1.5 text-sm font-medium flex items-center gap-2 hover:bg-live-500/20 transition"
+          class="bg-live-500/12 text-live-700 dark:text-live-300 px-3.5 py-1.5 text-sm font-medium flex items-center gap-2 hover:bg-live-500/20 transition"
         >
-          <span class="w-1.5 h-1.5 rounded-full bg-live-500 animate-pulse" />
+          <span class="w-1.5 h-1.5 bg-live-500 animate-pulse" />
           Live Run
         </button>
       )}
@@ -139,7 +170,7 @@ function TopNav({
         <button
           type="button"
           onClick={onOpenRuns}
-          class="rounded-full px-3.5 py-1.5 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition"
+          class="px-3.5 py-1.5 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition"
         >
           Previous Runs ({runsCount})
         </button>
@@ -147,7 +178,7 @@ function TopNav({
       <button
         type="button"
         onClick={onToggleDark}
-        class="rounded-full px-3.5 py-1.5 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition"
+        class="px-3.5 py-1.5 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition"
       >
         {dark ? "Light" : "Dark"}
       </button>

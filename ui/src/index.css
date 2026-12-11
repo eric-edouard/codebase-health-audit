@@ -19,40 +19,51 @@
   --color-stone-900: #181b20;
   --color-stone-950: #0f1114;
 
-  --color-good-50: #eef7f7;
-  --color-good-100: #d5ecec;
-  --color-good-200: #afd9da;
-  --color-good-300: #7fc0c2;
-  --color-good-400: #4fa2a6;
-  --color-good-500: #2e8489;
-  --color-good-600: #216a70;
-  --color-good-700: #1c5559;
-  --color-good-800: #18444a;
-  --color-good-900: #13363a;
-
-  --color-warn-50: #fbf5ea;
-  --color-warn-100: #f5e7c9;
-  --color-warn-200: #edd29a;
-  --color-warn-300: #e2b76a;
-  --color-warn-400: #d49b45;
-  --color-warn-500: #bf7f2c;
-  --color-warn-600: #9c6322;
-  --color-warn-700: #7a4c1d;
-  --color-warn-800: #5c3a18;
-  --color-warn-900: #432b13;
-
-  --color-bad-100: #f6dcd2;
-  --color-bad-200: #edb9a6;
-  --color-bad-300: #e08e73;
-  --color-bad-400: #d06a4b;
-  --color-bad-500: #b9502f;
-  --color-bad-600: #9a3f25;
-  --color-bad-700: #7c3220;
-
-  --color-live-300: #a7bce6;
-  --color-live-400: #7d97d4;
-  --color-live-500: #5473bd;
-  --color-live-700: #33508f;
+  /* Semantic hues map onto Tailwind's vivid scales: good = emerald, warn = amber, bad = rose, live = indigo. */
+  --color-good-50: var(--color-emerald-50);
+  --color-good-100: var(--color-emerald-100);
+  --color-good-200: var(--color-emerald-200);
+  --color-good-300: var(--color-emerald-300);
+  --color-good-400: var(--color-emerald-400);
+  --color-good-500: var(--color-emerald-500);
+  --color-good-600: var(--color-emerald-600);
+  --color-good-700: var(--color-emerald-700);
+  --color-good-800: var(--color-emerald-800);
+  --color-good-900: var(--color-emerald-900);
+  --color-good-950: var(--color-emerald-950);
+  --color-warn-50: var(--color-amber-50);
+  --color-warn-100: var(--color-amber-100);
+  --color-warn-200: var(--color-amber-200);
+  --color-warn-300: var(--color-amber-300);
+  --color-warn-400: var(--color-amber-400);
+  --color-warn-500: var(--color-amber-500);
+  --color-warn-600: var(--color-amber-600);
+  --color-warn-700: var(--color-amber-700);
+  --color-warn-800: var(--color-amber-800);
+  --color-warn-900: var(--color-amber-900);
+  --color-warn-950: var(--color-amber-950);
+  --color-bad-50: var(--color-rose-50);
+  --color-bad-100: var(--color-rose-100);
+  --color-bad-200: var(--color-rose-200);
+  --color-bad-300: var(--color-rose-300);
+  --color-bad-400: var(--color-rose-400);
+  --color-bad-500: var(--color-rose-500);
+  --color-bad-600: var(--color-rose-600);
+  --color-bad-700: var(--color-rose-700);
+  --color-bad-800: var(--color-rose-800);
+  --color-bad-900: var(--color-rose-900);
+  --color-bad-950: var(--color-rose-950);
+  --color-live-50: var(--color-indigo-50);
+  --color-live-100: var(--color-indigo-100);
+  --color-live-200: var(--color-indigo-200);
+  --color-live-300: var(--color-indigo-300);
+  --color-live-400: var(--color-indigo-400);
+  --color-live-500: var(--color-indigo-500);
+  --color-live-600: var(--color-indigo-600);
+  --color-live-700: var(--color-indigo-700);
+  --color-live-800: var(--color-indigo-800);
+  --color-live-900: var(--color-indigo-900);
+  --color-live-950: var(--color-indigo-950);
 }
 
 :root {
@@ -83,6 +94,11 @@
     outline: 2px solid var(--color-live-500);
     outline-offset: 2px;
   }
+}
+
+/* Flat tonal panel: no border, no radius, no shadow. */
+@utility glass {
+  background-color: var(--surface-raised);
 }
 
 @utility section-label {
@@ -128,7 +144,41 @@
   animation-delay: calc(var(--i, 0) * 70ms);
 }
 @utility animate-settle {
-  animation: settle 0.45s var(--ease-out);
+  animation: settle 0.5s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+@keyframes drift {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-2px);
+  }
+  80% {
+    transform: translateX(1px);
+  }
+}
+@utility animate-drift {
+  animation: drift 0.5s var(--ease-out);
+}
+@keyframes pop {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.25);
+  }
+}
+@utility animate-pop {
+  animation: pop 0.45s var(--ease-out) both;
 }
 @utility live-shimmer {
   background-image: linear-gradient(
@@ -149,6 +199,11 @@
 }
 ::view-transition-new(root) {
   animation: 0.45s var(--ease-out) 0.05s both vt-in;
+}
+::view-transition-group(hero),
+::view-transition-group(eyebrow) {
+  animation-duration: 0.6s;
+  animation-timing-function: var(--ease-out);
 }
 ::view-transition-group(cell) {
   animation-duration: 0.42s;

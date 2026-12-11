@@ -23,8 +23,12 @@ function ModelSelectField({
   providers: DiscoveryPayload["providers"];
   onChange: (value: string) => void;
 }) {
+  const selected = providers.flatMap((p) => p.models).find((m) => m.id === value);
+  const selectedTooLow = selected
+    ? isModelBelowFloor(selected, minTier === "top" ? "broad" : "scorer")
+    : false;
   return (
-    <div class="space-y-1.5">
+    <div class="space-y-1.5 animate-enter" style={{ "--i": minTier === "top" ? 2 : 1 }}>
       <label for={id} class="section-label">
         {label}
       </label>
@@ -32,7 +36,10 @@ function ModelSelectField({
         id={id}
         value={value}
         onChange={(e) => onChange((e.target as HTMLSelectElement).value)}
-        class="w-full rounded-xl bg-[var(--surface-raised)] px-4 py-3 text-sm"
+        key={value}
+        class={`w-full bg-[var(--surface-raised)] px-4 py-3 text-sm transition-shadow ${
+          selectedTooLow ? "animate-drift ring-2 ring-warn-400" : ""
+        }`}
       >
         <option value="">None</option>
         {providers
@@ -79,9 +86,9 @@ function ScopeChips({
               key={item}
               type="button"
               onClick={() => onToggle(item)}
-              class={`px-3 py-1.5 rounded-full text-[13px] transition duration-200 active:scale-95 ${
+              class={`px-3 py-1.5 text-[13px] transition duration-200 active:scale-95 ${
                 active
-                  ? "bg-[var(--fg)] text-[var(--surface)]"
+                  ? "bg-live-500 text-white"
                   : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400"
               }`}
             >
@@ -126,7 +133,7 @@ function ScopeSection({
           <button
             type="button"
             onClick={() => onPreset("all", allAreas, allAngles)}
-            class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
+            class="bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
           >
             All
           </button>
@@ -140,7 +147,7 @@ function ScopeSection({
                   latestRepoRun.scoredScope?.angles ?? allAngles,
                 )
               }
-              class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
+              class="bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
             >
               Last run
             </button>
@@ -155,7 +162,7 @@ function ScopeSection({
                   latestRepoRun.nonAScope?.angles ?? allAngles,
                 )
               }
-              class="rounded-full bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 hover:bg-warn-500/25"
+              class="bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 hover:bg-warn-500/25"
             >
               Non-A cells
             </button>
@@ -227,6 +234,7 @@ function ModelSection({
   onScorerA,
   onScorerB,
   onBroad,
+  warnings,
 }: {
   discovery: DiscoveryPayload;
   scorerA: string;
@@ -239,37 +247,68 @@ function ModelSection({
   onScorerA: (v: string) => void;
   onScorerB: (v: string) => void;
   onBroad: (v: string) => void;
+  warnings: string[];
 }) {
+  const warningList = warnings.length > 0 && (
+    <div class="bg-warn-400/15 text-warn-800 dark:text-warn-200 px-4 py-3 text-xs space-y-1 animate-enter">
+      {warnings.map((w) => (
+        <div key={w} class="flex gap-2">
+          <span aria-hidden="true">⚠</span>
+          {w}
+        </div>
+      ))}
+    </div>
+  );
   if (!editingModels) {
     return (
-      <div class="rounded-2xl bg-[var(--surface-muted)] p-5 flex items-center justify-between gap-4">
-        <div class="space-y-1 min-w-0">
-          <div class="section-label">
-            Models · {modelsSource === "last" ? "from last run" : "recommended"}
+      <div class="space-y-2">
+        <div class="glass p-5 flex items-center justify-between gap-4">
+          <div class="space-y-1 min-w-0">
+            <div class="section-label">
+              Models · {modelsSource === "last" ? "from last run" : "recommended"}
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              {(
+                [
+                  ["A", scorerA],
+                  ["B", scorerB],
+                  ["Broad", includeBroad ? broadModel : ""],
+                ] as const
+              )
+                .filter(([, m]) => m)
+                .map(([slot, m], i) => (
+                  <span
+                    key={slot}
+                    style={{ "--i": i }}
+                    class="animate-enter inline-flex items-center gap-1.5 bg-live-500/10 text-live-700 dark:text-live-300 pl-1 pr-3 py-1 text-xs font-medium"
+                  >
+                    <span class="bg-live-500 text-white px-1.5 py-px text-[10px] font-semibold">{slot}</span>
+                    {m.split("::").pop()}
+                  </span>
+                ))}
+              {!scorerA && !scorerB && <span class="text-sm">None selected</span>}
+            </div>
           </div>
-          <div class="text-sm font-mono truncate">
-            {[scorerA, scorerB, includeBroad ? broadModel : null].filter(Boolean).join(" · ") ||
-              "None selected"}
-          </div>
+          <button
+            type="button"
+            onClick={() => onEditToggle(true)}
+            class="shrink-0 bg-stone-200/80 dark:bg-stone-800 px-3.5 py-1.5 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
+          >
+            Change models
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => onEditToggle(true)}
-          class="shrink-0 rounded-full bg-stone-200/80 dark:bg-stone-800 px-3.5 py-1.5 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
-        >
-          Change models
-        </button>
+        {warningList}
       </div>
     );
   }
   return (
-    <div class="space-y-4 rounded-2xl bg-stone-100/60 dark:bg-stone-900/60 p-4">
+    <div class="space-y-4 glass p-5 animate-enter">
       <div class="flex items-center justify-between">
         <span class="section-label">Select Models</span>
         <button
           type="button"
           onClick={() => onEditToggle(false)}
-          class="rounded-full bg-stone-200/80 dark:bg-stone-800 px-3 py-1 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
+          class="bg-stone-200/80 dark:bg-stone-800 px-3 py-1 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
         >
           Done
         </button>
@@ -298,6 +337,7 @@ function ModelSection({
         providers={discovery.providers}
         onChange={onBroad}
       />
+      {warningList}
     </div>
   );
 }
@@ -426,10 +466,14 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
   return (
     <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 py-16 space-y-8">
       <div class="space-y-3 animate-enter">
-        <div class="section-label">{discovery.repoSlug}</div>
-        <h1 class="text-4xl font-semibold tracking-[-0.035em]">Configure Audit</h1>
+        <div style={{ viewTransitionName: "eyebrow" }} class="section-label">
+          {discovery.repoSlug}
+        </div>
+        <h1 style={{ viewTransitionName: "hero" }} class="text-4xl font-semibold tracking-[-0.035em]">
+          Configure Audit
+        </h1>
         <p class="text-sm text-[var(--fg-muted)]">
-          {discovery.models.length} local model(s) detected across{" "}
+          {discovery.models.length} local model(s) detected across{""}
           {discovery.providers.filter((p) => p.installed).length} installed harness(es).
         </p>
       </div>
@@ -439,7 +483,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             type="checkbox"
             checked={f.staticOnly}
             onChange={(e) => f.setStaticOnly((e.target as HTMLInputElement).checked)}
-            class="rounded"
+            class=""
           />
           <span>Static engine only (0 LLM tokens — linters + import graph)</span>
         </label>
@@ -452,10 +496,10 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
                 f.setBroadTouched(true);
                 f.setIncludeBroad((e.target as HTMLInputElement).checked);
               }}
-              class="rounded"
+              class=""
             />
             <span>
-              Include Global Broad Read{" "}
+              Include Global Broad Read{""}
               <span class="text-xs text-[var(--fg-muted)]">
                 ({f.isPartial ? "recommended off for targeted runs" : "recommended for full runs"})
               </span>
@@ -475,6 +519,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             onScorerA={f.setScorerA}
             onScorerB={f.setScorerB}
             onBroad={f.setBroadModel}
+            warnings={warnings}
           />
         )}
         <ScopeSection
@@ -497,23 +542,14 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             f.setSelectedAngles((p) => toggleItem(p, g));
           }}
         />
-        {warnings.length > 0 && (
-          <div class="rounded-xl bg-warn-500/10 text-warn-800 dark:text-warn-200 p-4 text-xs space-y-1">
-            {warnings.map((w) => (
-              <div key={w}>{w}</div>
-            ))}
-          </div>
-        )}
-        {error && (
-          <div class="rounded-xl bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-xs">{error}</div>
-        )}
+        {error && <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-xs">{error}</div>}
       </div>
       <button
         type="button"
         disabled={launching}
         onClick={() => void startAudit()}
         style={{ "--i": 2 }}
-        class="animate-enter group w-full rounded-full bg-[var(--fg)] text-[var(--surface)] py-5 text-base font-semibold flex items-center justify-center gap-3 shadow-[0_18px_40px_-18px_rgb(15_17_20/0.55)] hover:-translate-y-0.5 hover:shadow-[0_24px_50px_-20px_rgb(15_17_20/0.6)] active:translate-y-0 active:scale-[0.99] disabled:opacity-60 transition duration-300"
+        class="animate-enter group w-full bg-live-600 hover:bg-live-700 text-white py-5 text-base font-semibold flex items-center justify-center gap-3 hover: active:translate-y-0 active:scale-[0.99] disabled:opacity-60 transition duration-300"
       >
         <svg
           viewBox="0 0 16 16"

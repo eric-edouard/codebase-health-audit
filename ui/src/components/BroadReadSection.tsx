@@ -49,15 +49,13 @@ function CutItem({
 }) {
   return (
     <div
-      class={`rounded-xl p-4 flex items-start justify-between gap-4 ${
+      class={`p-4 flex items-start justify-between gap-4 ${
         writtenDecision ? "bg-warn-500/10" : "bg-[var(--surface-muted)]"
       }`}
     >
       <div class="space-y-1 min-w-0">
         <div class="flex flex-wrap items-center gap-2 text-sm">
-          <span class={`text-[11px] font-mono px-2 py-0.5 rounded-full ${TAG_STYLE[cut.tag] ?? ""}`}>
-            {cut.tag}:
-          </span>
+          <span class={`text-[11px] font-mono px-2 py-0.5 ${TAG_STYLE[cut.tag] ?? ""}`}>{cut.tag}:</span>
           <span class="font-medium">{cut.what}</span>
           <span class="text-xs font-mono text-[var(--fg-muted)]">
             -{cut.estimatedLines} lines{formatDepDelta(cut.estimatedDeps)}
@@ -75,7 +73,7 @@ function CutItem({
         <button
           type="button"
           onClick={onCopy}
-          class="shrink-0 rounded-full bg-stone-200/80 dark:bg-stone-800 px-3 py-1 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
+          class="shrink-0 bg-stone-200/80 dark:bg-stone-800 px-3 py-1 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
         >
           {copied ? "Copied" : "Copy cut"}
         </button>
@@ -97,11 +95,11 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
 
   return (
     <section class={`space-y-6 ${isCarried ? "opacity-75" : ""}`}>
-      <div class="rounded-2xl bg-[var(--surface-muted)] p-6 space-y-2">
+      <div class="glass p-6 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="section-label">Global Read</div>
           {broadMeta && (
-            <span class="rounded-full bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 text-[11px] font-mono">
+            <span class="bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 text-[11px] font-mono">
               {broadMeta.carriedFromRunId
                 ? `Carried from ${(broadMeta.carriedFromSha ?? broadMeta.carriedFromRunId).slice(0, 8)} · ${broadMeta.freshCount} cell(s) updated since`
                 : `Scoped to ${broadMeta.freshCount}/${broadMeta.totalCount} cells`}
@@ -111,11 +109,11 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
         <p class="text-lg font-medium tracking-tight">{broadRead.headline}</p>
         {net && (net.cleanLines > 0 || net.withDecisionsLines > 0) && (
           <div class="pt-1 flex flex-wrap gap-2 text-xs font-mono">
-            <span class="rounded-full bg-good-500/15 text-good-700 dark:text-good-300 px-3 py-1">
+            <span class="bg-good-500/15 text-good-700 dark:text-good-300 px-3 py-1">
               clean cuts: -{net.cleanLines} lines{formatDepDelta(net.cleanDeps)}
             </span>
             {net.withDecisionsLines > net.cleanLines && (
-              <span class="rounded-full bg-warn-500/15 text-warn-700 dark:text-warn-300 px-3 py-1">
+              <span class="bg-warn-500/15 text-warn-700 dark:text-warn-300 px-3 py-1">
                 with owner decisions: -{net.withDecisionsLines} lines{formatDepDelta(net.withDecisionsDeps)}
               </span>
             )}
@@ -128,11 +126,11 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           <h2 class="section-label">Systemic Risks</h2>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             {broadRead.systemicRisks.map((r) => (
-              <div key={r.title} class="rounded-2xl bg-[var(--surface-muted)] p-5 space-y-2">
+              <div key={r.title} class="glass p-5 space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-sm font-medium">{r.title}</span>
                   <span
-                    class={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                    class={`text-[11px] font-medium px-2 py-0.5 ${
                       r.severity === "high"
                         ? "bg-bad-500/15 text-bad-700 dark:text-bad-300"
                         : r.severity === "medium"
@@ -149,7 +147,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
                     {r.areas.map((a) => (
                       <span
                         key={a}
-                        class="text-[11px] font-mono rounded-full bg-stone-200/70 dark:bg-stone-800 px-2 py-0.5"
+                        class="text-[11px] font-mono bg-stone-200/70 dark:bg-stone-800 px-2 py-0.5"
                       >
                         {a}
                       </span>
@@ -167,16 +165,13 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           <h2 class="section-label">Top Priorities</h2>
           <div class="space-y-2">
             {broadRead.topPriorities.map((p) => (
-              <div
-                key={p.title}
-                class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-start justify-between gap-4"
-              >
+              <div key={p.title} class="glass p-4 flex items-start justify-between gap-4">
                 <div class="space-y-0.5">
                   <div class="text-sm font-medium">{p.title}</div>
                   <div class="text-xs text-[var(--fg-muted)]">{p.why}</div>
                 </div>
                 {p.batchId && (
-                  <span class="text-xs font-mono shrink-0 rounded-full bg-stone-200/70 dark:bg-stone-800 px-2.5 py-1">
+                  <span class="text-xs font-mono shrink-0 bg-stone-200/70 dark:bg-stone-800 px-2.5 py-1">
                     {p.batchId}
                   </span>
                 )}
@@ -216,7 +211,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           <h2 class="section-label">Cross-Area E2E Gaps</h2>
           <div class="space-y-2">
             {broadRead.e2eGaps.map((g) => (
-              <div key={g.flow} class="rounded-xl bg-[var(--surface-muted)] p-4 space-y-1">
+              <div key={g.flow} class="glass p-4 space-y-1">
                 <div class="text-sm font-medium">{g.flow}</div>
                 <div class="text-xs text-[var(--fg-muted)]">{g.gap}</div>
               </div>
@@ -226,7 +221,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
       )}
 
       {(broadRead.lookedAtAndKept.length > 0 || broadRead.limits) && (
-        <div class="rounded-xl bg-stone-100/60 dark:bg-stone-900/60 p-4 space-y-2 text-xs text-[var(--fg-muted)]">
+        <div class="glass p-4 space-y-2 text-xs text-[var(--fg-muted)]">
           {broadRead.lookedAtAndKept.length > 0 && (
             <div class="space-y-1">
               <div class="section-label">Looked At & Kept</div>
@@ -244,20 +239,21 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
       {markers.length > 0 && (
         <div class="space-y-2">
           <h2 class="section-label">
-            Ponytail Debt Markers ({markers.length} · {markers.filter((m) => !m.hasTrigger).length}{" "}
+            Ponytail Debt Markers ({markers.length} · {markers.filter((m) => !m.hasTrigger).length}
+            {""}
             no-trigger)
           </h2>
           <div class="space-y-1.5">
             {markers.map((m) => (
               <div
                 key={`${m.file}:${m.line}`}
-                class="rounded-xl bg-[var(--surface-muted)] px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                class="glass px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
               >
                 <span class="font-mono truncate">
                   {m.file}:{m.line} — {m.note}
                 </span>
                 {!m.hasTrigger && (
-                  <span class="shrink-0 rounded-full bg-bad-500/15 text-bad-700 dark:text-bad-300 px-2 py-0.5 text-[10px] font-mono">
+                  <span class="shrink-0 bg-bad-500/15 text-bad-700 dark:text-bad-300 px-2 py-0.5 text-[10px] font-mono">
                     no-trigger
                   </span>
                 )}

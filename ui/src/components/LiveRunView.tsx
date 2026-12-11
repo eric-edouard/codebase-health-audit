@@ -105,22 +105,27 @@ function ProgressBar({ elapsedMs, expectedMs }: { elapsedMs: number; expectedMs:
     : `${Math.round(elapsedMs / 1000)}s / ~${Math.round(expectedMs / 1000)}s`;
   return (
     <div class="space-y-1.5">
-      <div class="relative h-1 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden">
+      <div class="relative h-1.5 w-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
         {overtime ? (
-          <div class="absolute inset-y-0 w-2/5 rounded-full bg-live-500 animate-indeterminate" />
+          <div class="absolute inset-y-0 w-2/5 bg-warn-400 animate-indeterminate" />
         ) : (
           <div
-            class="h-full rounded-full bg-live-500 transition-[width] duration-1000 ease-linear"
+            class="h-full bg-live-500 transition-[width] duration-1000 ease-linear"
             style={{ width: `${pct}%` }}
           />
         )}
       </div>
-      <div class="text-xs tabular-nums text-[var(--fg-muted)]">{label}</div>
+      <div
+        class={`text-xs tabular-nums transition-colors ${overtime ? "text-warn-600 dark:text-warn-300" : "text-[var(--fg-muted)]"}`}
+      >
+        {label}
+      </div>
     </div>
   );
 }
 
-type JobItem = ReturnType<typeof initialLiveState>["jobs"][string];
+type LiveState = ReturnType<typeof initialLiveState>;
+type JobItem = LiveState["jobs"][string];
 
 function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: number }) {
   if (jobList.length === 0) return null;
@@ -128,10 +133,10 @@ function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: numb
     <section class="space-y-3">
       <h2 class="section-label">Active Scorers & Checkers</h2>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {jobList.map((j) => {
+        {jobList.map((j, i) => {
           const running = j.status === "running" || j.status === "retrying";
           return (
-            <div key={j.key} class="rounded-2xl bg-[var(--surface-muted)] p-4 space-y-3 animate-enter">
+            <div key={j.key} style={{ "--i": i }} class="glass p-4 space-y-3 animate-enter">
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-sm font-medium truncate">
@@ -150,14 +155,49 @@ function ActiveJobsSection({ jobList, nowMs }: { jobList: JobItem[]; nowMs: numb
                   {j.usage.cachedInputTokens > 0
                     ? ` · ${formatTokens(j.usage.cachedInputTokens)} cached`
                     : ""}
-                  {" · "}
-                  {formatTokens(j.usage.outputTokens)} out ·{" "}
+                  {" ·"}
+                  {formatTokens(j.usage.outputTokens)} out ·{""}
                   {formatCostUsd(j.usage.costUsd, j.usage.estimated)}
                 </div>
               )}
             </div>
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string][] }) {
+  if (toolList.length === 0) return null;
+  return (
+    <section class="space-y-3">
+      <h2 class="section-label">Static Linters</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {toolList.map((t, i) => (
+          <div key={t.tool} style={{ "--i": i }} class="glass p-4 space-y-1.5 animate-enter">
+            <div class="flex items-center justify-between">
+              <span class="font-medium text-sm">{t.tool}</span>
+              <span class="text-xs font-mono text-[var(--fg-muted)]">
+                {t.status === "running"
+                  ? "running…"
+                  : t.status === "skipped"
+                    ? "skipped"
+                    : `${t.findingCount ?? 0} hits · ${((t.durationMs ?? 0) / 1000).toFixed(1)}s`}
+              </span>
+            </div>
+            {t.reason && <div class="text-xs text-[var(--fg-muted)]">{t.reason}</div>}
+            {t.sampleFindings && t.sampleFindings.length > 0 && (
+              <div class="text-[11px] font-mono text-[var(--fg-muted)] space-y-0.5 pt-1">
+                {t.sampleFindings.map((s) => (
+                  <div key={s} class="truncate">
+                    {s}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
       </div>
     </section>
   );
@@ -233,12 +273,16 @@ export function LiveRunView({
     <div class="max-w-5xl mx-auto py-12 px-6 space-y-10">
       <header class="space-y-3">
         <div class="flex items-center gap-3 section-label">
-          <span class="inline-block w-2 h-2 rounded-full bg-live-500 animate-pulse" />
+          <span class="inline-block w-2 h-2 bg-live-500 animate-pulse" />
           <span>{repoSlug}</span>
           <span>·</span>
           <span class="font-mono">{runId}</span>
         </div>
-        <h1 key={phaseDetail} class="text-3xl font-semibold tracking-[-0.03em] animate-enter">
+        <h1
+          key={phaseDetail}
+          style={{ viewTransitionName: "hero" }}
+          class="text-3xl font-semibold tracking-[-0.03em] animate-enter"
+        >
           {phaseDetail}
         </h1>
         <p class="text-sm text-[var(--fg-muted)]">
@@ -253,52 +297,20 @@ export function LiveRunView({
             expectedMs={live.estimates?.totalMs ?? Math.max(60_000, jobList.length * 45_000)}
           />
         )}
-        {runError && (
-          <div class="rounded-xl bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-sm">{runError}</div>
-        )}
+        {runError && <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-sm">{runError}</div>}
       </header>
-
-      {toolList.length > 0 && (
-        <section class="space-y-3">
-          <h2 class="section-label">Static Linters</h2>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {toolList.map((t) => (
-              <div key={t.tool} class="rounded-2xl bg-[var(--surface-muted)] p-4 space-y-1.5 animate-enter">
-                <div class="flex items-center justify-between">
-                  <span class="font-medium text-sm">{t.tool}</span>
-                  <span class="text-xs font-mono text-[var(--fg-muted)]">
-                    {t.status === "running"
-                      ? "running…"
-                      : t.status === "skipped"
-                        ? "skipped"
-                        : `${t.findingCount ?? 0} hits · ${((t.durationMs ?? 0) / 1000).toFixed(1)}s`}
-                  </span>
-                </div>
-                {t.reason && <div class="text-xs text-[var(--fg-muted)]">{t.reason}</div>}
-                {t.sampleFindings && t.sampleFindings.length > 0 && (
-                  <div class="text-[11px] font-mono text-[var(--fg-muted)] space-y-0.5 pt-1">
-                    {t.sampleFindings.map((s) => (
-                      <div key={s} class="truncate">
-                        {s}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <ActiveJobsSection jobList={jobList} nowMs={nowMs} />
 
       {areas.length > 0 && (
         <LiveMatrixSection areas={areas} angles={angles} cellList={cellList} onSelectCell={onSelectCell} />
       )}
 
+      <ActiveJobsSection jobList={jobList} nowMs={nowMs} />
+
+      <StaticToolsSection toolList={toolList} />
+
       <details class="text-xs text-[var(--fg-muted)]">
         <summary class="cursor-pointer select-none">Raw event stream ({eventLog.length} events)</summary>
-        <div class="mt-2 max-h-48 overflow-y-auto rounded-xl bg-[var(--surface-muted)] p-3 font-mono space-y-1">
+        <div class="mt-2 max-h-48 overflow-y-auto glass p-3 font-mono space-y-1">
           {eventLog.map((e, i) => (
             <div key={`${e.at}-${i}`} class="truncate">
               {e.at.slice(11, 19)} {e.type} {JSON.stringify(e)}

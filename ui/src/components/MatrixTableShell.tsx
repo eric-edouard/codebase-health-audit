@@ -45,13 +45,13 @@ export function GradeTile({
       data-cell={cellId}
       onClick={onSelect}
       title={title}
-      class={`group inline-flex flex-col items-center gap-1 rounded-lg p-0.5 transition duration-300 ${
+      class={`group inline-flex flex-col items-center gap-1 p-0.5 transition duration-300 ${
         muted ? "opacity-35 saturate-50 hover:opacity-90 hover:saturate-100" : ""
       }`}
     >
       <span
         key={settleKey}
-        class={`relative w-8 h-8 rounded-[9px] text-[13px] font-semibold tabular-nums inline-flex items-center justify-center transition duration-200 ease-out group-hover:scale-110 group-hover:-translate-y-px group-active:scale-95 ${tone} ${
+        class={`relative w-8 h-8 text-[13px] font-semibold tabular-nums inline-flex items-center justify-center transition duration-200 ease-out group-hover:scale-110 group- group-active:scale-95 ${tone} ${
           settleKey ? "animate-settle" : ""
         } ${emphasized ? "ring-2 ring-offset-2 ring-offset-[var(--surface)] ring-stone-400/50 dark:ring-stone-500/60" : ""}`}
       >
@@ -59,14 +59,14 @@ export function GradeTile({
         {defect && (
           <span
             title="Confirmed defect"
-            class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-bad-500 ring-2 ring-[var(--surface)]"
+            class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-bad-500 ring-2 ring-[var(--surface)]"
           />
         )}
       </span>
       {dots.length > 0 && (
         <span class="flex items-center gap-[3px]">
           {dots.map((d) => (
-            <span key={d.id} title={d.title} class={`w-1.5 h-1.5 rounded-full ${d.class}`} />
+            <span key={d.id} title={d.title} class={`w-1.5 h-1.5 ${d.class}`} />
           ))}
         </span>
       )}
@@ -90,13 +90,13 @@ export function MatrixTableShell({ areas, angles, renderCell }: MatrixTableShell
           </tr>
         </thead>
         <tbody>
-          {areas.map((area) => (
+          {areas.map((area, row) => (
             <tr key={area} class="group/row">
               <td class="sticky left-0 z-10 bg-[var(--surface)] py-1 pr-4 text-sm font-medium whitespace-nowrap transition-colors group-hover/row:text-[var(--fg)] text-stone-700 dark:text-stone-300">
                 {area}
               </td>
-              {angles.map((angle) => (
-                <td key={angle} class="py-1 text-center align-top">
+              {angles.map((angle, col) => (
+                <td key={angle} class="py-1 text-center align-top" style={{ "--i": row + col }}>
                   {renderCell(area, angle) ?? (
                     <span class="inline-flex w-8 h-8 items-center justify-center text-stone-300 dark:text-stone-700">
                       ·

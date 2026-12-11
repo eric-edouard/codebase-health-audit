@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { Grade } from "../../src/core/schemas";
 
-// A/B share the calm teal; C-E step from sand to rust by lightness, so the ramp reads for colorblind eyes too.
+// A/B green, C-E amber to rose; letters always shown and A/E solid, so it reads without color too.
 const GRADE_STYLE: Record<Grade, string> = {
-  A: "bg-good-600 text-white dark:bg-good-500",
-  B: "bg-good-100 text-good-800 dark:bg-good-900 dark:text-good-200",
-  C: "bg-warn-100 text-warn-800 dark:bg-warn-900 dark:text-warn-200",
-  D: "bg-warn-300 text-warn-900 dark:bg-warn-700 dark:text-warn-100",
+  A: "bg-good-500 text-white",
+  B: "bg-good-100 text-good-800 dark:bg-good-500/20 dark:text-good-300",
+  C: "bg-warn-100 text-warn-800 dark:bg-warn-500/20 dark:text-warn-200",
+  D: "bg-orange-400 text-white dark:bg-orange-500",
   E: "bg-bad-500 text-white",
 };
 
@@ -15,7 +15,7 @@ export function gradeBadgeClass(grade: Grade | null): string {
 }
 
 export function clauseDotClass(status: "pass" | "fail" | "pending" | boolean | null): string {
-  if (status === "pass" || status === true) return "bg-good-400";
+  if (status === "pass" || status === true) return "bg-good-500";
   if (status === "fail" || status === false) return "bg-bad-500";
   return "bg-stone-300 dark:bg-stone-600";
 }
