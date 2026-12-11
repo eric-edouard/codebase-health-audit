@@ -1,0 +1,25 @@
+{
+  "name": "codebase-health-audit",
+  "version": "2.0.0-alpha.1",
+  "type": "module",
+  "bin": {
+    "codebase-health": "./src/cli/index.ts"
+  },
+  "scripts": {
+    "check": "bun run lint && bun run typecheck && bun run boundaries && bun test",
+    "lint": "biome check src test",
+    "typecheck": "tsc --noEmit",
+    "boundaries": "fallow dead-code && fallow dupes",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.0.0",
+    "@types/bun": "latest",
+    "fallow": "^3.56.0",
+    "typescript": "^5.8.2"
+  }
+}
