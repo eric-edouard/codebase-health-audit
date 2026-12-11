@@ -16,6 +16,7 @@ import {
   resolveRepoSlug,
 } from "../engine/store";
 import { startUiServer } from "../server/index";
+import { shouldIncludeBroadByDefault } from "../shared/policy";
 import type { EffortLevel as ThinkingEffort } from "../shared/types";
 import { runCommand } from "../static/exec";
 
@@ -107,7 +108,8 @@ program
     ) => {
       const repo = resolve(repoArg);
       const isPartial = Boolean(opts.areas || opts.angles);
-      const wantBroad = opts.broad === false ? false : Boolean(opts.broadModel) || !isPartial;
+      const wantBroad =
+        opts.broad === false ? false : Boolean(opts.broadModel) || shouldIncludeBroadByDefault(isPartial);
       const models = await resolveRunModels({
         ...opts,
         broadModel: wantBroad ? opts.broadModel : null,

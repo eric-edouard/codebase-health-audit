@@ -5,6 +5,7 @@ import { allFailingClauses, areaPassRatio, criterionHash, ladder, worstGrade } f
 import { mergeCriterion } from "../src/core/merge";
 import { dedupeQuotes, extractQuotesByClause, findQuoteLine } from "../src/core/quotes";
 import type { Criterion } from "../src/core/schemas";
+import { estimateCostUsd } from "../src/core/usage";
 import { formatFixPacketMarkdown } from "../src/shared/policy";
 
 const LABELS = { A: "best", B: "pass", C: "partial", D: "missing", E: "absent" } as const;
@@ -212,5 +213,36 @@ describe("core/quotes edge cases", () => {
     };
     expect(criterionHash({ ...base, checks: [...CHECKS].reverse() })).toBe(criterionHash(base));
     expect(AuditEventSchema.safeParse({ type: "run.failed", at: "", error: "x" }).success).toBe(false);
+    expect(
+      estimateCostUsd("claude-opus-5-5", {
+        inputTokens: 1_000_000,
+        cachedInputTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+      }),
+    ).toBe(15);
+
+    const unruled = mergeCriterion({
+      criterion: base,
+      staticAnswers: {},
+      rawA: {
+        id: "core-test",
+        checks: { d: true, c: true, b: false, a: true },
+        rows: [{ file: "src/a.ts", verdict: "problem", clause: "b", text: "bad()" }],
+        why: "b fails",
+        fix: "fix",
+      },
+      rawB: {
+        id: "core-test",
+        checks: { d: true, c: true, b: true, a: true },
+        rows: [],
+        why: "ok",
+        fix: "",
+      },
+      rulings: {},
+      previousGrade: null,
+    });
+    expect(unruled.unruled).toEqual(["core-test|b|a"]);
+    expect(unruled.record.grade).toBeNull();
   });
 });

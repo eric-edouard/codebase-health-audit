@@ -10,6 +10,11 @@ export function clauseStateOf(value: boolean | null | undefined): ClauseState {
   return "pending";
 }
 
+/** Whether Broad Read is enabled by default for a full vs partial-scope audit. */
+export function shouldIncludeBroadByDefault(isPartial: boolean): boolean {
+  return !isPartial;
+}
+
 /** Whether a model's tier is below the recommended floor for a given audit role. */
 export function isModelBelowFloor(model: Pick<DiscoveredModel, "tier">, role: "scorer" | "broad"): boolean {
   return role === "broad" ? model.tier !== "top" : model.tier === "fast";

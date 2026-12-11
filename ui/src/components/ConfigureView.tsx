@@ -1,5 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
-import { isModelBelowFloor, suitabilityWarnings } from "../../../src/shared/policy";
+import {
+  isModelBelowFloor,
+  shouldIncludeBroadByDefault,
+  suitabilityWarnings,
+} from "../../../src/shared/policy";
 import type { DiscoveryPayload, RunListEntry } from "../../../src/shared/types";
 
 interface ConfigureViewProps {
@@ -353,7 +357,7 @@ function useConfigureForm(discovery: DiscoveryPayload, latestRepoRun: RunListEnt
   );
 
   useEffect(() => {
-    if (!broadTouched) setIncludeBroad(!isPartial);
+    if (!broadTouched) setIncludeBroad(shouldIncludeBroadByDefault(isPartial));
   }, [isPartial, broadTouched]);
 
   useEffect(() => {

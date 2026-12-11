@@ -7,7 +7,7 @@ import { extractImportEdges } from "../graph/edges";
 import { splitAreaIntoChunks } from "../graph/splitter";
 import { packForceFedPrompt } from "../llm/prompt-packer";
 import { runStaticEngine } from "../static/tools";
-import { buildWorkspaceSummary } from "../static/workspace";
+import { buildWorkspaceSummary } from "../static/workspace-tree";
 import type { EventLog } from "./events";
 import type { AreaChunkTask } from "./scoring";
 import { WORKSPACE_AREA } from "./workspace-area";

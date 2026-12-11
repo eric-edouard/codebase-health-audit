@@ -433,6 +433,10 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
     });
     throw err;
   } finally {
-    await removeWorktreeSnapshot(opts.repo, ctx.srcDir);
+    try {
+      await removeWorktreeSnapshot(opts.repo, ctx.srcDir);
+    } catch {
+      // best-effort snapshot cleanup after run completes
+    }
   }
 }

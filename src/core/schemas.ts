@@ -171,7 +171,7 @@ export const DefectSchema = z.object({
 
 export const RawScoreSchema = z.object({
   area: z.string().min(1),
-  grades: z.array(RawGradeSchema),
+  grades: z.array(RawGradeSchema).min(1),
   defects: z.array(DefectSchema).default([]),
   cuts: z.array(CutCandidateSchema).default([]),
   conventions: z

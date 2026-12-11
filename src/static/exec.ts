@@ -66,7 +66,7 @@ export function runCommandSync(
 }
 
 const SECRET_RE =
-  /(?:https?:\/\/[^/\s:@]+:[^/\s@]+@|Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9_-]{12,}|(?:api_?key|token|secret|password)\s*=\s*[^\s'"]+)/gi;
+  /(?:https?:\/\/[^/\s:@]+:[^/\s@]+@|(?:Bearer|Basic)\s+[A-Za-z0-9._+/=-]+|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]+|(?:api_?key|token|secret|password)\s*[:=]\s*["']?[^\s'",}]+["']?)/gi;
 
 function redactSecrets(text: string): string {
   return text.replace(SECRET_RE, "[REDACTED]");
