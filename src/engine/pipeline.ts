@@ -1,7 +1,7 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
-import { areaPassRatio, ladder } from "../core/ladder";
+import { areaPassRatio, isPassing, ladder } from "../core/ladder";
 import { type MergedCriterion, mergeCriterion } from "../core/merge";
 import type { HealthMap, StaticDossier } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
@@ -327,28 +327,22 @@ function buildDisputedClaims(
   return claims;
 }
 
-async function finalizeScoreboard(opts: {
+async function writeScoreboardArtifacts(opts: {
   runId: string;
   slug: string;
   sha: string;
   commitUrl: string | null;
   runDir: string;
-  srcDir: string;
   runOpts: RunOptions;
   merged: readonly MergedCriterion[];
-  unruled: readonly string[];
   callersByFile: Record<string, string[]>;
-  events: EventLog;
-  startedAt: number;
-}): Promise<{ passing: number; counted: number; fixPacketCount: number }> {
-  const { runOpts, merged, unruled, events } = opts;
-  emitSettledCellEvents(merged, runOpts.map, events);
-
+}): Promise<{ passing: number; counted: number; fixPacketCount: number; scoreboardJson: string }> {
+  const { runOpts, merged } = opts;
   const areaStats = Object.fromEntries(
     (runOpts.map?.areas ?? []).map((a) => [a.key, areaPassRatio(merged.filter((c) => c.area === a.key))]),
   );
   const counted = merged.filter((c) => c.counted);
-  const passing = counted.filter((c) => c.grade === "A" || c.grade === "B").length;
+  const passing = counted.filter((c) => isPassing(c.grade)).length;
   const packets = buildFixPackets(merged, runOpts.map?.hubs ?? [], opts.callersByFile);
 
   if (packets.length > 0) {
@@ -376,6 +370,26 @@ async function finalizeScoreboard(opts: {
   };
   const scoreboardJson = JSON.stringify(scoreboard, null, 2);
   await writeFile(join(opts.runDir, "scoreboard.json"), scoreboardJson);
+  return { passing, counted: counted.length, fixPacketCount: packets.length, scoreboardJson };
+}
+
+async function finalizeScoreboard(opts: {
+  runId: string;
+  slug: string;
+  sha: string;
+  commitUrl: string | null;
+  runDir: string;
+  srcDir: string;
+  runOpts: RunOptions;
+  merged: readonly MergedCriterion[];
+  unruled: readonly string[];
+  callersByFile: Record<string, string[]>;
+  events: EventLog;
+  startedAt: number;
+}): Promise<{ passing: number; counted: number; fixPacketCount: number }> {
+  const { runOpts, merged, unruled, events } = opts;
+  emitSettledCellEvents(merged, runOpts.map, events);
+  const { passing, counted, fixPacketCount, scoreboardJson } = await writeScoreboardArtifacts(opts);
 
   if (!runOpts.staticOnly && runOpts.broadModel) {
     events.emit({
@@ -404,13 +418,13 @@ async function finalizeScoreboard(opts: {
     type: "run.done",
     at: new Date().toISOString(),
     passing,
-    counted: counted.length,
+    counted,
     unruled: unruled.length,
-    fixPacketCount: packets.length,
+    fixPacketCount,
     durationMs,
   });
 
-  return { passing, counted: counted.length, fixPacketCount: packets.length };
+  return { passing, counted, fixPacketCount };
 }
 
 async function runStaticAndGraph(

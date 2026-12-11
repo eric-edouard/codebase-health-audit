@@ -260,7 +260,7 @@ export function App() {
   };
 
   return (
-    <div class="min-h-screen transition-colors">
+    <div class="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 transition-colors">
       <div class="fixed top-5 right-6 z-40 flex items-center gap-2">
         {liveRun && screen !== "running" && (
           <button

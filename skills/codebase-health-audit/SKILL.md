@@ -45,6 +45,19 @@ bun run src/cli/index.ts runs
 bun run src/cli/index.ts compare <repo-slug> <base-run-id> <head-run-id>
 ```
 
+## Guided Improvement Loop (Step-by-Step to B or A)
+
+When the user wants to iteratively improve a repo's health score:
+
+1. **Discover & configure (headless or UI):**
+   - Run `discover --json` and `runs --repo <slug> --json`.
+   - If a previous run exists, default to its models. Otherwise use your host's native question tool to pick **Scorer A**, **Scorer B (opposing provider)**, **Broad Read (top tier)** (showing recommended defaults and flagging too-low tiers), **Target grade** (`B` passing bar recommended, or `A`), and **Loop mode** (`Step-by-step Fix Packets` recommended vs `Full waves`).
+2. **Baseline full audit:** Run `audit <repo>` headless (or `ui` daemon + `wait` if watching live) to generate `scoreboard.json`, `broad.json`, and `batches/batch-01.md…`.
+3. **Iterate worst-first with one warm builder** (this thread or your host's native builder subagent — T3 `delegate_task`, Claude `Agent`, Codex `spawn_agent`):
+   - Feed `batch-01.md` (worst grade, highest projected lift) to the builder, commit the fix, and re-audit **only the touched scope** (`audit <repo> --areas <area> --angles <angles>`) to save ~10× tokens.
+   - Repeat per Fix Packet until every targeted cell reaches the target grade (`B` or `A`).
+4. **Final confirmation pass:** Run one full audit (all areas + Broad Read) to confirm the entire matrix meets the target with zero regressions.
+
 ## Exact-Match Model Routing
 
 Override models explicitly with `--scorer-a`, `--scorer-b`, `--broad-model`, and `--effort low|medium|high`.

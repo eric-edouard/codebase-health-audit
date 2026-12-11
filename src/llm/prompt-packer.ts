@@ -50,12 +50,20 @@ export async function packForceFedPrompt(opts: {
             fix: "concrete 1-line fix if any check is false, else empty string",
           },
         ],
-        defects: [],
-        wheels: [],
+        defects: [
+          {
+            criterion: "<criterion.id>",
+            harm: "concrete bug/risk description",
+            file: "relative/path/to/file.ts",
+            text: "<exact verbatim code line>",
+          },
+        ],
+        wheels: [{ what: "homemade plumbing", category: "parser|http|etc", paths: ["relative/path.ts"] }],
       },
       null,
       2,
     ),
+    "Use empty arrays [] for defects or wheels when none apply. Every item in defects MUST have criterion, harm, file, and text.",
     "",
     "## Criteria to score",
     JSON.stringify(
@@ -84,9 +92,14 @@ export async function packForceFedPrompt(opts: {
     } catch {
       continue;
     }
-    const block = `\n### FILE: ${rel}\n\`\`\`\n${content}\n\`\`\``;
-    const blockTokens = Math.ceil(block.length / 4);
-    if (usedTokens + blockTokens > maxTokens && included > 0) break;
+    let block = `\n### FILE: ${rel}\n\`\`\`\n${content}\n\`\`\``;
+    let blockTokens = Math.ceil(block.length / 4);
+    if (usedTokens + blockTokens > maxTokens) {
+      if (included > 0) break;
+      const budgetChars = Math.max(1_000, (maxTokens - usedTokens) * 4 - 120);
+      block = `\n### FILE: ${rel}\n\`\`\`\n${content.slice(0, budgetChars)}\n/* [truncated to fit ${maxTokens}-token chunk budget] */\n\`\`\``;
+      blockTokens = Math.ceil(block.length / 4);
+    }
     sections.push(block);
     usedTokens += blockTokens;
     included++;

@@ -126,6 +126,7 @@ export function ReaderView({
         <div class="flex items-center gap-3">
           {(runs.length > 1 || activeRun) && selectedRun && (
             <select
+              aria-label="Select audit run"
               class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-3.5 py-2 text-xs outline-none"
               value={selectedRun.runId}
               onChange={(e) => {

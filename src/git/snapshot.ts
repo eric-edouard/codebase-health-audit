@@ -108,10 +108,13 @@ export async function createWorktreeSnapshot(repo: string, dest: string, sha: st
 }
 
 export async function removeWorktreeSnapshot(repo: string, dest: string): Promise<void> {
-  activeWorktrees.delete(dest);
-  await runCommand(["git", "-C", repo, "worktree", "remove", "--force", dest], {
-    cwd: repo,
-    timeoutMs: 15_000,
-  });
-  await rm(dest, { recursive: true, force: true });
+  try {
+    await runCommand(["git", "-C", repo, "worktree", "remove", "--force", dest], {
+      cwd: repo,
+      timeoutMs: 15_000,
+    });
+    await rm(dest, { recursive: true, force: true });
+  } finally {
+    activeWorktrees.delete(dest);
+  }
 }

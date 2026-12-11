@@ -225,6 +225,7 @@ export async function runCrossCheckers(opts: {
   events: EventLog;
 }): Promise<Record<string, boolean>> {
   if (opts.claims.length === 0) return {};
+  if (opts.scorerA.model.cli === opts.scorerB.model.cli) return {};
   const enriched = await resolveQuoteLines(opts.claims, opts.srcDir);
 
   const jobs: { key: string; model: SelectedModel; batch: DisputedClaim[] }[] = [];
