@@ -269,7 +269,7 @@
       "checks": [
         { "id": "oxlint-clean", "grade": "D", "ask": "Zero Oxlint security warnings in engine.", "staticRule": "oxlint" },
         { "id": "zod-llm-outputs", "grade": "C", "ask": "Scorer, checker, mapper, and broad-read responses are parsed with Zod." },
-        { "id": "opposing-checker", "grade": "B", "ask": "Disputed claims are always checked by the opposing provider's model." }
+        { "id": "opposing-checker", "grade": "B", "ask": "Disputed claims are routed only to the opposing provider's model (never self-checked by the same provider/CLI)." }
       ]
     },
     {
