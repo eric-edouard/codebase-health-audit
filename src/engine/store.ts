@@ -110,21 +110,21 @@ export async function resolveLatestRunId(runsDir: string, repoSlug: string): Pro
   return null;
 }
 
-export async function loadLatestScoreboard(
+export async function loadLatestScoreboardEntry(
   runsDir: string,
   repoSlug: string,
   excludeRunId?: string,
-): Promise<StoredScoreboard | null> {
+): Promise<{ runId: string; board: StoredScoreboard } | null> {
   const slugDir = join(runsDir, repoSlug);
   for (const runId of (await olderRunIds(runsDir, repoSlug)).slice(0, 20)) {
     if (runId === excludeRunId) continue;
     const board = await readValidatedJson(join(slugDir, runId, "scoreboard.json"), StoredScoreboardSchema);
-    if (board && board.criteria.length > 0) return board;
+    if (board && board.criteria.length > 0) return { runId, board };
   }
   return null;
 }
 
-async function findCarriedBroadRead(
+export async function findCarriedBroadRead(
   runsDir: string,
   repoSlug: string,
   runId: string,

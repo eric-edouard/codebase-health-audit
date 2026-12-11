@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type BroadRead, BroadReadSchema, type CutCandidate } from "../core/broad-schema";
+import { reconcileBroadLineage, slugifyRiskId } from "../core/lineage";
 import type { PonytailMarker } from "../core/schemas";
 import type { TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
@@ -21,15 +22,51 @@ function buildBroadPrompt(opts: {
   cuts?: readonly CutCandidate[];
   markers?: readonly PonytailMarker[];
   decisionDocs: string;
+  previousRisks?: readonly BroadRead["systemicRisks"][number][];
 }): string {
+  const priorSection =
+    opts.previousRisks && opts.previousRisks.length > 0
+      ? [
+          "",
+          `## Previous Audit Open Systemic Risks (${opts.previousRisks.length})`,
+          "For EVERY prior risk below, either keep it in `systemicRisks` with the EXACT SAME `id` if still open, OR move it to `resolvedRisks` with the EXACT SAME `id` and a concise 1-sentence `resolutionNote` proving what changed. Never silently drop an open risk.",
+          JSON.stringify(
+            opts.previousRisks.map((r) => ({
+              id: r.id ?? slugifyRiskId(r.title),
+              title: r.title,
+              severity: r.severity,
+              areas: r.areas,
+              summary: r.summary,
+            })),
+            null,
+            2,
+          ),
+        ]
+      : [];
+
   return [
     "# Broad Architecture & Simplification Read",
-    "Analyze the candidate cuts, ponytail debt markers, repo decision docs, and scoreboard below. Return STRICT JSON matching this exact shape (do NOT compute netSavings; code computes totals and ranking):",
+    "Analyze the candidate cuts, ponytail debt markers, repo decision docs, previous open risks, and scoreboard below. Return STRICT JSON matching this exact shape (do NOT compute netSavings; code computes totals and ranking):",
     JSON.stringify(
       {
         headline: "1-sentence executive summary of the codebase's architecture health",
         systemicRisks: [
-          { title: "short title", severity: "high|medium|low", areas: ["area"], summary: "why it matters" },
+          {
+            id: "kebab-case-stable-id",
+            title: "short title",
+            severity: "high|medium|low",
+            areas: ["area"],
+            summary: "why it matters",
+          },
+        ],
+        resolvedRisks: [
+          {
+            id: "exact-id-from-previous-risks",
+            title: "short title",
+            severity: "high|medium|low",
+            areas: ["area"],
+            resolutionNote: "1-sentence evidence of how it was fixed",
+          },
         ],
         topPriorities: [{ title: "highest-leverage fix", why: "impact", batchId: "batch-01 or null" }],
         e2eGaps: [
@@ -63,6 +100,7 @@ function buildBroadPrompt(opts: {
       2,
     ),
     "Only place a cut in needsOwnerDecision when it reverses an explicit decision cited in the repo docs or code comments; otherwise put safe cuts in cleanCuts.",
+    ...priorSection,
     "",
     `## Area Scorer Cut Candidates (${opts.cuts?.length ?? 0})`,
     JSON.stringify((opts.cuts ?? []).slice(0, 80), null, 2),
@@ -78,14 +116,17 @@ function buildBroadPrompt(opts: {
   ].join("\n");
 }
 
-/** Run the top-tier Broad Read over cuts, debt markers, decision docs, and scoreboard (structured JSON). */
+/** Run the top-tier Broad Read over cuts, debt markers, decision docs, prior risks, and scoreboard (structured JSON). */
 export async function runBroadRead(opts: {
   model: SelectedModel;
   srcDir: string;
   runDir: string;
+  runId: string;
   dossierJson: string;
   cuts?: readonly CutCandidate[];
   markers?: readonly PonytailMarker[];
+  previousBroad?: { broadRead: BroadRead; fromRunId: string } | null;
+  activeAreas?: ReadonlySet<string>;
   events: EventLog;
   onUsage?: (modelId: string, usage: TokenUsage) => void;
 }): Promise<BroadRead | null> {
@@ -96,6 +137,7 @@ export async function runBroadRead(opts: {
     cuts: opts.cuts,
     markers: opts.markers,
     decisionDocs,
+    previousRisks: opts.previousBroad?.broadRead.systemicRisks,
   });
 
   const res = await invokeLlmJson({
@@ -117,6 +159,13 @@ export async function runBroadRead(opts: {
   });
 
   if (!res.ok) return null;
-  await writeFile(join(opts.runDir, "broad.json"), JSON.stringify(res.data, null, 2), "utf8");
-  return res.data;
+  const reconciled = reconcileBroadLineage(
+    res.data,
+    opts.previousBroad?.broadRead ?? null,
+    opts.previousBroad?.fromRunId ?? null,
+    opts.runId,
+    opts.activeAreas ?? new Set(),
+  );
+  await writeFile(join(opts.runDir, "broad.json"), JSON.stringify(reconciled, null, 2), "utf8");
+  return reconciled;
 }

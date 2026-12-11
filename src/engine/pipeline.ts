@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CutCandidate } from "../core/broad-schema";
+import { applyCriterionLineage } from "../core/lineage";
 import type { MeasuredOutcome } from "../core/merge";
 import type { HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
@@ -37,7 +38,13 @@ import {
   validateChunkPreflight,
 } from "./scoring";
 import { evaluateMeasuredCriteria, evaluateStaticClauses } from "./static-clauses";
-import { defaultRunsDir, estimateRunTimings, loadLatestScoreboard, resolveRepoSlug } from "./store";
+import {
+  defaultRunsDir,
+  estimateRunTimings,
+  findCarriedBroadRead,
+  loadLatestScoreboardEntry,
+  resolveRepoSlug,
+} from "./store";
 import { ensureWorkspaceArea } from "./workspace-area";
 
 interface RunOptions {
@@ -70,23 +77,13 @@ interface RunOutcome {
   fixPacketCount: number;
 }
 
-async function resolveSkepticPlan(runOpts: RunOptions): Promise<{
-  onlySlot?: "a" | "b";
-  prevBoard: StoredScoreboard | null;
-}> {
-  if (!runOpts.skepticOnly || !runOpts.map) return { prevBoard: null };
-  const prevBoard = await loadLatestScoreboard(
-    runOpts.runsDir ?? defaultRunsDir(),
-    runOpts.map.repo,
-    runOpts.runId,
-  );
-  if (!prevBoard) return { prevBoard: null };
+function resolveSkepticSlot(runOpts: RunOptions, prevBoard: StoredScoreboard | null): "a" | "b" | undefined {
+  if (!runOpts.skepticOnly || !runOpts.map || !prevBoard) return undefined;
   const targetIds = new Set(runOpts.map.criteria.map((c) => c.id));
   const relevant = prevBoard.criteria.filter((c) => targetIds.has(c.id));
   const aFails = relevant.filter((c) => c.a?.grade !== "A").length;
   const bFails = relevant.filter((c) => c.b?.grade !== "A").length;
-  const onlySlot = aFails > 0 && bFails === 0 ? "a" : bFails > 0 && aFails === 0 ? "b" : undefined;
-  return { onlySlot, prevBoard };
+  return aFails > 0 && bFails === 0 ? "a" : bFails > 0 && aFails === 0 ? "b" : undefined;
 }
 
 async function runLlmStages(opts: {
@@ -94,6 +91,7 @@ async function runLlmStages(opts: {
   tasks: readonly AreaChunkTask[];
   staticByCriterion: Record<string, Record<string, boolean>>;
   measuredOutcomes: Record<string, MeasuredOutcome>;
+  prevBoard: StoredScoreboard | null;
   srcDir: string;
   runDir: string;
   events: EventLog;
@@ -105,7 +103,7 @@ async function runLlmStages(opts: {
     return { slotA: empty, slotB: empty, rulings: {} };
   }
 
-  const { onlySlot, prevBoard } = await resolveSkepticPlan(opts.runOpts);
+  const onlySlot = resolveSkepticSlot(opts.runOpts, opts.prevBoard);
   const activeScorers = onlySlot === "a" ? [scorerA] : onlySlot === "b" ? [scorerB] : [scorerA, scorerB];
   const preflightError = validateChunkPreflight(opts.tasks, activeScorers);
   if (preflightError) throw new Error(preflightError);
@@ -133,7 +131,7 @@ async function runLlmStages(opts: {
     events: opts.events,
     onUsage: opts.onUsage,
   });
-  if (onlySlot && prevBoard) hydrateCarriedSlot(onlySlot, prevBoard, slotA, slotB);
+  if (onlySlot && opts.prevBoard) hydrateCarriedSlot(onlySlot, opts.prevBoard, slotA, slotB);
 
   const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {}, opts.measuredOutcomes);
   let rulings: Record<string, boolean> = {};
@@ -159,6 +157,7 @@ async function runLlmStages(opts: {
 
 async function finalizeScoreboard(opts: {
   runId: string;
+  runsDir: string;
   slug: string;
   sha: string;
   commitUrl: string | null;
@@ -199,13 +198,18 @@ async function finalizeScoreboard(opts: {
       phase: "broad",
       detail: `Running executive Broad Read with ${runOpts.broadModel.model.id}`,
     });
+    const previousBroad = await findCarriedBroadRead(opts.runsDir, opts.slug, opts.runId);
+    const activeAreas = new Set(merged.map((c) => c.area));
     await runBroadRead({
       model: runOpts.broadModel,
       srcDir: opts.srcDir,
       runDir: opts.runDir,
+      runId: opts.runId,
       dossierJson,
       cuts: opts.cuts,
       markers: opts.markers,
+      previousBroad,
+      activeAreas,
       events,
       onUsage: (model, usage) => opts.usageEntries.push({ model, usage }),
     });
@@ -392,12 +396,15 @@ async function executePipelineBody(
     chunksByArea,
     tasks,
   } = await prepareRunArtifacts(opts, ctx, runsDir);
+  const prevEntry = await loadLatestScoreboardEntry(runsDir, ctx.slug, ctx.runId);
+  const prevBoard = prevEntry?.board ?? null;
   const usageEntries: Array<{ model: string; usage: TokenUsage }> = [];
   const { slotA, slotB, rulings } = await runLlmStages({
     runOpts,
     tasks,
     staticByCriterion,
     measuredOutcomes,
+    prevBoard,
     srcDir: ctx.srcDir,
     runDir: ctx.runDir,
     events: ctx.events,
@@ -410,18 +417,28 @@ async function executePipelineBody(
     slotB,
     rulings,
     measuredOutcomes,
+    prevBoard,
+  );
+  const withLineage = applyCriterionLineage(
+    merged,
+    prevBoard,
+    prevEntry?.runId ?? null,
+    ctx.runId,
+    activeMap,
   );
   const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const fullMerged = await carryForwardUntouched(
-    merged,
+    withLineage,
     runsDir,
     ctx.slug,
     ctx.runId,
     isPartial,
     ctx.fullMap,
+    prevBoard,
   );
   const totals = await finalizeScoreboard({
     runId: ctx.runId,
+    runsDir,
     slug: ctx.slug,
     sha,
     commitUrl,

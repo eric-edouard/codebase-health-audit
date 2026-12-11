@@ -7,7 +7,7 @@ import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schem
 import { clauseStateOf } from "../shared/policy";
 import type { EventLog } from "./events";
 import type { DisputedClaim, ScoredSlotData } from "./scoring";
-import { loadLatestScoreboard } from "./store";
+import { loadLatestScoreboardEntry } from "./store";
 
 export function mergeAllCriteria(
   map: HealthMap | undefined,
@@ -16,7 +16,9 @@ export function mergeAllCriteria(
   slotB: ScoredSlotData,
   rulings: Record<string, boolean>,
   measuredOutcomes: Record<string, MeasuredOutcome> = {},
+  prevBoard?: StoredScoreboard | null,
 ): { merged: MergedCriterion[]; unruled: string[] } {
+  const prevGradeById = new Map((prevBoard?.criteria ?? []).map((c) => [c.id, c.grade]));
   const merged: MergedCriterion[] = [];
   const allUnruled: string[] = [];
   for (const criterion of map?.criteria ?? []) {
@@ -27,7 +29,7 @@ export function mergeAllCriteria(
       rawA: slotA.byCriterion.get(criterion.id) ?? null,
       rawB: slotB.byCriterion.get(criterion.id) ?? null,
       rulings,
-      previousGrade: null,
+      previousGrade: prevGradeById.get(criterion.id) ?? null,
     });
     merged.push(res.record);
     allUnruled.push(...res.unruled);
@@ -211,9 +213,13 @@ export async function carryForwardUntouched(
   runId: string,
   isPartial: boolean,
   fullMap?: HealthMap,
+  preloadedPrev?: StoredScoreboard | null,
 ): Promise<MergedCriterion[]> {
   if (!isPartial) return [...merged];
-  const prev = await loadLatestScoreboard(runsDir, slug, runId);
+  const prev =
+    preloadedPrev !== undefined
+      ? preloadedPrev
+      : ((await loadLatestScoreboardEntry(runsDir, slug, runId))?.board ?? null);
   if (!prev) return [...merged];
   const freshIds = new Set(merged.map((c) => c.id));
   const validHashes = fullMap ? new Map(fullMap.criteria.map((c) => [c.id, criterionHash(c)])) : null;
@@ -224,7 +230,7 @@ export async function carryForwardUntouched(
       const expected = validHashes.get(c.id);
       return expected !== undefined && expected === c.hash;
     })
-    .map((c) => ({ ...c, trend: "carried" as const }));
+    .map(({ resolvedClauses: _cleared, ...c }) => ({ ...c, trend: "carried" as const }));
   return [...merged, ...carried];
 }
 
