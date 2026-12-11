@@ -35,15 +35,12 @@ export interface ScoredSlotData {
   cuts: CutCandidate[];
 }
 
-const FALLOW_RULES = new Set([
-  "boundary-violation",
-  "unused-file",
-  "unused-export",
-  "unused-type",
-  "duplicate",
-]);
+const FALLOW_RULES = new Set(["boundary-violation", "unused-file", "unused-export", "unused-type"]);
+const GATING_RULES = new Set(["gating-coverage", "gating-enforcement", "duplicate-type"]);
 
 function staticToolForRule(rule: string): string | null {
+  if (rule === "duplicate") return "fallow-dupes";
+  if (GATING_RULES.has(rule) || rule.startsWith("gating")) return "gating";
   if (FALLOW_RULES.has(rule) || rule.startsWith("fallow")) return "fallow";
   if (rule.startsWith("biome")) return "biome";
   if (rule.startsWith("oxlint")) return "oxlint";
@@ -65,7 +62,7 @@ export function evaluateStaticClauses(
     const checks = criterion.checks ?? [];
     const scope = scopeByArea.get(criterion.area) ?? [];
     const areaFindings =
-      scope.length === 0
+      scope.length === 0 || criterion.area === "workspace"
         ? staticDossier.findings
         : staticDossier.findings.filter((f) => matchesAnyGlob(f.file, scope));
 

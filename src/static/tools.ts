@@ -5,11 +5,13 @@ import { runCommand, runPool } from "./exec";
 import {
   detectLanguages,
   parseBiomeFindings,
+  parseFallowDupesFindings,
   parseFallowFindings,
   parseOxlintFindings,
   parseRuffFindings,
   parseSwiftLintFindings,
 } from "./parsers";
+import { runWorkspaceStaticChecks } from "./workspace";
 
 interface ToolSpec {
   name: string;
@@ -32,6 +34,13 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     languages: ["typescript"],
     command: () => ["bunx", "fallow", "dead-code", "--format", "json"],
     parse: (stdout) => parseFallowFindings(stdout),
+    timeoutMs: 30_000,
+  },
+  {
+    name: "fallow-dupes",
+    languages: ["typescript"],
+    command: () => ["bunx", "fallow", "dupes", "--format", "json"],
+    parse: (stdout) => parseFallowDupesFindings(stdout),
     timeoutMs: 30_000,
   },
   {
@@ -149,12 +158,27 @@ export async function runStaticEngine(
     return summary;
   });
 
+  const tGate = Date.now();
+  callbacks.onToolStart?.("gating", "built-in workspace gating & duplicate-type scan");
+  const gatingFindings = await runWorkspaceStaticChecks(repoDir, trackedFiles);
+  findings.push(...gatingFindings);
+  const gatingRun: StaticToolRun = {
+    tool: "gating",
+    status: "done",
+    durationMs: Date.now() - tGate,
+    findingCount: gatingFindings.length,
+  };
+  callbacks.onToolDone?.(
+    gatingRun,
+    gatingFindings.slice(0, 3).map((f) => `${f.file}:${f.line} [${f.rule}] ${f.message}`),
+  );
+
   const markers = await scanPonytailMarkers(repoDir, trackedFiles);
 
   return {
     generatedAt: new Date().toISOString(),
     languages,
-    tools: runs,
+    tools: [...runs, gatingRun],
     findings,
     markers,
   };

@@ -1,20 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BroadReadSchema } from "../src/core/schemas";
+import { mergeCriterion } from "../src/core/merge";
+import { BroadReadSchema, MapSchema } from "../src/core/schemas";
 import { suitabilityWarnings } from "../src/discovery/tiers";
 import { evaluateStaticClauses } from "../src/engine/scoring";
 import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
+import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";
 import { startUiServer } from "../src/server/index";
 import {
   extractJsonFromText,
   parseBiomeFindings,
+  parseFallowDupesFindings,
   parseFallowFindings,
   parseOxlintFindings,
 } from "../src/static/parsers";
 import { runStaticEngine } from "../src/static/tools";
+import { runWorkspaceStaticChecks } from "../src/static/workspace";
 
 describe("v2 static tool Zod parsers", () => {
   test("parseBiomeFindings converts byte offsets to accurate 1-based line numbers", async () => {
@@ -316,5 +320,110 @@ describe("Ponytail cut ledger and debt-marker harvester", () => {
       withDecisionsLines: 248,
       withDecisionsDeps: -1,
     });
+  });
+});
+
+describe("Audit rigor: A+B enforcement, workspace gating, and duplicate-type scan", () => {
+  test("MapSchema rejects criteria missing an A or B check and mergeCriterion counts simplicity", () => {
+    const missingA = MapSchema.safeParse({
+      repo: "demo",
+      areas: [{ key: "core", scope: ["src/**"] }],
+      criteria: [
+        {
+          id: "core-structure",
+          area: "core",
+          angle: "structure",
+          question: "Clean?",
+          labels: { A: "A", B: "B", C: "C", D: "D", E: "E" },
+          checks: [
+            { id: "d1", grade: "D", ask: "d" },
+            { id: "c1", grade: "C", ask: "c" },
+            { id: "b1", grade: "B", ask: "b" },
+          ],
+        },
+      ],
+    });
+    expect(missingA.success).toBe(false);
+
+    const simp = mergeCriterion({
+      criterion: {
+        id: "core-simplicity",
+        area: "core",
+        angle: "simplicity",
+        question: "Lean?",
+        labels: { A: "A", B: "B", C: "C", D: "D", E: "E" },
+        checks: [
+          { id: "d1", grade: "D", ask: "d" },
+          { id: "b1", grade: "B", ask: "b" },
+          { id: "a1", grade: "A", ask: "a" },
+        ],
+      },
+      staticAnswers: { d1: true, b1: true, a1: true },
+      rawA: null,
+      rawB: null,
+      rulings: {},
+      previousGrade: null,
+    });
+    expect(simp.record.counted).toBe(true);
+  });
+
+  test("runWorkspaceStaticChecks catches uncovered UI root, missing hooks, and mirrored non-exported types", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "health-workspace-"));
+    try {
+      await mkdir(join(dir, "src"), { recursive: true });
+      await mkdir(join(dir, "ui/src"), { recursive: true });
+      await writeFile(
+        join(dir, "package.json"),
+        JSON.stringify({ scripts: { check: "biome check src && tsc --noEmit" } }),
+      );
+      await writeFile(join(dir, "tsconfig.json"), JSON.stringify({ include: ["src/**/*"] }));
+      await writeFile(
+        join(dir, "src/store.ts"),
+        "interface RunListEntry { id: string; }\nexport const x = 1;\n",
+      );
+      await writeFile(join(dir, "ui/src/types.ts"), "export interface RunListEntry { id: string; }\n");
+
+      const findings = await runWorkspaceStaticChecks(dir, [
+        "package.json",
+        "tsconfig.json",
+        "src/store.ts",
+        "ui/src/types.ts",
+      ]);
+      expect(findings.some((f) => f.rule === "gating-coverage" && f.message.includes("ui/src"))).toBe(true);
+      expect(findings.some((f) => f.rule === "gating-enforcement")).toBe(true);
+      expect(findings.some((f) => f.rule === "duplicate-type" && f.message.includes("RunListEntry"))).toBe(
+        true,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("parseFallowDupesFindings parses clone groups and ensureWorkspaceArea injects valid workspace row", () => {
+    const dupes = parseFallowDupesFindings(
+      JSON.stringify({
+        clone_groups: [
+          {
+            instances: [
+              { file: "src/a.ts", start_line: 10 },
+              { file: "ui/src/b.ts", start_line: 20 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(dupes).toHaveLength(2);
+    expect(dupes[0]?.rule).toBe("duplicate");
+
+    const map = ensureWorkspaceArea({
+      repo: "demo",
+      exclude: [],
+      hubs: [],
+      inbox: [],
+      areas: [{ key: "core", kinds: ["library"], scope: ["src/**"] }],
+      criteria: [],
+    });
+    expect(map.areas[0]?.key).toBe("workspace");
+    expect(MapSchema.safeParse(map).success).toBe(true);
   });
 });

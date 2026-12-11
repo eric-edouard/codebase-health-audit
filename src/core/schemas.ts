@@ -30,21 +30,26 @@ const ClauseCheckSchema = z.object({
 });
 export type ClauseCheck = z.infer<typeof ClauseCheckSchema>;
 
-const CriterionSchema = z.object({
-  id: z.string().min(1),
-  area: z.string().min(1),
-  angle: AngleSchema,
-  question: z.string().min(1),
-  labels: z.record(GradeSchema, z.string().min(1)),
-  checks: z.array(ClauseCheckSchema).min(3).max(6).optional(),
-  measured: z
-    .object({
-      command: z.string().min(1),
-      max: z.record(GradeSchema, z.number().int()),
-    })
-    .optional(),
-  from: z.array(z.string().min(1)).optional(),
-});
+const CriterionSchema = z
+  .object({
+    id: z.string().min(1),
+    area: z.string().min(1),
+    angle: AngleSchema,
+    question: z.string().min(1),
+    labels: z.record(GradeSchema, z.string().min(1)),
+    checks: z.array(ClauseCheckSchema).min(3).max(6).optional(),
+    measured: z
+      .object({
+        command: z.string().min(1),
+        max: z.record(GradeSchema, z.number().int()),
+      })
+      .optional(),
+    from: z.array(z.string().min(1)).optional(),
+  })
+  .refine(
+    (c) => !c.checks || (c.checks.some((ch) => ch.grade === "A") && c.checks.some((ch) => ch.grade === "B")),
+    { message: "Every check-based criterion must define at least one A check and one B check" },
+  );
 export type Criterion = z.infer<typeof CriterionSchema>;
 
 const AreaSchema = z.object({

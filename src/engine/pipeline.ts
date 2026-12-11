@@ -1,7 +1,7 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
-import { areaPassRatio, isPassing, ladder } from "../core/ladder";
+import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
 import { type MergedCriterion, mergeCriterion } from "../core/merge";
 import type { CutCandidate, HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
@@ -18,6 +18,7 @@ import { extractImportEdges } from "../graph/edges";
 import { splitAreaIntoChunks } from "../graph/splitter";
 import { packForceFedPrompt } from "../llm/prompt-packer";
 import { runStaticEngine } from "../static/tools";
+import { buildWorkspaceSummary } from "../static/workspace";
 import { EventLog } from "./events";
 import { generateAutoMap } from "./mapper";
 import {
@@ -30,6 +31,7 @@ import {
   type ScoredSlotData,
 } from "./scoring";
 import { defaultRunsDir, loadLatestScoreboard, resolveRepoSlug, type StoredScoreboard } from "./store";
+import { ensureWorkspaceArea } from "./workspace-area";
 
 interface RunOptions {
   repo: string;
@@ -92,6 +94,45 @@ async function measureFiles(repoDir: string, files: readonly string[]) {
   return sized;
 }
 
+async function packAreaTasks(opts: {
+  areaKey: string;
+  srcDir: string;
+  promptsDir: string;
+  chunks: readonly { id: string; files: string[] }[];
+  criteria: HealthMap["criteria"];
+  tracked: readonly string[];
+  staticFindings: StaticDossier["findings"];
+  maxTokensPerChunk?: number;
+}): Promise<AreaChunkTask[]> {
+  const tasks: AreaChunkTask[] = [];
+  const isWorkspace = opts.areaKey === "workspace";
+  const extraContext = isWorkspace ? buildWorkspaceSummary(opts.tracked) : undefined;
+  for (const chunk of opts.chunks) {
+    const packed = await packForceFedPrompt({
+      repoDir: opts.srcDir,
+      chunkId: chunk.id,
+      files: chunk.files,
+      criteria: opts.criteria,
+      staticFindings: opts.staticFindings,
+      extraContext,
+      includeAllStaticFindings: isWorkspace,
+      maxTokens: opts.maxTokensPerChunk,
+    });
+    await writeFile(join(opts.promptsDir, `${chunk.id}.md`), packed.prompt, "utf8");
+    if (opts.criteria.length > 0) {
+      tasks.push({
+        area: opts.areaKey,
+        chunkId: chunk.id,
+        fileCount: packed.fileCount,
+        tokens: packed.approxTokens,
+        prompt: packed.prompt,
+        criteria: opts.criteria,
+      });
+    }
+  }
+  return tasks;
+}
+
 async function prepareAreaChunks(
   srcDir: string,
   runDir: string,
@@ -111,7 +152,6 @@ async function prepareAreaChunks(
 
   const promptsDir = join(runDir, "prompts");
   if (!opts.staticOnly) await mkdir(promptsDir, { recursive: true });
-
   const testFileRe = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 
   for (const area of map.areas) {
@@ -121,8 +161,7 @@ async function prepareAreaChunks(
     const relatedTests = edges
       .filter((e) => areaFileSet.has(e.to) && testFileRe.test(e.from) && !areaFileSet.has(e.from))
       .map((e) => e.from);
-    const chunkInputs = [...new Set([...areaFiles, ...relatedTests])];
-    const sized = await measureFiles(srcDir, chunkInputs);
+    const sized = await measureFiles(srcDir, [...new Set([...areaFiles, ...relatedTests])]);
     const chunks = splitAreaIntoChunks(area.key, sized, edges, opts.maxTokensPerChunk ?? 350_000);
     chunksByArea[area.key] = chunks.map((c) => ({ id: c.id, fileCount: c.files.length, tokens: c.tokens }));
 
@@ -137,28 +176,17 @@ async function prepareAreaChunks(
     }
 
     if (!opts.staticOnly) {
-      const areaCriteria = map.criteria.filter((c) => c.area === area.key);
-      for (const chunk of chunks) {
-        const packed = await packForceFedPrompt({
-          repoDir: srcDir,
-          chunkId: chunk.id,
-          files: chunk.files,
-          criteria: areaCriteria,
-          staticFindings: staticDossier.findings,
-          maxTokens: opts.maxTokensPerChunk,
-        });
-        await writeFile(join(promptsDir, `${chunk.id}.md`), packed.prompt, "utf8");
-        if (areaCriteria.length > 0) {
-          tasks.push({
-            area: area.key,
-            chunkId: chunk.id,
-            fileCount: packed.fileCount,
-            tokens: packed.approxTokens,
-            prompt: packed.prompt,
-            criteria: areaCriteria,
-          });
-        }
-      }
+      const areaTasks = await packAreaTasks({
+        areaKey: area.key,
+        srcDir,
+        promptsDir,
+        chunks,
+        criteria: map.criteria.filter((c) => c.area === area.key),
+        tracked,
+        staticFindings: staticDossier.findings,
+        maxTokensPerChunk: opts.maxTokensPerChunk,
+      });
+      tasks.push(...areaTasks);
     }
   }
   return { chunksByArea, tasks };
@@ -396,9 +424,14 @@ async function carryForwardUntouched(
   const prev = await loadLatestScoreboard(runsDir, slug, runId);
   if (!prev) return [...merged];
   const freshIds = new Set(merged.map((c) => c.id));
-  const validIds = fullMap ? new Set(fullMap.criteria.map((c) => c.id)) : null;
+  const validHashes = fullMap ? new Map(fullMap.criteria.map((c) => [c.id, criterionHash(c)])) : null;
   const carried = prev.criteria
-    .filter((c) => !freshIds.has(c.id) && (!validIds || validIds.has(c.id)))
+    .filter((c) => {
+      if (freshIds.has(c.id)) return false;
+      if (!validHashes) return true;
+      const expected = validHashes.get(c.id);
+      return expected !== undefined && expected === c.hash;
+    })
     .map((c) => ({ ...c, trend: "carried" as const }));
   return [...merged, ...carried];
 }
@@ -619,7 +652,23 @@ async function resolveActiveMap(
     runDir,
     events,
   });
-  return filterMapScope(generated, opts.areas, opts.angles);
+  return filterMapScope(generated ? ensureWorkspaceArea(generated) : undefined, opts.areas, opts.angles);
+}
+
+async function initRunContext(opts: RunOptions) {
+  const sha = await resolveHeadSha(opts.repo, opts.ref ?? "HEAD");
+  const commitUrl = await resolveCommitUrl(opts.repo, sha);
+  const fullMap = opts.map ? ensureWorkspaceArea(opts.map) : undefined;
+  const filteredInitMap = filterMapScope(fullMap, opts.areas, opts.angles);
+  const scopedOpts = filteredInitMap === opts.map ? opts : { ...opts, map: filteredInitMap };
+  const slug = resolveRepoSlug(opts.repo, filteredInitMap);
+  const runId = opts.runId ?? new Date().toISOString().replace(/[:.]/g, "-");
+  const runDir = join(opts.runsDir ?? defaultRunsDir(), slug, runId);
+  const srcDir = join(runDir, "src");
+  await mkdir(runDir, { recursive: true });
+  const events = new EventLog(join(runDir, "events.jsonl"));
+  emitRunStart(events, scopedOpts, { runId, slug, sha, commitUrl });
+  return { sha, commitUrl, fullMap, filteredInitMap, scopedOpts, slug, runId, runDir, srcDir, events };
 }
 
 /**
@@ -632,18 +681,8 @@ async function resolveActiveMap(
  */
 export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   const startedAt = performance.now();
-  const sha = await resolveHeadSha(opts.repo, opts.ref ?? "HEAD");
-  const commitUrl = await resolveCommitUrl(opts.repo, sha);
-  const filteredInitMap = filterMapScope(opts.map, opts.areas, opts.angles);
-  const scopedOpts = filteredInitMap === opts.map ? opts : { ...opts, map: filteredInitMap };
-  const slug = resolveRepoSlug(opts.repo, filteredInitMap);
-  const runId = opts.runId ?? new Date().toISOString().replace(/[:.]/g, "-");
-  const runDir = join(opts.runsDir ?? defaultRunsDir(), slug, runId);
-  const srcDir = join(runDir, "src");
-
-  await mkdir(runDir, { recursive: true });
-  const events = new EventLog(join(runDir, "events.jsonl"));
-  emitRunStart(events, scopedOpts, { runId, slug, sha, commitUrl });
+  const { sha, commitUrl, fullMap, filteredInitMap, scopedOpts, slug, runId, runDir, srcDir, events } =
+    await initRunContext(opts);
 
   try {
     await createWorktreeSnapshot(opts.repo, srcDir, sha);
@@ -684,7 +723,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       slug,
       runId,
       Boolean(opts.areas?.length || opts.angles?.length),
-      opts.map,
+      fullMap,
     );
     const totals = await finalizeScoreboard({
       runId,

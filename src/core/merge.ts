@@ -168,7 +168,7 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
       angle: criterion.angle,
       question: criterion.question,
       hash: criterionHash(criterion),
-      counted: criterion.angle !== "simplicity",
+      counted: true,
       grade,
       previous: previousGrade,
       trend: computeTrend(previousGrade, grade),

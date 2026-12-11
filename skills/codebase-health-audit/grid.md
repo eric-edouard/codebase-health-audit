@@ -20,8 +20,7 @@ forever or hot paths.
 - **scale**, only on `grows` areas: reads and writes stay bounded, indexed and incremental as data grows 20×.
 - **gating**: deterministic checks hold the other angles (tests, import and size checks, baselines that only shrink).
   Only here do checks count.
-- **simplicity** (shown, never counted): no over-engineering: interfaces with one implementation, config that never
-  changes, unmeasured caches, unused flags, premature optimization.
+- **simplicity**: no over-engineering, dead legacy fallbacks, hardcoded stale catalogs, interfaces with one implementation, config that never changes, or unused flags.
 - **One extra angle per kind**, named after the kind:
   - server: API contracts and validation at the boundary, schema and migration ownership, indexes, errors and
     idempotency, jobs and queues, logs and metrics, auth at the boundary.
@@ -33,9 +32,7 @@ forever or hot paths.
   - infra: declarative config, matching environments, secrets, rollback.
   - scripts: one way to run things, shared argument parsing, scripts that don't drift.
   - native: threading, power use, calibration knobs.
-- **repo row** (area `repo`, any angle): separation of concerns (each area holds one concern and each concern lives
-  in one area; always a `repo.structure` criterion); the check exists and covers lint, types, unit and e2e; it runs on push and
-  PR and gates merge; speed and flakiness; baselines only shrink; e2e covers key flows; agent instructions are accurate.
+- **workspace row** (area `workspace`, injected automatically for every repo): separation of concerns (folder structure and layer boundaries), global gating and enforcement (every source root covered by lint, typecheck, build, and tests, enforced via CI or hooks), cross-area single source of truth (zero hand-mirrored types or duplicated rules), and repo-wide simplicity.
 
 ## Criteria (mapper)
 
