@@ -54,11 +54,20 @@ Auditing `health.py` and Life's `scoreboard.json` revealed why builder agents st
 
 ---
 
-## 2. Framework-Agnostic & T3-Agnostic Architecture
-- Remove any assumption that T3 Code is installed.
-- Evaluate moving from a single 1,700-line Python script to **Bun + TypeScript (`commander`)** for clean module boundaries, shared types with the UI, and native TS tooling.
-- **Pre-flight model & context discovery:** probe available providers/models, context-window limits, and auto-compaction thresholds before starting a run so the tool adapts cleanly to any model fed to it.
-- Keep all 5 model roles (`orchestrator.broad`, `orchestrator.incremental`, `runner`, `scorers`, `wheels`), `profiles`, `runsDir`, and `quotaCommand` 100% configurable via `config.json` so personal wrappers (e.g. a custom load-balancer) stay thin.
+## 2. Code-Driven Orchestration, Model Discovery & Dual Mode (Headless + UI)
+- **Eliminate the LLM Runner & early Orchestrator:** plain Bun/TypeScript code owns the entire pipeline (snapshot → parallel static engine → graph split → parallel force-fed scorers → validation/retries → cross-checkers → wheels → merge). LLMs are only invoked for:
+  1. **Mapping / re-mapping** (Top tier, once per repo or on drift),
+  2. **Semantic Scoring & Cross-Checking** (Middle tier, 2 different providers),
+  3. **Wheels Search** (Fast/web-search tier),
+  4. **Final Broad Read** (Top tier, fed a complete pre-packed dossier so it does zero discovery).
+- **Zero T3 requirement:** standalone **Bun + TypeScript (`commander`)** CLI + local web server.
+- **Automatic Local Tool & Model Discovery (inspired by T3 Code):**
+  - On startup, probe locally installed subscription CLIs/harnesses (`claude`, `codex`, `gemini` / Antigravity, `cursor` / Grok Build, etc.), list available models, context windows, and live quota when available.
+  - Maintain an internal **capability tier grid** (Top tier for Mapping/Broad Read, Middle tier for Scorers/Checkers, Fast/Web tier for Wheels) with **recommended default thinking effort** per model.
+- **Two first-class modes:**
+  - **Headless Mode (`commander`):** strict CLI arguments (`--scorer-a`, `--scorer-b`, `--broad-model`, `--effort`, `--only`, `--skip`, `--ref`, `--fresh`, `--static-only`, `--json`). Model arguments must **exact-match** a discovered local model (if not found, exit with a clear list of discovered models — never silently swap).
+  - **Interactive UI Mode:** open `localhost`, inspect auto-discovered subscriptions/models/quotas, tweak pair/effort/scope if desired, and **launch the audit directly from the UI**, seamlessly transitioning into live streaming progress.
+- Keep `config.json` / `HEALTH_CONFIG` support so personal wrappers (e.g. a custom load-balancer) can still pin or override routing cleanly.
 
 ---
 

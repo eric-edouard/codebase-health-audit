@@ -8,9 +8,10 @@ Use this brief to design the local web UI (`localhost`, Preact + Vite) for **`co
 
 - **What it replaces:** Staring at a terminal for 5–20 minutes waiting for a static HTML report at the end.
 - **What it must feel like:** A calm, high-craft **live mission control** that starts showing real architectural signal within **5 seconds** (as static analyzers finish) and progressively populates the **Areas × Angles A–E Grade Matrix** as dual-provider LLM scorers, cross-checkers, and wheels checks stream in.
-- **Dual lifecycle:** The **exact same UI** works both:
-  1. **Live Run Mode** (connected via SSE to `<run>/events.jsonl` on `localhost`), and
-  2. **Completed / Static Report Mode** (frozen snapshot inspectable offline or shared as `report.html`, with diff comparison against previous runs).
+- **Full lifecycle in one UI:** The **exact same web app** covers all 3 phases seamlessly:
+  1. **Launch & Discovery Screen** (auto-detects local subscription CLIs, models, context windows & quotas; lets you configure pair, thinking effort & scope and click **Start Audit** right in the browser),
+  2. **Live Run Mode** (connected via SSE to `<run>/events.jsonl` on `localhost` while plain code orchestrates static analyzers + LLM workers — no LLM runner needed), and
+  3. **Completed / Static Report Mode** (frozen snapshot inspectable offline or shared as `report.html`, with diff comparison against previous runs).
 - **Audience & Cognitive Load:** Developers (including ADHD readers) who want to glance at the screen and instantly know:
   1. *Where are we right now, and how much is left?*
   2. *What is passing (B+), what is failing (C–E), and what has a confirmed bug/defect?*
@@ -43,10 +44,26 @@ Persistent **Top Header** + **Left Rail** (collapsible on narrow screens) + **Ma
 - Active model pair indicator (e.g. `Slot A: Claude Sonnet · Slot B: GPT-5.4`) + quick actions: **Run History switcher**, **Dark/Light toggle**, **Export Static HTML**.
 
 ### Left Rail
-1. **Overview (Grade Grid)** — default view.
+0. **+ New Audit (Launch Screen)** — opens the interactive discovery & run launcher.
+1. **Overview (Grade Grid)** — default view during/after a run.
 2. **Static Engine** — status & findings of all ephemeral static tools (`Fallow`, `Biome`, `Oxlint`, `ast-grep`, `Qlty`, `SwiftLint`, `Ruff`, `graphify`).
 3. **Areas** — list of every area with its live overall grade pill (pulsing while running, solid when settled) + defect dot if any.
 4. **Across Areas** — `Broad Read` (Folder tree moves, themes, top 3 moves), `Library Swaps` (Reinvented wheels), `Fix Batches` (1 PR per batch), `Issues & Errors` (retries, failures, unruled claims).
+
+---
+
+## 3b. Launch & Discovery Screen (Starting an Audit from the UI)
+
+Shown when opening the app with no active run (or clicking **+ New Audit**). Must feel effortless (one click to run with smart defaults, full control if you want to tweak):
+
+- **Repo & Target Strip:** Repo name, detected languages (`TypeScript · Swift · Python`), git branch/ref selector (default branch or `--ref` preview toggle), and scope selector (`Incremental since last`, `Full fresh`, `Static only (0 tokens)`, or `Pick specific areas`).
+- **Discovered Providers & Subscriptions Card:** Auto-detected local CLIs/subscriptions (`Claude`, `Codex`, `Gemini / Antigravity`, `Cursor`, etc.) with crisp status pills (`Ready · 72% quota`, `Not installed`, `Signed out`, `Low quota`).
+- **Model Tier Assignment (pre-filled with recommended defaults, all editable):**
+  - **Slot A Scorer (Middle tier)** + thinking effort selector (`low` / `medium (recommended)` / `high`) + context window badge (`200k` / `500k` / `1M`).
+  - **Slot B Scorer (Middle tier — enforces different provider from Slot A by default)** + effort selector + context badge.
+  - **Final Broad Read / Mapper (Top tier)** + effort selector (runs only at the end with pre-packed dossier, or toggle off for fast incremental runs).
+  - **Library Swaps (Wheels):** toggle on/off + auto-selected web-search model.
+- **Pre-run Estimate & Primary CTA:** Shows estimated static time (~10s), areas to score vs. pinned (0 tokens), any `graphify` auto-splits (`memory → 3 chunks`), and a prominent **"Start Audit"** button that immediately transitions into the Live Run Overview.
 
 ---
 
@@ -131,8 +148,9 @@ Use realistic data from an actual run so visual hierarchy and density are tested
 
 ## 8. Deliverables Requested from the Design Session
 
-1. **Full Desktop Overview (Live Run in Progress)** — showing static engine complete, scoring mid-flight with provisional/disputed/retrying/pinned/static cells all visible simultaneously.
-2. **Right Slide-Over Inspector Drawer (Open)** — inspecting a disputed criterion with Clause Ladder (D→C→B→A), verbatim quotes, and Slot A vs Slot B vs Checker ruling.
-3. **Completed Run State** — clean summary bar, settled grid, and a glimpse of the Fix Batches + Library Swaps + Broad Read views.
-4. **Error & Edge-Case States** — failed static tool banner, worker retry badge, unruled `?` cell, and empty/first-run mapping state.
-5. **Design Tokens & Component Spec** — CSS variables (light & dark), typography scale, grade colors + patterns, and spacing rules ready to implement directly in Preact + Vite.
+1. **Launch & Discovery Screen** — showing auto-discovered local subscriptions/quotas, 3-tier model + thinking-effort pickers (pre-filled with recommended defaults), scope selector, and the **Start Audit** CTA.
+2. **Full Desktop Overview (Live Run in Progress)** — showing static engine complete, scoring mid-flight with provisional/disputed/retrying/pinned/static cells all visible simultaneously.
+3. **Right Slide-Over Inspector Drawer (Open)** — inspecting a disputed criterion with Clause Ladder (D→C→B→A), verbatim quotes, and Slot A vs Slot B vs Checker ruling.
+4. **Completed Run State** — clean summary bar, settled grid with pass-ratio micro-bars, and a glimpse of the Fix Batches ("Copy Agent Fix Packet") + Library Swaps + Broad Read + `graphify` mini-map views.
+5. **Error & Edge-Case States** — failed static tool banner, worker retry badge, unruled `?` cell, and empty/first-run mapping state.
+6. **Design Tokens & Component Spec** — CSS variables (light & dark), typography scale, grade colors + patterns, and spacing rules ready to implement directly in Preact + Vite.
