@@ -91,7 +91,10 @@ export function splitAreaIntoChunks(
       list.push(f);
       byDir.set(d, list);
     }
-    return [...byDir.values()];
+    return [...byDir.values()].flatMap((dirFiles) => {
+      const dirTokens = dirFiles.reduce((s, f) => s + f.tokens, 0);
+      return dirTokens <= maxTokens ? [dirFiles] : dirFiles.map((f) => [f]);
+    });
   });
 
   units.sort((a, b) => b.reduce((s, f) => s + f.tokens, 0) - a.reduce((s, f) => s + f.tokens, 0));

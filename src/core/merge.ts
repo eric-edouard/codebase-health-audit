@@ -1,4 +1,4 @@
-import { allFailingClauses, criterionHash, gradeIndex, ladder } from "./ladder";
+import { allFailingClauses, criterionHash, gradeIndex, isPassing, ladder } from "./ladder";
 import { extractQuotesByClause } from "./quotes";
 import type { Criterion, Grade, Quote, RawScore } from "./schemas";
 
@@ -115,6 +115,18 @@ function settleClause(
   return settlePair(aVal, bVal);
 }
 
+function dedupeQuotes(quotes: readonly Quote[]): Quote[] {
+  const seen = new Map<string, Quote>();
+  for (const q of quotes) {
+    const key = `${q.file}\0${q.text.trim()}`;
+    const existing = seen.get(key);
+    if (!existing || (existing.line === undefined && q.line !== undefined)) {
+      seen.set(key, q);
+    }
+  }
+  return [...seen.values()];
+}
+
 export function mergeCriterion(input: MergeCriterionInput): { record: MergedCriterion; unruled: string[] } {
   const { criterion, staticAnswers, rawA, rawB, rulings, previousGrade } = input;
   const checks = criterion.checks ?? [];
@@ -129,13 +141,16 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     const settled = settleClause(criterion.id, check.id, staticAnswers, slotA, slotB, rulings, unruled);
     merged[check.id] = settled.merged;
     proven[check.id] = settled.proven;
-    const combined = [...(slotA?.quotesByClause[check.id] ?? []), ...(slotB?.quotesByClause[check.id] ?? [])];
+    const combined = dedupeQuotes([
+      ...(slotA?.quotesByClause[check.id] ?? []),
+      ...(slotB?.quotesByClause[check.id] ?? []),
+    ]);
     if (combined.length > 0) quotesByClause[check.id] = combined;
   }
 
   let grade = ladder(checks, merged);
   let single = grade !== null && ladder(checks, proven) !== grade;
-  if (single && (grade === "A" || grade === "B")) {
+  if (single && isPassing(grade)) {
     grade = null;
     single = false;
   }

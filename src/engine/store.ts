@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { gradeIndex } from "../core/ladder";
 import type { MergedCriterion } from "../core/merge";
-import type { FixPacket, Grade, StaticDossier } from "../core/schemas";
+import type { BroadRead, FixPacket, Grade, StaticDossier } from "../core/schemas";
 import { EventLog } from "./events";
 
 export interface StoredScoreboard {
@@ -24,6 +24,7 @@ interface RunListEntry {
   at: string;
   sha: string;
   commitUrl: string | null;
+  models?: { scorerA: string | null; scorerB: string | null; broad: string | null };
   passing: number;
   counted: number;
   fixPacketCount: number;
@@ -40,7 +41,8 @@ interface RunDetail {
     twoWayAreaPairs: { a: string; b: string; aToB: number; bToA: number }[];
     callersByFile: Record<string, string[]>;
   } | null;
-  broadRead: string | null;
+  broadRead: BroadRead | null;
+  broadMarkdown: string | null;
   events: Awaited<ReturnType<EventLog["readAll"]>>;
 }
 
@@ -105,6 +107,7 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
         at: board.at ?? runId,
         sha: board.sha,
         commitUrl: board.commitUrl,
+        models: board.models,
         passing,
         counted: counted.length,
         fixPacketCount: board.fixPackets.length,
@@ -124,10 +127,11 @@ export async function loadRunDetail(
   const scoreboard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
   const staticDossier = await readJsonSafe<StaticDossier>(join(dir, "static-dossier.json"));
   const graphSummary = await readJsonSafe<RunDetail["graphSummary"]>(join(dir, "graph-summary.json"));
-  const broadRead = await readTextSafe(join(dir, "broad.md"));
+  const broadRead = await readJsonSafe<BroadRead>(join(dir, "broad.json"));
+  const broadMarkdown = await readTextSafe(join(dir, "broad.md"));
   const events = await new EventLog(join(dir, "events.jsonl")).readAll();
   if (!scoreboard && events.length === 0) return null;
-  return { runId, repo: repoSlug, scoreboard, staticDossier, graphSummary, broadRead, events };
+  return { runId, repo: repoSlug, scoreboard, staticDossier, graphSummary, broadRead, broadMarkdown, events };
 }
 
 export function compareScoreboards(

@@ -1,4 +1,4 @@
-import { gradeIndex, worstGrade } from "./ladder";
+import { gradeIndex, isPassing, worstGrade } from "./ladder";
 import type { MergedCriterion } from "./merge";
 import type { FixPacket, Grade, Quote } from "./schemas";
 
@@ -35,7 +35,7 @@ export function buildFixPackets(
   const groups: WorkingBatch[] = [];
 
   for (const c of criteria) {
-    if (!c.counted || c.grade === null || c.grade === "A" || c.grade === "B") continue;
+    if (!c.counted || c.grade === null || isPassing(c.grade)) continue;
     const files = problemFilesOf(c);
     const joins = new Set([...files].filter((f) => !matchesAnyGlob(f, hubs)));
     const overlapping = groups.filter(

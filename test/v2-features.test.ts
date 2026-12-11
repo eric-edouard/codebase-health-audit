@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { suitabilityWarnings } from "../src/discovery/tiers";
+import { evaluateStaticClauses } from "../src/engine/scoring";
 import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
 import { extractImportEdges } from "../src/graph/edges";
 import { startUiServer } from "../src/server/index";
@@ -159,18 +160,70 @@ describe("suitabilityWarnings, compareScoreboards, and UI HTTP server", () => {
     expect(cmp.improved).toHaveLength(1);
     expect(cmp.regressed).toHaveLength(0);
   });
+});
 
-  test("startUiServer serves /api/runs and /api/discover", async () => {
+describe("UI HTTP server security and static clause evaluation", () => {
+  test("startUiServer serves /api/runs and blocks foreign Origin or path traversal", async () => {
     const runsDir = await mkdtemp(join(tmpdir(), "health-srv-"));
     const server = startUiServer({ repo: process.cwd(), runsDir, port: 0 });
     try {
       const res = await fetch(`http://127.0.0.1:${server.port}/api/runs`);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { runs: unknown[] };
+      const body = (await res.json()) as { runs: unknown[]; activeRuns: unknown[] };
       expect(body.runs).toEqual([]);
+      expect(body.activeRuns).toEqual([]);
+
+      const csrf = await fetch(`http://127.0.0.1:${server.port}/api/runs`, {
+        headers: { Origin: "https://evil.example" },
+      });
+      expect(csrf.status).toBe(403);
+
+      const trav = await fetch(`http://127.0.0.1:${server.port}/api/runs/..%2Fetc/passwd`);
+      expect(trav.status).toBe(400);
     } finally {
       server.stop(true);
       await rm(runsDir, { recursive: true, force: true });
     }
+  });
+
+  test("evaluateStaticClauses leaves skipped/failed tools unanswered instead of false-passing", () => {
+    const map = {
+      repo: "demo",
+      exclude: [],
+      hubs: [],
+      inbox: [],
+      areas: [{ key: "core", kinds: ["library"], scope: ["src/**"], owns: ["core"] }],
+      criteria: [
+        {
+          id: "core-structure",
+          area: "core",
+          angle: "structure",
+          question: "q",
+          labels: { A: "a", B: "b", C: "c", D: "d", E: "e" },
+          checks: [
+            { id: "biome-clean", grade: "B" as const, ask: "biome", staticRule: "biome" },
+            { id: "oxlint-clean", grade: "D" as const, ask: "oxlint", staticRule: "oxlint" },
+          ],
+        },
+      ],
+    };
+    const dossier = {
+      generatedAt: new Date().toISOString(),
+      languages: ["typescript"],
+      tools: [
+        { tool: "biome", status: "done" as const, durationMs: 10, findingCount: 0 },
+        {
+          tool: "oxlint",
+          status: "skipped" as const,
+          durationMs: 0,
+          findingCount: 0,
+          reason: "not installed",
+        },
+      ],
+      findings: [],
+    };
+    const res = evaluateStaticClauses(map, dossier);
+    expect(res["core-structure"]?.["biome-clean"]).toBe(true);
+    expect(res["core-structure"]?.["oxlint-clean"]).toBeUndefined();
   });
 });

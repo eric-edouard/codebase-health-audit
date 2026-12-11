@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { matchesAnyGlob } from "../core/batches";
 import { findQuoteLine } from "../core/quotes";
 import {
+  type BroadRead,
+  BroadReadSchema,
   CheckerRulingsSchema,
   type Criterion,
   type HealthMap,
@@ -12,7 +14,7 @@ import {
   type StaticDossier,
 } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
-import { invokeLlm, invokeLlmJson } from "../llm/adapters";
+import { invokeLlmJson } from "../llm/adapters";
 import { runPool } from "../static/exec";
 import type { EventLog } from "./events";
 
@@ -31,12 +33,30 @@ export interface ScoredSlotData {
   wheels: RawScore["wheels"];
 }
 
+const FALLOW_RULES = new Set([
+  "boundary-violation",
+  "unused-file",
+  "unused-export",
+  "unused-type",
+  "duplicate",
+]);
+
+function staticToolForRule(rule: string): string | null {
+  if (FALLOW_RULES.has(rule) || rule.startsWith("fallow")) return "fallow";
+  if (rule.startsWith("biome")) return "biome";
+  if (rule.startsWith("oxlint")) return "oxlint";
+  if (rule.startsWith("swiftlint")) return "swiftlint";
+  if (rule.startsWith("ruff")) return "ruff";
+  return null;
+}
+
 /** Deterministically evaluate any clause tied to a staticRule against the static dossier. */
 export function evaluateStaticClauses(
   map: HealthMap,
   staticDossier: StaticDossier,
 ): Record<string, Record<string, boolean>> {
   const scopeByArea = new Map(map.areas.map((a) => [a.key, a.scope]));
+  const doneTools = new Set(staticDossier.tools.filter((t) => t.status === "done").map((t) => t.tool));
   const result: Record<string, Record<string, boolean>> = {};
 
   for (const criterion of map.criteria) {
@@ -51,6 +71,8 @@ export function evaluateStaticClauses(
     for (const check of checks) {
       if (!check.staticRule) continue;
       const rule = check.staticRule;
+      const expectedTool = staticToolForRule(rule);
+      if (expectedTool && !doneTools.has(expectedTool)) continue;
       const hit = areaFindings.some((f) => f.rule === rule || f.tool === rule || f.rule.includes(rule));
       answers[check.id] = !hit;
     }
@@ -270,30 +292,43 @@ export async function runCrossCheckers(opts: {
   return allRulings;
 }
 
-/** Run the top-tier Broad Read over the pre-packed scoreboard + static + graph summary. */
+/** Run the top-tier Broad Read over the pre-packed scoreboard + static + graph summary (structured JSON). */
 export async function runBroadRead(opts: {
   model: SelectedModel;
   srcDir: string;
   runDir: string;
   dossierJson: string;
   events: EventLog;
-}): Promise<string | null> {
+}): Promise<BroadRead | null> {
   opts.events.emit({ type: "broad.started", at: new Date().toISOString(), model: opts.model.model.id });
   const prompt = [
     "# Broad Architecture Read",
-    "Write a concise, high-signal executive summary (Markdown) of the codebase health audit below:",
-    "1. Biggest systemic risks (security, reliability, cross-area coupling).",
-    "2. Highest-leverage fix batches to tackle first.",
-    "3. Cross-area E2E flow gaps or blind spots.",
+    "Analyze the pre-packed codebase health audit dossier below and return STRICT JSON matching this exact shape:",
+    JSON.stringify(
+      {
+        headline: "1-sentence executive summary of the codebase's architecture health",
+        systemicRisks: [
+          { title: "short title", severity: "high|medium|low", areas: ["area"], summary: "why it matters" },
+        ],
+        topPriorities: [{ title: "highest-leverage fix", why: "impact", batchId: "batch-01 or null" }],
+        e2eGaps: [
+          { flow: "cross-area flow name", gap: "what breaks or is untested", areas: ["areaA", "areaB"] },
+        ],
+        wheels: [{ what: "homemade plumbing", replaceWith: "standard library", paths: ["src/file.ts"] }],
+      },
+      null,
+      2,
+    ),
     "",
     "## Pre-packed Audit Dossier",
     opts.dossierJson.slice(0, 120_000),
   ].join("\n");
 
-  const res = await invokeLlm({
+  const res = await invokeLlmJson({
     selected: opts.model,
     prompt,
     cwd: opts.srcDir,
+    schema: BroadReadSchema,
     timeoutMs: 180_000,
   });
 
@@ -306,6 +341,6 @@ export async function runBroadRead(opts: {
   });
 
   if (!res.ok) return null;
-  await writeFile(join(opts.runDir, "broad.md"), res.text, "utf8");
-  return res.text;
+  await writeFile(join(opts.runDir, "broad.json"), JSON.stringify(res.data, null, 2));
+  return res.data;
 }

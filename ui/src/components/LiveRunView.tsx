@@ -1,10 +1,13 @@
 import { useEffect, useState } from "preact/hooks";
 import type { AuditEvent } from "../types";
+import { type CellLive, type ClauseDot, type JobLive, LiveCellModal } from "./LiveCellModal";
 
 interface LiveRunViewProps {
   repoSlug: string;
   runId: string;
   streamUrl: string;
+  selectedCellId: string | null;
+  onSelectCell: (criterionId: string | null) => void;
   onFinished: () => void;
 }
 
@@ -15,23 +18,6 @@ interface ToolState {
   durationMs?: number;
   sampleFindings?: string[];
   reason?: string;
-}
-
-interface CellLive {
-  area: string;
-  angle: string;
-  criterionId: string;
-  state: string;
-  grade?: string | null;
-  model?: string;
-}
-
-interface JobLive {
-  key: string;
-  kind: "scorer" | "checker" | "broad";
-  model: string;
-  status: "running" | "retrying" | "done" | "failed";
-  detail: string;
 }
 
 const CELL_STATE_STYLE: Record<string, string> = {
@@ -46,7 +32,14 @@ const CELL_STATE_STYLE: Record<string, string> = {
   failed: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
 };
 
-export function LiveRunView({ repoSlug, runId, streamUrl, onFinished }: LiveRunViewProps) {
+export function LiveRunView({
+  repoSlug,
+  runId,
+  streamUrl,
+  selectedCellId,
+  onSelectCell,
+  onFinished,
+}: LiveRunViewProps) {
   const [phase, setPhase] = useState("connecting");
   const [phaseDetail, setPhaseDetail] = useState("Opening live audit stream…");
   const [tools, setTools] = useState<Record<string, ToolState>>({});
@@ -56,6 +49,14 @@ export function LiveRunView({ repoSlug, runId, streamUrl, onFinished }: LiveRunV
   const [doneSummary, setDoneSummary] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [eventLog, setEventLog] = useState<AuditEvent[]>([]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onSelectCell(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onSelectCell]);
 
   useEffect(() => {
     const es = new EventSource(streamUrl);
@@ -96,7 +97,11 @@ export function LiveRunView({ repoSlug, runId, streamUrl, onFinished }: LiveRunV
             criterionId: id,
             state: String(ev.state),
             grade: (ev.grade as string | null | undefined) ?? prev[id]?.grade,
+            provisionalGrade:
+              (ev.provisionalGrade as string | null | undefined) ?? prev[id]?.provisionalGrade,
+            clauses: Array.isArray(ev.clauses) ? (ev.clauses as ClauseDot[]) : prev[id]?.clauses,
             model: typeof ev.model === "string" ? ev.model : prev[id]?.model,
+            detail: typeof ev.detail === "string" ? ev.detail : prev[id]?.detail,
           },
         }));
       } else if (ev.type === "scorer.started") {
@@ -280,11 +285,40 @@ export function LiveRunView({ repoSlug, runId, streamUrl, onFinished }: LiveRunV
                     {angles.map((angle) => {
                       const cell = cellList.find((c) => c.area === area && c.angle === angle);
                       if (!cell) return <td key={angle} class="py-2 px-2 text-center text-stone-300 dark:text-stone-700">·</td>;
+                      const displayGrade = cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}*` : cell.state);
                       return (
                         <td key={angle} class="py-2 px-2 text-center">
-                          <span class={`inline-block px-2.5 py-1 rounded-lg text-xs font-mono ${CELL_STATE_STYLE[cell.state] ?? ""}`}>
-                            {cell.grade ?? cell.state}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onSelectCell(cell.criterionId)}
+                            class="inline-flex flex-col items-center gap-1 group cursor-pointer"
+                            title={cell.provisionalGrade && !cell.grade ? `Provisional static: ${cell.provisionalGrade} · ${cell.state} (click to inspect live)` : `${cell.state} (click to inspect live)`}
+                          >
+                            <span
+                              class={`inline-block px-2.5 py-1 rounded-lg text-xs font-mono transition group-hover:scale-105 ${CELL_STATE_STYLE[cell.state] ?? ""}`}
+                            >
+                              {displayGrade}
+                            </span>
+                            {cell.clauses && cell.clauses.length > 0 && (
+                              <span class="flex items-center gap-0.5">
+                                {cell.clauses.map((cl) => (
+                                  <span
+                                    key={cl.id}
+                                    title={`${cl.tier}: ${cl.id} (${cl.status})`}
+                                    class={`w-2 h-2 rounded-[2px] ${
+                                      cl.status === "pass"
+                                        ? "bg-emerald-500"
+                                        : cl.status === "fail"
+                                          ? "bg-rose-500"
+                                          : cl.status === "disputed"
+                                            ? "bg-amber-400 animate-pulse"
+                                            : "bg-stone-300 dark:bg-stone-700"
+                                    }`}
+                                  />
+                                ))}
+                              </span>
+                            )}
+                          </button>
                         </td>
                       );
                     })}
@@ -306,6 +340,23 @@ export function LiveRunView({ repoSlug, runId, streamUrl, onFinished }: LiveRunV
           ))}
         </div>
       </details>
+
+      {selectedCellId && cells[selectedCellId] && (
+        <LiveCellModal
+          cell={cells[selectedCellId]}
+          stateBadgeClass={CELL_STATE_STYLE[cells[selectedCellId].state] ?? ""}
+          areaJobs={jobList.filter(
+            (j) =>
+              j.key.startsWith(`${cells[selectedCellId].area}:`) ||
+              j.key.startsWith(`${cells[selectedCellId].area}-`),
+          )}
+          cellEvents={eventLog.filter(
+            (e) =>
+              e.criterionId === cells[selectedCellId].criterionId || e.area === cells[selectedCellId].area,
+          )}
+          onClose={() => onSelectCell(null)}
+        />
+      )}
     </div>
   );
 }

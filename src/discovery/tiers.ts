@@ -39,7 +39,7 @@ export function recommendModels(discovered: readonly DiscoveredModel[]): AuditMo
   const pool = middle.length >= 2 ? middle : discovered;
   const first = pool[0];
   if (!first) return null;
-  const second = pool.find((m) => m.provider !== first.provider) ?? pool[1];
+  const second = pool.find((m) => m.cli !== first.cli) ?? pool[1];
   if (!second) return null;
 
   const top = discovered.find((m) => m.tier === "top") ?? first;
@@ -57,9 +57,9 @@ export function suitabilityWarnings(selection: {
   broad?: DiscoveredModel | null;
 }): string[] {
   const warnings: string[] = [];
-  if (selection.scorerA && selection.scorerB && selection.scorerA.provider === selection.scorerB.provider) {
+  if (selection.scorerA && selection.scorerB && selection.scorerA.cli === selection.scorerB.cli) {
     warnings.push(
-      `Scorer A and Scorer B are both on ${selection.scorerA.provider}. Cross-provider scoring catches more blind spots.`,
+      `Scorer A and Scorer B are both on ${selection.scorerA.cli}. Cross-provider scoring catches more blind spots.`,
     );
   }
   if (selection.scorerA?.tier === "fast") {

@@ -25,11 +25,39 @@ export async function packForceFedPrompt(opts: {
   const fileSet = new Set(opts.files);
   const relevantStatic = opts.staticFindings.filter((f) => fileSet.has(f.file));
 
+  const areaKey = opts.criteria[0]?.area ?? opts.chunkId.split("#")[0] ?? opts.chunkId;
   const sections: string[] = [
     `# Codebase Health Audit — Area Chunk: ${opts.chunkId}`,
     "All source files for this chunk are embedded below. Do NOT run shell commands or search tools; judge directly from the embedded code and quote verbatim.",
     "",
-    "## Criteria to score (return strict JSON matching RawScoreSchema)",
+    "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
+    JSON.stringify(
+      {
+        area: areaKey,
+        grades: [
+          {
+            id: "<criterion.id>",
+            checks: { "<check.id>": true },
+            rows: [
+              {
+                file: "relative/path/to/file.ts",
+                verdict: "fine | problem",
+                clause: "<check.id (required when verdict is problem)>",
+                text: "<exact verbatim code line from the file (required when verdict is problem)>",
+              },
+            ],
+            why: "1-2 sentence justification grounded in the embedded files",
+            fix: "concrete 1-line fix if any check is false, else empty string",
+          },
+        ],
+        defects: [],
+        wheels: [],
+      },
+      null,
+      2,
+    ),
+    "",
+    "## Criteria to score",
     JSON.stringify(
       opts.criteria.map((c) => ({ id: c.id, angle: c.angle, question: c.question, checks: c.checks ?? [] })),
       null,

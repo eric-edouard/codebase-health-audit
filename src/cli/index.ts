@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { Command } from "commander";
 import { MapSchema } from "../core/schemas";
@@ -7,6 +8,17 @@ import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { runAuditPipeline } from "../engine/pipeline";
 import { compareScoreboards, defaultRunsDir, listRuns, loadRunDetail } from "../engine/store";
 import { startUiServer } from "../server/index";
+import { runCommand } from "../static/exec";
+
+function openInDefaultBrowser(url: string): void {
+  const cmd =
+    process.platform === "darwin"
+      ? ["open", url]
+      : process.platform === "win32"
+        ? ["cmd", "/c", "start", "", url]
+        : ["xdg-open", url];
+  Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+}
 
 const program = new Command();
 
@@ -56,6 +68,8 @@ program
   .option("--scorer-b <model>", "Exact model ID for Slot B scorer (must match a discovered local model)")
   .option("--broad-model <model>", "Exact model ID for final Broad Read")
   .option("--effort <level>", "Override thinking effort (low|medium|high)")
+  .option("--areas <list>", "Comma-separated area keys to audit (row filter)")
+  .option("--angles <list>", "Comma-separated angle names to audit (column filter)")
   .option("--static-only", "Run only the ephemeral static engine (0 LLM tokens)")
   .option("--runs-dir <dir>", "Directory to store run artifacts")
   .option("--json", "Output summary as JSON")
@@ -68,6 +82,8 @@ program
         scorerB?: string;
         broadModel?: string;
         effort?: ThinkingEffort;
+        areas?: string;
+        angles?: string;
         staticOnly?: boolean;
         runsDir?: string;
         json?: boolean;
@@ -79,12 +95,23 @@ program
       const mapFile = Bun.file(join(repo, "docs/health/map.json"));
       const map = (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
 
+      const areas = opts.areas
+        ?.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const angles = opts.angles
+        ?.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
       const outcome = await runAuditPipeline({
         repo,
         ref: opts.ref,
         runsDir: opts.runsDir,
         staticOnly: opts.staticOnly,
         map,
+        areas,
+        angles,
         ...models,
       });
 
@@ -157,17 +184,119 @@ program
 
 program
   .command("ui")
-  .description("Launch the local live audit & reader UI")
+  .description("Launch the local live audit & reader UI and open it in your default browser")
   .argument("[repo]", "Path to git repository", ".")
   .option("--port <port>", "Local port (default: 4173)", "4173")
   .option("--runs-dir <dir>", "Directory storing run artifacts")
-  .action((repoArg: string, opts: { port: string; runsDir?: string }) => {
+  .option("--no-open", "Do not automatically open the default browser")
+  .action(async (repoArg: string, opts: { port: string; runsDir?: string; open: boolean }) => {
+    const pkgRoot = resolve(import.meta.dir, "../..");
+    const uiDist = join(pkgRoot, "ui/dist");
+    if (!existsSync(join(uiDist, "index.html"))) {
+      console.log("Building UI bundle…");
+      await runCommand(["bun", "run", "ui:build"], { cwd: pkgRoot, timeoutMs: 60_000 });
+    }
     const server = startUiServer({
       repo: resolve(repoArg),
       runsDir: opts.runsDir,
       port: Number(opts.port) || 4173,
+      uiDistDir: uiDist,
     });
-    console.log(`Codebase Health Audit UI running at http://127.0.0.1:${server.port}`);
+    const url = `http://127.0.0.1:${server.port}`;
+    console.log(`Codebase Health Audit UI running at ${url}`);
+    if (opts.open) openInDefaultBrowser(url);
+  });
+
+function readTerminalEvent(eventsPath: string): Record<string, unknown> | null {
+  if (!existsSync(eventsPath)) return null;
+  const lines = readFileSync(eventsPath, "utf8").split(/\r?\n/).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line || (!line.includes('"type":"run.done"') && !line.includes('"type":"run.failed"'))) continue;
+    try {
+      return JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function waitForNextRun(repoDir: string, runsDir: string, targetRunId?: string): Promise<void> {
+  const mapFile = Bun.file(join(repoDir, "docs/health/map.json"));
+  const repoSlug = (await mapFile.exists())
+    ? MapSchema.parse(await mapFile.json()).repo
+    : (repoDir.split("/").filter(Boolean).pop() ?? "repo");
+  const slugDir = join(runsDir, repoSlug);
+  mkdirSync(slugDir, { recursive: true });
+
+  const alreadyFinished = new Set<string>();
+  if (!targetRunId) {
+    for (const entry of readdirSync(slugDir)) {
+      if (readTerminalEvent(join(slugDir, entry, "events.jsonl"))) alreadyFinished.add(entry);
+    }
+  }
+
+  await new Promise<void>((resolveWait) => {
+    let settled = false;
+    const finish = (runId: string, ev: Record<string, unknown>) => {
+      if (settled) return;
+      settled = true;
+      watcher.close();
+      clearInterval(timer);
+      const runDir = join(slugDir, runId);
+      const failed = ev.type === "run.failed";
+      console.log(
+        JSON.stringify(
+          {
+            status: failed ? "failed" : "done",
+            repoSlug,
+            runId,
+            runDir,
+            scoreboardPath: join(runDir, "scoreboard.json"),
+            broadPath: join(runDir, "broad.json"),
+            batchesDir: join(runDir, "batches"),
+            passing: ev.passing ?? null,
+            counted: ev.counted ?? null,
+            fixPacketCount: ev.fixPacketCount ?? null,
+            error: ev.error ?? null,
+          },
+          null,
+          2,
+        ),
+      );
+      if (failed) process.exitCode = 1;
+      resolveWait();
+    };
+
+    const scan = () => {
+      const entries = targetRunId ? [targetRunId] : readdirSync(slugDir).sort().reverse();
+      for (const runId of entries) {
+        if (alreadyFinished.has(runId)) continue;
+        const ev = readTerminalEvent(join(slugDir, runId, "events.jsonl"));
+        if (ev) {
+          finish(runId, ev);
+          return;
+        }
+      }
+    };
+
+    const watcher = watch(slugDir, { recursive: true }, () => scan());
+    const timer = setInterval(scan, 1_000);
+    scan();
+  });
+}
+
+program
+  .command("wait")
+  .description(
+    "Wait for the next (or in-flight) audit run on a repository to finish, then print JSON and exit",
+  )
+  .argument("[repo]", "Path to git repository", ".")
+  .option("--run <runId>", "Wait for a specific run ID")
+  .option("--runs-dir <dir>", "Directory storing run artifacts")
+  .action(async (repoArg: string, opts: { run?: string; runsDir?: string }) => {
+    await waitForNextRun(resolve(repoArg), opts.runsDir ?? defaultRunsDir(), opts.run);
   });
 
 if (import.meta.main) {

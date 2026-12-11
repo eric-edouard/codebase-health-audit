@@ -1,7 +1,7 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
-import { areaPassRatio } from "../core/ladder";
+import { areaPassRatio, ladder } from "../core/ladder";
 import { type MergedCriterion, mergeCriterion } from "../core/merge";
 import type { HealthMap, StaticDossier } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
@@ -19,6 +19,7 @@ import { splitAreaIntoChunks } from "../graph/splitter";
 import { packForceFedPrompt } from "../llm/prompt-packer";
 import { runStaticEngine } from "../static/tools";
 import { EventLog } from "./events";
+import { generateAutoMap } from "./mapper";
 import {
   type AreaChunkTask,
   type DisputedClaim,
@@ -38,9 +39,29 @@ interface RunOptions {
   staticOnly?: boolean;
   maxTokensPerChunk?: number;
   map?: HealthMap;
+  areas?: string[];
+  angles?: string[];
   scorerA?: SelectedModel;
   scorerB?: SelectedModel;
   broadModel?: SelectedModel | null;
+}
+
+function filterMapScope(
+  map: HealthMap | undefined,
+  areas?: readonly string[],
+  angles?: readonly string[],
+): HealthMap | undefined {
+  if (!map) return undefined;
+  const areaSet = areas && areas.length > 0 ? new Set(areas) : null;
+  const angleSet = angles && angles.length > 0 ? new Set(angles) : null;
+  if (!areaSet && !angleSet) return map;
+
+  const criteria = map.criteria.filter(
+    (c) => (!areaSet || areaSet.has(c.area)) && (!angleSet || angleSet.has(c.angle)),
+  );
+  const activeAreas = new Set(criteria.map((c) => c.area));
+  const keptAreas = map.areas.filter((a) => activeAreas.has(a.key) || (areaSet?.has(a.key) ?? false));
+  return { ...map, areas: keptAreas, criteria };
 }
 
 interface RunOutcome {
@@ -90,10 +111,17 @@ async function prepareAreaChunks(
   const promptsDir = join(runDir, "prompts");
   if (!opts.staticOnly) await mkdir(promptsDir, { recursive: true });
 
+  const testFileRe = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+
   for (const area of map.areas) {
     if (area.scope.length === 0) continue;
     const areaFiles = tracked.filter((f) => matchesAnyGlob(f, area.scope));
-    const sized = await measureFiles(srcDir, areaFiles);
+    const areaFileSet = new Set(areaFiles);
+    const relatedTests = edges
+      .filter((e) => areaFileSet.has(e.to) && testFileRe.test(e.from) && !areaFileSet.has(e.from))
+      .map((e) => e.from);
+    const chunkInputs = [...new Set([...areaFiles, ...relatedTests])];
+    const sized = await measureFiles(srcDir, chunkInputs);
     const chunks = splitAreaIntoChunks(area.key, sized, edges, opts.maxTokensPerChunk ?? 350_000);
     chunksByArea[area.key] = chunks.map((c) => ({ id: c.id, fileCount: c.files.length, tokens: c.tokens }));
 
@@ -159,8 +187,54 @@ function mergeAllCriteria(
   return { merged, unruled: allUnruled };
 }
 
-function emitSettledCellEvents(merged: readonly MergedCriterion[], events: EventLog): void {
+function emitStaticCellEvents(
+  map: HealthMap | undefined,
+  staticByCriterion: Record<string, Record<string, boolean>>,
+  events: EventLog,
+): void {
+  for (const c of map?.criteria ?? []) {
+    const checks = c.checks ?? [];
+    const answers = staticByCriterion[c.id] ?? {};
+    const clauses = checks.map((ch) => ({
+      id: ch.id,
+      tier: ch.grade,
+      status:
+        ch.id in answers ? (answers[ch.id] ? ("pass" as const) : ("fail" as const)) : ("pending" as const),
+    }));
+    const anyFail = clauses.some((cl) => cl.status === "fail");
+    const anyStatic = clauses.some((cl) => cl.status === "pass" || cl.status === "fail");
+    const provisionalGrade = anyStatic ? ladder(checks, answers) : null;
+    events.emit({
+      type: "cell.state",
+      at: new Date().toISOString(),
+      area: c.area,
+      angle: c.angle,
+      criterionId: c.id,
+      state: anyFail ? "static-fail" : anyStatic ? "static-pass" : "queued",
+      provisionalGrade,
+      clauses,
+    });
+  }
+}
+
+function emitSettledCellEvents(
+  merged: readonly MergedCriterion[],
+  map: HealthMap | undefined,
+  events: EventLog,
+): void {
+  const byId = new Map((map?.criteria ?? []).map((c) => [c.id, c]));
   for (const c of merged) {
+    const checks = byId.get(c.id)?.checks ?? [];
+    const clauses = checks.map((ch) => ({
+      id: ch.id,
+      tier: ch.grade,
+      status:
+        c.checks[ch.id] === true
+          ? ("pass" as const)
+          : c.checks[ch.id] === false
+            ? ("fail" as const)
+            : ("pending" as const),
+    }));
     events.emit({
       type: "cell.state",
       at: new Date().toISOString(),
@@ -169,6 +243,7 @@ function emitSettledCellEvents(merged: readonly MergedCriterion[], events: Event
       criterionId: c.id,
       state: c.grade ? "settled" : "failed",
       grade: c.grade,
+      clauses,
     });
   }
 }
@@ -267,7 +342,7 @@ async function finalizeScoreboard(opts: {
   startedAt: number;
 }): Promise<{ passing: number; counted: number; fixPacketCount: number }> {
   const { runOpts, merged, unruled, events } = opts;
-  emitSettledCellEvents(merged, events);
+  emitSettledCellEvents(merged, runOpts.map, events);
 
   const areaStats = Object.fromEntries(
     (runOpts.map?.areas ?? []).map((a) => [a.key, areaPassRatio(merged.filter((c) => c.area === a.key))]),
@@ -435,49 +510,85 @@ function emitRunStart(
  * 4. Dual-provider force-fed LLM scoring + sharded cross-checker + Broad Read (when models provided)
  * 5. Scoreboard + 1-PR Agent Fix Packets + append-only events.jsonl stream
  */
+async function resolveActiveMap(
+  opts: RunOptions,
+  filteredInitMap: HealthMap | undefined,
+  slug: string,
+  tracked: readonly string[],
+  srcDir: string,
+  runDir: string,
+  events: EventLog,
+): Promise<HealthMap | undefined> {
+  if (filteredInitMap || opts.staticOnly) return filteredInitMap;
+  const mapperModel = opts.broadModel ?? opts.scorerA;
+  if (!mapperModel) return undefined;
+  const generated = await generateAutoMap({
+    slug,
+    trackedFiles: tracked,
+    model: mapperModel,
+    srcDir,
+    runDir,
+    events,
+  });
+  return filterMapScope(generated, opts.areas, opts.angles);
+}
+
+/**
+ * Full code-driven v2 audit pipeline:
+ * 1. Isolated git worktree snapshot (zero mutation of target working tree)
+ * 2. Parallel zero-pollution ephemeral static engine
+ * 3. Import graph extraction (cycles, two-way area pairs, caller blast radius) + <=350k area splitting
+ * 4. Dual-provider force-fed LLM scoring + sharded cross-checker + Broad Read (when models provided)
+ * 5. Scoreboard + 1-PR Agent Fix Packets + append-only events.jsonl stream
+ */
 export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   const startedAt = performance.now();
   const sha = await resolveHeadSha(opts.repo, opts.ref ?? "HEAD");
   const commitUrl = await resolveCommitUrl(opts.repo, sha);
-  const slug = opts.map?.repo ?? opts.repo.split("/").filter(Boolean).pop() ?? "repo";
+  const filteredInitMap = filterMapScope(opts.map, opts.areas, opts.angles);
+  const scopedOpts = filteredInitMap === opts.map ? opts : { ...opts, map: filteredInitMap };
+  const slug = filteredInitMap?.repo ?? opts.repo.split("/").filter(Boolean).pop() ?? "repo";
   const runId = opts.runId ?? new Date().toISOString().replace(/[:.]/g, "-");
   const runDir = join(opts.runsDir ?? defaultRunsDir(), slug, runId);
   const srcDir = join(runDir, "src");
 
   await mkdir(runDir, { recursive: true });
   const events = new EventLog(join(runDir, "events.jsonl"));
-  emitRunStart(events, opts, { runId, slug, sha, commitUrl });
+  emitRunStart(events, scopedOpts, { runId, slug, sha, commitUrl });
 
   try {
     await createWorktreeSnapshot(opts.repo, srcDir, sha);
     const tracked = filterSourceFiles(await listTrackedFiles(srcDir));
+    const activeMap = await resolveActiveMap(opts, filteredInitMap, slug, tracked, srcDir, runDir, events);
+    const effectiveOpts = activeMap === scopedOpts.map ? scopedOpts : { ...scopedOpts, map: activeMap };
     const { staticDossier, edges, graphSummary } = await runStaticAndGraph(
       srcDir,
       runDir,
       tracked,
-      opts.map,
+      activeMap,
       events,
     );
-    const staticByCriterion = opts.map ? evaluateStaticClauses(opts.map, staticDossier) : {};
+    const staticByCriterion = activeMap ? evaluateStaticClauses(activeMap, staticDossier) : {};
+    emitStaticCellEvents(activeMap, staticByCriterion, events);
     const { chunksByArea, tasks } = await prepareAreaChunks(
       srcDir,
       runDir,
       tracked,
       edges,
-      opts.map,
+      activeMap,
       staticDossier,
       events,
-      opts,
+      effectiveOpts,
     );
     const { slotA, slotB, rulings } = await runLlmStages({
-      runOpts: opts,
+      runOpts: effectiveOpts,
       tasks,
       staticByCriterion,
       srcDir,
       runDir,
       events,
     });
-    const { merged, unruled } = mergeAllCriteria(opts.map, staticByCriterion, slotA, slotB, rulings);
+    const { merged, unruled } = mergeAllCriteria(activeMap, staticByCriterion, slotA, slotB, rulings);
     const totals = await finalizeScoreboard({
       runId,
       slug,
@@ -485,7 +596,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
       commitUrl,
       runDir,
       srcDir,
-      runOpts: opts,
+      runOpts: effectiveOpts,
       merged,
       unruled,
       callersByFile: graphSummary.callersByFile,

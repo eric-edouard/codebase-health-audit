@@ -1,14 +1,16 @@
 # codebase-health-audit
 
-Framework-agnostic architecture health auditor for any codebase: **zero-pollution ephemeral static engine** + **import graph analysis** + **dual-provider force-fed LLM verification** + **live Preact/Tailwind UI**.
+Standalone, framework-agnostic **CLI + local web UI** for auditing any codebase's architecture health: **zero-pollution ephemeral static engine** + **import graph analysis** + **dual-provider force-fed LLM verification** + **copy-pasteable Agent Fix Packets**.
 
-## Why v2?
+Ships with an optional thin agent skill ([skills/codebase-health-audit/SKILL.md](skills/codebase-health-audit/SKILL.md)) so AI coding agents can launch the UI and wake up automatically via `codebase-health wait`.
 
-- **Zero machine or repo pollution:** never installs global packages or modifies the target repo's `package.json`, lockfiles, or `node_modules`. Audits run against a clean detached git worktree snapshot (cleaned up even on `SIGINT`).
-- **Static-first:** runs Biome, Fallow (dead code & layer boundaries), Oxlint, SwiftLint, and Ruff in parallel, validated through strict Zod schemas, plus intra-repo import graph extraction (Tarjan SCC cycles, two-way area pairs, caller blast radius).
-- **Code-driven orchestration:** no slow LLM runner; plain Bun/TypeScript drives every stage, force-feeds full source files + static findings into dual-provider scorers (splitting oversized areas into `<=350k`-token dependency communities), shards disputed clauses to cross-checkers, and runs a final Broad Read.
-- **Actionable Agent Fix Packets:** preserves *all* violating `file:line` quotes per clause, groups overlapping failures into 1-PR batches with caller blast radius, and exports copy-pasteable fix packets.
-- **Minimal live UI:** local HTTP + SSE server streaming discovery, static linters, scorer/checker activity, live cell states, run-to-run progression deltas with 1-click commit links, and click-to-inspect modals.
+## Features
+
+- **Zero machine or repo pollution:** never installs global packages or modifies the target repo's `package.json`, lockfiles, or `node_modules`. Audits run against a clean detached git worktree snapshot with unified `SIGINT`/`SIGTERM`/`SIGHUP` cleanup.
+- **Static-first:** runs Biome, Fallow (dead code & layer boundaries), Oxlint, SwiftLint, and Ruff in parallel with Zod-validated parsers, plus intra-repo import graph extraction (Tarjan SCC cycles, two-way area pairs, caller blast radius).
+- **Code-driven dual-provider verification:** plain Bun/TypeScript drives every stage, force-feeds full source files + related test files + static findings into two opposing-provider scorers (splitting oversized areas into `<=350k`-token dependency communities), shards disputed clauses to cross-checkers, and produces a structured JSON Broad Read.
+- **Actionable Agent Fix Packets:** preserves *all* deduplicated `file:line` quotes per clause, groups overlapping failures into 1-PR batches with caller blast radius, and exports copy-pasteable fix packets.
+- **Live Preact + Tailwind UI:** local HTTP + SSE server with full URL navigation (`?view=live|run&repo=...&run=...&cell=...`), provisional static grades + colored sub-clause squares, clickable live cells, multi-account model discovery, and run-to-run progression deltas.
 
 ## Quick Start
 
@@ -16,17 +18,21 @@ Framework-agnostic architecture health auditor for any codebase: **zero-pollutio
 bun install
 bun run ui:build
 
+# Launch the local live UI and open your default browser (http://127.0.0.1:4173)
+bun run src/cli/index.ts ui /path/to/repo
+
 # Probe locally installed CLIs & models
 bun run src/cli/index.ts discover
 
-# Run a static-only audit (0 LLM tokens)
-bun run src/cli/index.ts audit . --static-only
-
-# Run a full dual-provider audit
+# Run a headless full audit (or target specific areas/angles)
 bun run src/cli/index.ts audit /path/to/repo
+bun run src/cli/index.ts audit /path/to/repo --areas core --angles scale,security
 
-# Launch the local live UI (http://127.0.0.1:4173)
-bun run src/cli/index.ts ui /path/to/repo
+# Static-only fast check (0 LLM tokens)
+bun run src/cli/index.ts audit /path/to/repo --static-only
+
+# Wait for the next UI/background run to finish and print its JSON report paths
+bun run src/cli/index.ts wait /path/to/repo
 ```
 
 ## Development & Self-Audit

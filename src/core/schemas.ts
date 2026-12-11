@@ -2,22 +2,11 @@ import { z } from "zod";
 
 export const GRADES = ["A", "B", "C", "D", "E"] as const;
 export const TIERS = ["D", "C", "B", "A"] as const;
-const SHARED_ANGLES = [
-  "structure",
-  "modularity",
-  "reuse",
-  "scale",
-  "gating",
-  "security",
-  "reliability",
-] as const;
-const KINDS = ["server", "frontend", "pipeline", "agent", "library", "infra", "scripts", "native"] as const;
-const ANGLES = [...SHARED_ANGLES, ...KINDS, "simplicity"] as const;
 
 const GradeSchema = z.enum(GRADES);
 const TierSchema = z.enum(TIERS);
-const AngleSchema = z.enum(ANGLES);
-const KindSchema = z.enum(KINDS);
+const AngleSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Angle must be a lowercase slug");
+const KindSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Kind must be a lowercase slug");
 
 export type Grade = z.infer<typeof GradeSchema>;
 
@@ -147,6 +136,48 @@ export const CheckerRulingsSchema = z.object({
   rulings: z.record(z.string(), z.boolean()),
 });
 
+export const BroadReadSchema = z.object({
+  headline: z.string().min(1),
+  systemicRisks: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        severity: z.enum(["high", "medium", "low"]),
+        areas: z.array(z.string()).default([]),
+        summary: z.string().min(1),
+      }),
+    )
+    .default([]),
+  topPriorities: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        why: z.string().min(1),
+        batchId: z.string().nullable().optional(),
+      }),
+    )
+    .default([]),
+  e2eGaps: z
+    .array(
+      z.object({
+        flow: z.string().min(1),
+        gap: z.string().min(1),
+        areas: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
+  wheels: z
+    .array(
+      z.object({
+        what: z.string().min(1),
+        replaceWith: z.string().min(1),
+        paths: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
+});
+export type BroadRead = z.infer<typeof BroadReadSchema>;
+
 const CellStateValue = z.enum([
   "queued",
   "static-running",
@@ -179,7 +210,17 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("phase.changed"),
     at: z.string(),
-    phase: z.enum(["snapshot", "static", "graph", "scoring", "checking", "wheels", "broad", "done"]),
+    phase: z.enum([
+      "mapping",
+      "snapshot",
+      "static",
+      "graph",
+      "scoring",
+      "checking",
+      "wheels",
+      "broad",
+      "done",
+    ]),
     detail: z.string(),
   }),
   z.object({
@@ -221,6 +262,16 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     criterionId: z.string(),
     state: CellStateValue,
     grade: GradeSchema.nullable().optional(),
+    provisionalGrade: GradeSchema.nullable().optional(),
+    clauses: z
+      .array(
+        z.object({
+          id: z.string(),
+          tier: TierSchema,
+          status: z.enum(["pending", "pass", "fail", "running", "disputed"]),
+        }),
+      )
+      .optional(),
     model: z.string().optional(),
     detail: z.string().optional(),
   }),
