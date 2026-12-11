@@ -1,9 +1,5 @@
-import {
-  type DiscoveredModel,
-  discoverLocalProviders,
-  flattenDiscoveredModels,
-  type ThinkingEffort,
-} from "./providers";
+import type { EffortLevel as ThinkingEffort } from "../shared/types";
+import { type DiscoveredModel, discoverLocalProviders, flattenDiscoveredModels } from "./providers";
 
 export interface SelectedModel {
   model: DiscoveredModel;
@@ -48,36 +44,6 @@ export function recommendModels(discovered: readonly DiscoveredModel[]): AuditMo
     scorerB: { model: second, effort: second.defaultEffort },
     broad: { model: top, effort: top.defaultEffort },
   };
-}
-
-/** Non-blocking suitability warnings for the UI / CLI when a user overrides recommended models. */
-export function suitabilityWarnings(selection: {
-  scorerA?: DiscoveredModel | null;
-  scorerB?: DiscoveredModel | null;
-  broad?: DiscoveredModel | null;
-}): string[] {
-  const warnings: string[] = [];
-  if (selection.scorerA && selection.scorerB && selection.scorerA.cli === selection.scorerB.cli) {
-    warnings.push(
-      `Scorer A and Scorer B are both on ${selection.scorerA.cli}. Cross-provider scoring catches more blind spots.`,
-    );
-  }
-  if (selection.scorerA?.tier === "fast") {
-    warnings.push(
-      `${selection.scorerA.id} is a fast-tier model; it may miss subtle architecture issues as Scorer A.`,
-    );
-  }
-  if (selection.scorerB?.tier === "fast") {
-    warnings.push(
-      `${selection.scorerB.id} is a fast-tier model; it may miss subtle architecture issues as Scorer B.`,
-    );
-  }
-  if (selection.broad && selection.broad.tier !== "top") {
-    warnings.push(
-      `${selection.broad.id} is not a top-tier model; Broad Read works best with a top-tier reasoning model.`,
-    );
-  }
-  return warnings;
 }
 
 /** Resolve run models (CLI flags or server request): exact IDs win, else the recommendation; `broadModel: null` skips Broad Read. */

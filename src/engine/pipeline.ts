@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { buildFixPackets, formatFixPacketMarkdown, matchesAnyGlob } from "../core/batches";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
 import { type MergedCriterion, mergeCriterion } from "../core/merge";
-import type { CutCandidate, HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
+import type { CutCandidate, HealthMap, StaticDossier } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
 import {
   createWorktreeSnapshot,
@@ -17,6 +17,8 @@ import { type GraphEdge, summarizeGraph } from "../graph/digest";
 import { extractImportEdges } from "../graph/edges";
 import { splitAreaIntoChunks } from "../graph/splitter";
 import { packForceFedPrompt } from "../llm/prompt-packer";
+import { clauseStateOf } from "../shared/policy";
+import type { PonytailMarker } from "../shared/types";
 import { runStaticEngine } from "../static/tools";
 import { buildWorkspaceSummary } from "../static/workspace";
 import { EventLog } from "./events";
@@ -227,8 +229,7 @@ function emitStaticCellEvents(
     const clauses = checks.map((ch) => ({
       id: ch.id,
       tier: ch.grade,
-      status:
-        ch.id in answers ? (answers[ch.id] ? ("pass" as const) : ("fail" as const)) : ("pending" as const),
+      status: clauseStateOf(ch.id in answers ? answers[ch.id] : undefined),
     }));
     const anyFail = clauses.some((cl) => cl.status === "fail");
     const anyStatic = clauses.some((cl) => cl.status === "pass" || cl.status === "fail");
@@ -257,12 +258,7 @@ function emitSettledCellEvents(
     const clauses = checks.map((ch) => ({
       id: ch.id,
       tier: ch.grade,
-      status:
-        c.checks[ch.id] === true
-          ? ("pass" as const)
-          : c.checks[ch.id] === false
-            ? ("fail" as const)
-            : ("pending" as const),
+      status: clauseStateOf(c.checks[ch.id]),
     }));
     events.emit({
       type: "cell.state",

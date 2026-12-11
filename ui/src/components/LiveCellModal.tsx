@@ -1,4 +1,6 @@
-import type { AuditEvent } from "../types";
+import { useEffect } from "preact/hooks";
+import type { AuditEventPayload as AuditEvent } from "../../../src/shared/types";
+import { modalBackdropKeyDown } from "../styles";
 
 export interface ClauseDot {
   id: string;
@@ -35,17 +37,23 @@ interface LiveCellModalProps {
 }
 
 export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onClose }: LiveCellModalProps) {
+  useEffect(() => {
+    const onKey = modalBackdropKeyDown(onClose);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
     <div
       class="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/35 backdrop-blur-md p-6"
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={modalBackdropKeyDown(onClose)}
       role="dialog"
       aria-modal="true"
     >
-      <div
-        class="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-7 shadow-2xl space-y-5"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div class="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-2xl bg-[var(--surface)] text-[var(--fg)] p-7 shadow-2xl space-y-5">
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
             <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
@@ -55,7 +63,8 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
           </div>
           <div class="flex items-center gap-2">
             <span class={`px-3 py-1 rounded-full text-xs font-mono ${stateBadgeClass}`}>
-              {cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}* · ${cell.state}` : cell.state)}
+              {cell.grade ??
+                (cell.provisionalGrade ? `${cell.provisionalGrade}* · ${cell.state}` : cell.state)}
             </span>
             <button
               type="button"
@@ -121,7 +130,9 @@ export function LiveCellModal({ cell, stateBadgeClass, areaJobs, cellEvents, onC
         )}
 
         <div class="space-y-2">
-          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Live Events ({cellEvents.length})</div>
+          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+            Live Events ({cellEvents.length})
+          </div>
           <div class="max-h-48 overflow-y-auto rounded-xl bg-stone-100/80 dark:bg-stone-950/60 p-3 font-mono text-[11px] text-stone-600 dark:text-stone-400 space-y-1">
             {cellEvents.length === 0 ? (
               <div>Waiting for events on this cell…</div>

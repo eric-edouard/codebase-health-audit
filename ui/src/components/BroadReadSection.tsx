@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import type { BroadRead, PonytailMarker } from "../types";
+import type { BroadRead, PonytailMarker } from "../../../src/shared/types";
 
 const TAG_STYLE: Record<string, string> = {
   delete: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
@@ -33,6 +33,54 @@ function formatCutPrompt(cut: BroadRead["cleanCuts"][number]): string {
 function formatDepDelta(deps: number): string {
   if (deps === 0) return "";
   return deps < 0 ? ` · ${deps} dep(s)` : ` · +${deps} dep(s)`;
+}
+
+function CutItem({
+  cut,
+  writtenDecision,
+  copied,
+  onCopy,
+}: {
+  cut: BroadRead["cleanCuts"][number];
+  writtenDecision?: string;
+  copied?: boolean;
+  onCopy?: () => void;
+}) {
+  return (
+    <div
+      class={`rounded-xl p-4 flex items-start justify-between gap-4 ${
+        writtenDecision ? "bg-amber-500/10" : "bg-[var(--surface-muted)]"
+      }`}
+    >
+      <div class="space-y-1 min-w-0">
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+          <span class={`text-[11px] font-mono px-2 py-0.5 rounded-full ${TAG_STYLE[cut.tag] ?? ""}`}>
+            {cut.tag}:
+          </span>
+          <span class="font-medium">{cut.what}</span>
+          <span class="text-xs font-mono text-[var(--fg-muted)]">
+            -{cut.estimatedLines} lines{formatDepDelta(cut.estimatedDeps)}
+          </span>
+        </div>
+        <div class="text-xs text-[var(--fg-muted)]">Replacement: {cut.replacement}</div>
+        {writtenDecision && (
+          <div class="text-xs text-amber-800 dark:text-amber-200">Reverses: {writtenDecision}</div>
+        )}
+        {cut.paths.length > 0 && (
+          <div class="text-[11px] font-mono text-[var(--fg-muted)]">{cut.paths.join(", ")}</div>
+        )}
+      </div>
+      {onCopy && (
+        <button
+          type="button"
+          onClick={onCopy}
+          class="shrink-0 rounded-full bg-stone-200/80 dark:bg-stone-800 px-3 py-1 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
+        >
+          {copied ? "Copied" : "Copy cut"}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadReadSectionProps) {
@@ -98,7 +146,10 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
                 {r.areas.length > 0 && (
                   <div class="flex flex-wrap gap-1.5 pt-1">
                     {r.areas.map((a) => (
-                      <span key={a} class="text-[11px] font-mono rounded-full bg-stone-200/70 dark:bg-stone-800 px-2 py-0.5">
+                      <span
+                        key={a}
+                        class="text-[11px] font-mono rounded-full bg-stone-200/70 dark:bg-stone-800 px-2 py-0.5"
+                      >
                         {a}
                       </span>
                     ))}
@@ -115,7 +166,10 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Top Priorities</h2>
           <div class="space-y-2">
             {broadRead.topPriorities.map((p) => (
-              <div key={p.title} class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-start justify-between gap-4">
+              <div
+                key={p.title}
+                class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-start justify-between gap-4"
+              >
                 <div class="space-y-0.5">
                   <div class="text-sm font-medium">{p.title}</div>
                   <div class="text-xs text-[var(--fg-muted)]">{p.why}</div>
@@ -140,28 +194,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
             {broadRead.cleanCuts.map((c, idx) => {
               const key = `clean-${idx}-${c.what}`;
               return (
-                <div key={key} class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-start justify-between gap-4">
-                  <div class="space-y-1 min-w-0">
-                    <div class="flex flex-wrap items-center gap-2 text-sm">
-                      <span class={`text-[11px] font-mono px-2 py-0.5 rounded-full ${TAG_STYLE[c.tag] ?? ""}`}>
-                        {c.tag}:
-                      </span>
-                      <span class="font-medium">{c.what}</span>
-                      <span class="text-xs font-mono text-[var(--fg-muted)]">
-                        -{c.estimatedLines} lines{formatDepDelta(c.estimatedDeps)}
-                      </span>
-                    </div>
-                    <div class="text-xs text-[var(--fg-muted)]">Replacement: {c.replacement}</div>
-                    {c.paths.length > 0 && <div class="text-[11px] font-mono text-[var(--fg-muted)]">{c.paths.join(", ")}</div>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void copyCut(key, c)}
-                    class="shrink-0 rounded-full bg-stone-200/80 dark:bg-stone-800 px-3 py-1 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
-                  >
-                    {copiedKey === key ? "Copied" : "Copy cut"}
-                  </button>
-                </div>
+                <CutItem key={key} cut={c} copied={copiedKey === key} onCopy={() => void copyCut(key, c)} />
               );
             })}
           </div>
@@ -175,20 +208,7 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
           </h2>
           <div class="space-y-2">
             {broadRead.needsOwnerDecision.map((c, idx) => (
-              <div key={`dec-${idx}-${c.what}`} class="rounded-xl bg-amber-500/10 p-4 space-y-1">
-                <div class="flex flex-wrap items-center gap-2 text-sm">
-                  <span class={`text-[11px] font-mono px-2 py-0.5 rounded-full ${TAG_STYLE[c.tag] ?? ""}`}>
-                    {c.tag}:
-                  </span>
-                  <span class="font-medium">{c.what}</span>
-                  <span class="text-xs font-mono text-[var(--fg-muted)]">
-                    -{c.estimatedLines} lines{formatDepDelta(c.estimatedDeps)}
-                  </span>
-                </div>
-                <div class="text-xs text-[var(--fg-muted)]">Replacement: {c.replacement}</div>
-                <div class="text-xs text-amber-800 dark:text-amber-200">Reverses: {c.writtenDecision}</div>
-                {c.paths.length > 0 && <div class="text-[11px] font-mono text-[var(--fg-muted)]">{c.paths.join(", ")}</div>}
-              </div>
+              <CutItem key={`dec-${idx}-${c.what}`} cut={c} writtenDecision={c.writtenDecision} />
             ))}
           </div>
         </div>
@@ -227,7 +247,8 @@ export function BroadReadSection({ broadRead, broadMeta, markers = [] }: BroadRe
       {markers.length > 0 && (
         <div class="space-y-2">
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
-            Ponytail Debt Markers ({markers.length} · {markers.filter((m) => !m.hasTrigger).length} no-trigger)
+            Ponytail Debt Markers ({markers.length} · {markers.filter((m) => !m.hasTrigger).length}{" "}
+            no-trigger)
           </h2>
           <div class="space-y-1.5">
             {markers.map((m) => (

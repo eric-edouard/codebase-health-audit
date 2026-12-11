@@ -1,79 +1,19 @@
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { gradeIndex } from "../core/ladder";
-import type { MergedCriterion } from "../core/merge";
-import {
-  type BroadRead,
-  BroadReadSchema,
-  type FixPacket,
-  type Grade,
-  type StaticDossier,
-} from "../core/schemas";
+import { gradeIndex, isPassing } from "../core/ladder";
+import { BroadReadSchema, type StaticDossier } from "../core/schemas";
+import type {
+  BroadMeta,
+  BroadRead,
+  RunComparison,
+  RunDetail,
+  RunListEntry,
+  StoredScoreboard,
+} from "../shared/types";
 import { EventLog } from "./events";
 
-export interface StoredScoreboard {
-  runId?: string;
-  repo?: string;
-  at?: string;
-  sha: string;
-  commitUrl: string | null;
-  models?: { scorerA: string | null; scorerB: string | null; broad: string | null };
-  areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
-  criteria: MergedCriterion[];
-  fixPackets: FixPacket[];
-}
-
-interface RunListEntry {
-  runId: string;
-  repo: string;
-  at: string;
-  sha: string;
-  commitUrl: string | null;
-  models?: { scorerA: string | null; scorerB: string | null; broad: string | null };
-  passing: number;
-  counted: number;
-  fixPacketCount: number;
-  areas: Record<string, { passing: number; counted: number; worst: Grade | null }>;
-  scoredScope?: { areas: string[]; angles: string[] };
-  nonAScope?: { areas: string[]; angles: string[] };
-}
-
-interface BroadMeta {
-  carriedFromRunId?: string;
-  carriedFromSha?: string;
-  freshCount: number;
-  totalCount: number;
-}
-
-interface RunDetail {
-  runId: string;
-  repo: string;
-  scoreboard: StoredScoreboard | null;
-  staticDossier: StaticDossier | null;
-  graphSummary: {
-    cycles: string[][];
-    twoWayAreaPairs: { a: string; b: string; aToB: number; bToA: number }[];
-    callersByFile: Record<string, string[]>;
-  } | null;
-  broadRead: BroadRead | null;
-  broadMeta: BroadMeta | null;
-  broadMarkdown: string | null;
-  events: Awaited<ReturnType<EventLog["readAll"]>>;
-}
-
-interface RunComparison {
-  baseRunId: string;
-  headRunId: string;
-  baseSha: string;
-  headSha: string;
-  baseCommitUrl: string | null;
-  headCommitUrl: string | null;
-  passingDelta: number;
-  improved: { id: string; area: string; angle: string; from: Grade | null; to: Grade | null }[];
-  regressed: { id: string; area: string; angle: string; from: Grade | null; to: Grade | null }[];
-  unchanged: number;
-}
+export type { StoredScoreboard };
 
 export function defaultRunsDir(): string {
   return process.env.HEALTH_RUNS_DIR ?? join(homedir(), ".local/share/codebase-health-audit");
@@ -91,12 +31,10 @@ async function readJsonSafe<T>(path: string): Promise<T | null> {
   }
 }
 
-async function readTextSafe(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return null;
-  }
+async function readBroadJson(path: string): Promise<BroadRead | null> {
+  const raw = await readJsonSafe<unknown>(path);
+  const parsed = raw ? BroadReadSchema.safeParse(raw) : null;
+  return parsed?.success ? parsed.data : null;
 }
 
 export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunListEntry[]> {
@@ -120,7 +58,7 @@ export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunL
       const board = await readJsonSafe<StoredScoreboard>(join(runsDir, repo, runId, "scoreboard.json"));
       if (!board) continue;
       const counted = board.criteria.filter((c) => c.counted);
-      const passing = counted.filter((c) => c.grade === "A" || c.grade === "B").length;
+      const passing = counted.filter((c) => isPassing(c.grade)).length;
       const fresh = board.criteria.filter((c) => c.trend !== "carried");
       const nonA = board.criteria.filter((c) => c.grade !== "A");
       entries.push({
@@ -178,12 +116,11 @@ async function findCarriedBroadRead(
 ): Promise<{ broadRead: BroadRead; fromRunId: string; fromSha: string } | null> {
   const slugDir = join(runsDir, repoSlug);
   for (const prevId of (await olderRunIds(runsDir, repoSlug, runId)).slice(0, 10)) {
-    const raw = await readJsonSafe<unknown>(join(slugDir, prevId, "broad.json"));
-    const parsed = raw ? BroadReadSchema.safeParse(raw) : null;
-    if (!parsed?.success) continue;
+    const broadRead = await readBroadJson(join(slugDir, prevId, "broad.json"));
+    if (!broadRead) continue;
     const prevBoard = await readJsonSafe<StoredScoreboard>(join(slugDir, prevId, "scoreboard.json"));
     return {
-      broadRead: parsed.data,
+      broadRead,
       fromRunId: prevId,
       fromSha: prevBoard?.sha ?? prevId,
     };
@@ -200,9 +137,7 @@ export async function loadRunDetail(
   const scoreboard = await readJsonSafe<StoredScoreboard>(join(dir, "scoreboard.json"));
   const staticDossier = await readJsonSafe<StaticDossier>(join(dir, "static-dossier.json"));
   const graphSummary = await readJsonSafe<RunDetail["graphSummary"]>(join(dir, "graph-summary.json"));
-  const rawBroad = await readJsonSafe<unknown>(join(dir, "broad.json"));
-  const parsedBroad = rawBroad ? BroadReadSchema.safeParse(rawBroad) : null;
-  let broadRead: BroadRead | null = parsedBroad?.success ? parsedBroad.data : null;
+  let broadRead = await readBroadJson(join(dir, "broad.json"));
   let broadMeta: BroadMeta | null = null;
 
   const totalCount = scoreboard?.criteria.length ?? 0;
@@ -223,7 +158,6 @@ export async function loadRunDetail(
     }
   }
 
-  const broadMarkdown = await readTextSafe(join(dir, "broad.md"));
   const events = await new EventLog(join(dir, "events.jsonl")).readAll();
   if (!scoreboard && events.length === 0) return null;
   return {
@@ -234,7 +168,6 @@ export async function loadRunDetail(
     graphSummary,
     broadRead,
     broadMeta,
-    broadMarkdown,
     events,
   };
 }

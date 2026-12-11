@@ -8,8 +8,6 @@ export const TierSchema = z.enum(TIERS);
 export const AngleSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Angle must be a lowercase slug");
 const KindSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Kind must be a lowercase slug");
 
-export type Grade = z.infer<typeof GradeSchema>;
-
 const QuoteSchema = z.object({
   file: z.string().min(1),
   text: z.string().min(1),
@@ -82,7 +80,6 @@ const StaticFindingSchema = z.object({
   severity: z.enum(["error", "warning", "info"]),
   message: z.string().min(1),
 });
-export type StaticFinding = z.infer<typeof StaticFindingSchema>;
 
 const StaticToolRunSchema = z.object({
   tool: z.string().min(1),
@@ -99,7 +96,6 @@ const PonytailMarkerSchema = z.object({
   note: z.string().min(1),
   hasTrigger: z.boolean(),
 });
-export type PonytailMarker = z.infer<typeof PonytailMarkerSchema>;
 
 const StaticDossierSchema = z.object({
   generatedAt: z.string(),
@@ -164,13 +160,6 @@ const OwnerDecisionCutSchema = CutCandidateSchema.extend({
   writtenDecision: z.string().min(1),
 });
 
-const NetSavingsSchema = z.object({
-  cleanLines: z.number().int().nonnegative().default(0),
-  cleanDeps: z.number().int().default(0),
-  withDecisionsLines: z.number().int().nonnegative().default(0),
-  withDecisionsDeps: z.number().int().default(0),
-});
-
 export const BroadReadSchema = z
   .object({
     headline: z.string().min(1),
@@ -205,7 +194,6 @@ export const BroadReadSchema = z
     cleanCuts: z.array(CutCandidateSchema).default([]),
     needsOwnerDecision: z.array(OwnerDecisionCutSchema).default([]),
     lookedAtAndKept: z.array(z.object({ subject: z.string().min(1), why: z.string().min(1) })).default([]),
-    netSavings: NetSavingsSchema.optional(),
     limits: z.string().default(""),
   })
   .transform((raw) => {
@@ -229,20 +217,3 @@ export const BroadReadSchema = z
       },
     };
   });
-export type BroadRead = z.infer<typeof BroadReadSchema>;
-
-const FixPacketSchema = z.object({
-  id: z.string(),
-  area: z.string(),
-  worst: GradeSchema,
-  criteria: z.array(z.string()),
-  failingClauses: z.array(
-    z.object({ criterion: z.string(), clause: z.string(), tier: TierSchema, ask: z.string() }),
-  ),
-  quotes: z.array(QuoteSchema.extend({ criterion: z.string(), clause: z.string() })),
-  files: z.array(z.string()),
-  callers: z.array(z.string()),
-  verificationCommands: z.array(z.string()),
-  projectedLift: z.number().int().nonnegative(),
-});
-export type FixPacket = z.infer<typeof FixPacketSchema>;

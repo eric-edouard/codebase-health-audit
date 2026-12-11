@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mergeCriterion } from "../src/core/merge";
 import { BroadReadSchema, MapSchema } from "../src/core/schemas";
-import { suitabilityWarnings } from "../src/discovery/tiers";
 import { evaluateStaticClauses } from "../src/engine/scoring";
 import { compareScoreboards, type StoredScoreboard } from "../src/engine/store";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
 import { extractImportEdges } from "../src/graph/edges";
 import { startUiServer } from "../src/server/index";
+import { suitabilityWarnings } from "../src/shared/policy";
+import { runCommand } from "../src/static/exec";
 import {
   extractJsonFromText,
   parseBiomeFindings,
@@ -94,35 +95,11 @@ describe("import edge extraction and LLM JSON parsing", () => {
 
 describe("suitabilityWarnings, compareScoreboards, and UI HTTP server", () => {
   test("suitabilityWarnings flags same-provider scorers and fast-tier broad model", () => {
-    const warnings = suitabilityWarnings({
-      scorerA: {
-        id: "claude-sonnet-4-6",
-        provider: "anthropic",
-        cli: "claude",
-        tier: "middle",
-        contextWindow: 1_000_000,
-        defaultEffort: "medium",
-        source: "fallback",
-      },
-      scorerB: {
-        id: "claude-opus-4-6",
-        provider: "anthropic",
-        cli: "claude",
-        tier: "top",
-        contextWindow: 1_000_000,
-        defaultEffort: "high",
-        source: "fallback",
-      },
-      broad: {
-        id: "gemini-2.5-flash",
-        provider: "google",
-        cli: "gemini",
-        tier: "fast",
-        contextWindow: 1_000_000,
-        defaultEffort: "low",
-        source: "fallback",
-      },
-    });
+    const warnings = suitabilityWarnings(
+      { cli: "claude", tier: "middle" },
+      { cli: "claude", tier: "top" },
+      { tier: "fast" },
+    );
     expect(warnings.length).toBe(2);
   });
 
@@ -235,20 +212,14 @@ describe("UI HTTP server security and static clause evaluation", () => {
   });
 
   test("CLI exits non-zero on unknown model ID and UI bundle exists", async () => {
-    const proc = Bun.spawn(
+    const res = await runCommand(
       ["bun", "run", "src/cli/index.ts", "audit", ".", "--scorer-a", "definitely-unknown-model-xyz"],
-      { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" },
+      { cwd: process.cwd(), timeoutMs: 15_000 },
     );
-    const code = await proc.exited;
-    const stderr = await new Response(proc.stderr).text();
-    expect(code).not.toBe(0);
-    expect(stderr.length).toBeGreaterThan(0);
-    const build = Bun.spawn(["bun", "run", "ui:build"], {
-      cwd: process.cwd(),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(await build.exited).toBe(0);
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr.length).toBeGreaterThan(0);
+    const build = await runCommand(["bun", "run", "ui:build"], { cwd: process.cwd(), timeoutMs: 30_000 });
+    expect(build.exitCode).toBe(0);
   });
 });
 

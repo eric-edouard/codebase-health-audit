@@ -1,0 +1,521 @@
+import { useEffect, useState } from "preact/hooks";
+import { defaultIncludeBroad, suitabilityWarnings } from "../../../src/shared/policy";
+import type { DiscoveryPayload, RunListEntry } from "../../../src/shared/types";
+
+interface ConfigureViewProps {
+  discovery: DiscoveryPayload;
+  latestRepoRun: RunListEntry | null;
+  onLaunched: (live: { runId: string; repoSlug: string; streamUrl: string }) => void;
+}
+
+function ModelSelectField({
+  id,
+  label,
+  value,
+  minTier,
+  providers,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  minTier: "middle" | "top";
+  providers: DiscoveryPayload["providers"];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div class="space-y-1.5">
+      <label for={id} class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+        {label}
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange((e.target as HTMLSelectElement).value)}
+        class="w-full rounded-xl bg-stone-50 dark:bg-stone-950 px-4 py-3 text-sm outline-none"
+      >
+        <option value="">None</option>
+        {providers
+          .filter((p) => p.installed && p.models.length > 0)
+          .map((p) => (
+            <optgroup key={p.provider} label={`${p.displayName ?? p.provider} (${p.cli})`}>
+              {p.models.map((m) => {
+                const tooLow = minTier === "top" ? m.tier !== "top" : m.tier === "fast";
+                return (
+                  <option key={m.id} value={m.id}>
+                    {m.cliModel ?? m.id} ({m.tier} · {Math.round(m.contextWindow / 1000)}k
+                    {tooLow ? " · too low" : ""})
+                  </option>
+                );
+              })}
+            </optgroup>
+          ))}
+      </select>
+    </div>
+  );
+}
+
+function ScopeChips({
+  label,
+  all,
+  selected,
+  onToggle,
+}: {
+  label: string;
+  all: string[];
+  selected: string[];
+  onToggle: (item: string) => void;
+}) {
+  return (
+    <div class="space-y-1.5">
+      <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+        {label} ({selected.length}/{all.length})
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        {all.map((item) => {
+          const active = selected.includes(item);
+          return (
+            <button
+              key={item}
+              type="button"
+              onClick={() => onToggle(item)}
+              class={`px-3 py-1 rounded-full text-xs transition ${
+                active
+                  ? "bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900"
+                  : "bg-stone-200/60 text-[var(--fg-muted)] dark:bg-stone-800/60 dark:text-stone-400"
+              }`}
+            >
+              {item}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ScopeSection({
+  discovery,
+  latestRepoRun,
+  scopeSource,
+  selectedAreas,
+  selectedAngles,
+  onPreset,
+  onToggleArea,
+  onToggleAngle,
+}: {
+  discovery: DiscoveryPayload;
+  latestRepoRun: RunListEntry | null;
+  scopeSource: "all" | "last" | "non-a" | "custom";
+  selectedAreas: string[];
+  selectedAngles: string[];
+  onPreset: (source: "all" | "last" | "non-a", areas: string[], angles: string[]) => void;
+  onToggleArea: (a: string) => void;
+  onToggleAngle: (g: string) => void;
+}) {
+  const allAreas = discovery.areas ?? [];
+  const allAngles = discovery.angles ?? [];
+  if (allAreas.length === 0) return null;
+  return (
+    <div class="space-y-3 pt-1">
+      {latestRepoRun && (
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <span class="text-[var(--fg-muted)] mr-1">
+            Scope{scopeSource === "last" ? " · from last run" : ""}:
+          </span>
+          <button
+            type="button"
+            onClick={() => onPreset("all", allAreas, allAngles)}
+            class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
+          >
+            All
+          </button>
+          {latestRepoRun.scoredScope && latestRepoRun.scoredScope.areas.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                onPreset(
+                  "last",
+                  latestRepoRun.scoredScope?.areas ?? allAreas,
+                  latestRepoRun.scoredScope?.angles ?? allAngles,
+                )
+              }
+              class="rounded-full bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
+            >
+              Last run
+            </button>
+          )}
+          {latestRepoRun.nonAScope && latestRepoRun.nonAScope.areas.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                onPreset(
+                  "non-a",
+                  latestRepoRun.nonAScope?.areas ?? allAreas,
+                  latestRepoRun.nonAScope?.angles ?? allAngles,
+                )
+              }
+              class="rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200 px-2.5 py-0.5 hover:bg-amber-500/25"
+            >
+              Non-A cells
+            </button>
+          )}
+        </div>
+      )}
+      <ScopeChips label="Areas" all={allAreas} selected={selectedAreas} onToggle={onToggleArea} />
+      {allAngles.length > 0 && (
+        <ScopeChips label="Angles" all={allAngles} selected={selectedAngles} onToggle={onToggleAngle} />
+      )}
+    </div>
+  );
+}
+
+function toggleItem(list: string[], item: string): string[] {
+  return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+}
+
+function computePrefill(discovery: DiscoveryPayload, run: RunListEntry) {
+  const ids = new Set(discovery.models.map((m) => m.id));
+  const prev = run.models;
+  const models =
+    prev && (prev.scorerA || prev.scorerB)
+      ? {
+          a: prev.scorerA && ids.has(prev.scorerA) ? prev.scorerA : null,
+          b: prev.scorerB && ids.has(prev.scorerB) ? prev.scorerB : null,
+          broad: prev.broad && ids.has(prev.broad) ? prev.broad : null,
+        }
+      : null;
+  const sc = run.scoredScope;
+  const validAreas = sc ? sc.areas.filter((x) => discovery.areas?.includes(x)) : [];
+  const validAngles = sc ? sc.angles.filter((x) => discovery.angles?.includes(x)) : [];
+  const wasPartial =
+    (discovery.areas && validAreas.length > 0 && validAreas.length < discovery.areas.length) ||
+    (discovery.angles && validAngles.length > 0 && validAngles.length < discovery.angles.length);
+  return { models, partialScope: wasPartial ? { areas: validAreas, angles: validAngles } : null };
+}
+
+async function launchAuditRequest(body: Record<string, unknown>) {
+  const res = await fetch("/api/runs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as {
+    runId?: string;
+    repoSlug?: string;
+    streamUrl?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.runId || !data.streamUrl || !data.repoSlug) {
+    return { ok: false as const, error: data.error ?? "Failed to launch audit" };
+  }
+  return {
+    ok: true as const,
+    live: { runId: data.runId, repoSlug: data.repoSlug, streamUrl: data.streamUrl },
+  };
+}
+
+function ModelSection({
+  discovery,
+  scorerA,
+  scorerB,
+  broadModel,
+  includeBroad,
+  modelsSource,
+  editingModels,
+  onEditToggle,
+  onScorerA,
+  onScorerB,
+  onBroad,
+}: {
+  discovery: DiscoveryPayload;
+  scorerA: string;
+  scorerB: string;
+  broadModel: string;
+  includeBroad: boolean;
+  modelsSource: "last" | "recommended";
+  editingModels: boolean;
+  onEditToggle: (v: boolean) => void;
+  onScorerA: (v: string) => void;
+  onScorerB: (v: string) => void;
+  onBroad: (v: string) => void;
+}) {
+  if (!editingModels) {
+    return (
+      <div class="rounded-2xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-4">
+        <div class="space-y-1 min-w-0">
+          <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+            Models · {modelsSource === "last" ? "from last run" : "recommended"}
+          </div>
+          <div class="text-sm font-mono truncate">
+            {[scorerA, scorerB, includeBroad ? broadModel : null].filter(Boolean).join(" · ") ||
+              "None selected"}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onEditToggle(true)}
+          class="shrink-0 rounded-full bg-stone-200/80 dark:bg-stone-800 px-3.5 py-1.5 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
+        >
+          Change models
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div class="space-y-4 rounded-2xl bg-stone-100/60 dark:bg-stone-900/60 p-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Select Models</span>
+        <button
+          type="button"
+          onClick={() => onEditToggle(false)}
+          class="rounded-full bg-stone-200/80 dark:bg-stone-800 px-3 py-1 text-xs hover:bg-stone-300/70 dark:hover:bg-stone-700 transition"
+        >
+          Done
+        </button>
+      </div>
+      <ModelSelectField
+        id="model-scorer-a"
+        label="Scorer A (Primary · Middle/Top Tier)"
+        value={scorerA}
+        minTier="middle"
+        providers={discovery.providers}
+        onChange={onScorerA}
+      />
+      <ModelSelectField
+        id="model-scorer-b"
+        label="Scorer B (Cross-Provider · Middle/Top Tier)"
+        value={scorerB}
+        minTier="middle"
+        providers={discovery.providers}
+        onChange={onScorerB}
+      />
+      <ModelSelectField
+        id="model-broad"
+        label="Broad Read (Top Tier)"
+        value={broadModel}
+        minTier="top"
+        providers={discovery.providers}
+        onChange={onBroad}
+      />
+    </div>
+  );
+}
+
+function buildRunPayload(opts: {
+  discovery: DiscoveryPayload;
+  staticOnly: boolean;
+  includeBroad: boolean;
+  scorerA: string;
+  scorerB: string;
+  broadModel: string;
+  selectedAreas: string[];
+  selectedAngles: string[];
+}): Record<string, unknown> {
+  const { discovery, staticOnly, includeBroad, scorerA, scorerB, broadModel, selectedAreas, selectedAngles } =
+    opts;
+  const partialAreas =
+    discovery.areas && selectedAreas.length > 0 && selectedAreas.length < discovery.areas.length
+      ? selectedAreas
+      : undefined;
+  const partialAngles =
+    discovery.angles && selectedAngles.length > 0 && selectedAngles.length < discovery.angles.length
+      ? selectedAngles
+      : undefined;
+  return {
+    staticOnly,
+    areas: partialAreas,
+    angles: partialAngles,
+    scorerA: staticOnly ? undefined : scorerA || undefined,
+    scorerB: staticOnly ? undefined : scorerB || undefined,
+    broadModel: staticOnly || !includeBroad ? null : broadModel || null,
+  };
+}
+
+function useConfigureForm(discovery: DiscoveryPayload, latestRepoRun: RunListEntry | null) {
+  const [scorerA, setScorerA] = useState(discovery.recommended?.scorerA.model.id ?? "");
+  const [scorerB, setScorerB] = useState(discovery.recommended?.scorerB.model.id ?? "");
+  const [broadModel, setBroadModel] = useState(discovery.recommended?.broad?.model.id ?? "");
+  const [modelsSource, setModelsSource] = useState<"last" | "recommended">("recommended");
+  const [editingModels, setEditingModels] = useState(false);
+  const [selectedAreas, setSelectedAreas] = useState<string[]>(discovery.areas ?? []);
+  const [selectedAngles, setSelectedAngles] = useState<string[]>(discovery.angles ?? []);
+  const [scopeSource, setScopeSource] = useState<"all" | "last" | "non-a" | "custom">("all");
+  const [prefilledRunId, setPrefilledRunId] = useState<string | null>(null);
+  const [includeBroad, setIncludeBroad] = useState(true);
+  const [broadTouched, setBroadTouched] = useState(false);
+  const [staticOnly, setStaticOnly] = useState(false);
+
+  const isPartial = Boolean(
+    (discovery.areas && selectedAreas.length > 0 && selectedAreas.length < discovery.areas.length) ||
+      (discovery.angles && selectedAngles.length > 0 && selectedAngles.length < discovery.angles.length),
+  );
+
+  useEffect(() => {
+    if (!broadTouched) setIncludeBroad(defaultIncludeBroad(isPartial));
+  }, [isPartial, broadTouched]);
+
+  useEffect(() => {
+    if (!latestRepoRun || prefilledRunId === latestRepoRun.runId) return;
+    setPrefilledRunId(latestRepoRun.runId);
+    const { models, partialScope } = computePrefill(discovery, latestRepoRun);
+    if (models) {
+      setScorerA((cur) => models.a ?? cur);
+      setScorerB((cur) => models.b ?? cur);
+      setBroadModel((cur) => models.broad ?? cur);
+      setModelsSource("last");
+    }
+    if (partialScope) {
+      setSelectedAreas(partialScope.areas.length ? partialScope.areas : (discovery.areas ?? []));
+      setSelectedAngles(partialScope.angles.length ? partialScope.angles : (discovery.angles ?? []));
+      setScopeSource("last");
+    }
+  }, [discovery, latestRepoRun, prefilledRunId]);
+
+  return {
+    scorerA,
+    setScorerA,
+    scorerB,
+    setScorerB,
+    broadModel,
+    setBroadModel,
+    modelsSource,
+    editingModels,
+    setEditingModels,
+    selectedAreas,
+    setSelectedAreas,
+    selectedAngles,
+    setSelectedAngles,
+    scopeSource,
+    setScopeSource,
+    includeBroad,
+    setIncludeBroad,
+    setBroadTouched,
+    staticOnly,
+    setStaticOnly,
+    isPartial,
+  };
+}
+
+export function ConfigureView({ discovery, latestRepoRun, onLaunched }: ConfigureViewProps) {
+  const f = useConfigureForm(discovery, latestRepoRun);
+  const [launching, setLaunching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const warnings = f.staticOnly
+    ? []
+    : suitabilityWarnings(
+        discovery.models.find((m) => m.id === f.scorerA),
+        discovery.models.find((m) => m.id === f.scorerB),
+        f.includeBroad ? discovery.models.find((m) => m.id === f.broadModel) : null,
+      );
+
+  const startAudit = async () => {
+    setLaunching(true);
+    setError(null);
+    try {
+      const payload = buildRunPayload({ discovery, ...f });
+      const res = await launchAuditRequest(payload);
+      if (!res.ok) setError(res.error);
+      else onLaunched(res.live);
+    } finally {
+      setLaunching(false);
+    }
+  };
+
+  return (
+    <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 py-16 space-y-8">
+      <div class="space-y-2">
+        <div class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">{discovery.repoSlug}</div>
+        <h1 class="text-3xl font-medium tracking-tight">Configure Audit</h1>
+        <p class="text-sm text-[var(--fg-muted)]">
+          {discovery.models.length} local model(s) detected across{" "}
+          {discovery.providers.filter((p) => p.installed).length} installed harness(es).
+        </p>
+      </div>
+      <div class="space-y-4">
+        <label class="flex items-center gap-3 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={f.staticOnly}
+            onChange={(e) => f.setStaticOnly((e.target as HTMLInputElement).checked)}
+            class="rounded"
+          />
+          <span>Static engine only (0 LLM tokens — linters + import graph)</span>
+        </label>
+        {!f.staticOnly && (
+          <label class="flex items-center gap-3 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={f.includeBroad}
+              onChange={(e) => {
+                f.setBroadTouched(true);
+                f.setIncludeBroad((e.target as HTMLInputElement).checked);
+              }}
+              class="rounded"
+            />
+            <span>
+              Include Global Broad Read{" "}
+              <span class="text-xs text-[var(--fg-muted)]">
+                ({f.isPartial ? "recommended off for targeted runs" : "recommended for full runs"})
+              </span>
+            </span>
+          </label>
+        )}
+        {!f.staticOnly && (
+          <ModelSection
+            discovery={discovery}
+            scorerA={f.scorerA}
+            scorerB={f.scorerB}
+            broadModel={f.broadModel}
+            includeBroad={f.includeBroad}
+            modelsSource={f.modelsSource}
+            editingModels={f.editingModels}
+            onEditToggle={f.setEditingModels}
+            onScorerA={f.setScorerA}
+            onScorerB={f.setScorerB}
+            onBroad={f.setBroadModel}
+          />
+        )}
+        <ScopeSection
+          discovery={discovery}
+          latestRepoRun={latestRepoRun}
+          scopeSource={f.scopeSource}
+          selectedAreas={f.selectedAreas}
+          selectedAngles={f.selectedAngles}
+          onPreset={(src, a, g) => {
+            f.setScopeSource(src);
+            f.setSelectedAreas(a);
+            f.setSelectedAngles(g);
+          }}
+          onToggleArea={(a) => {
+            f.setScopeSource("custom");
+            f.setSelectedAreas((p) => toggleItem(p, a));
+          }}
+          onToggleAngle={(g) => {
+            f.setScopeSource("custom");
+            f.setSelectedAngles((p) => toggleItem(p, g));
+          }}
+        />
+        {warnings.length > 0 && (
+          <div class="rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-200 p-4 text-xs space-y-1">
+            {warnings.map((w) => (
+              <div key={w}>{w}</div>
+            ))}
+          </div>
+        )}
+        {error && (
+          <div class="rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 p-4 text-xs">{error}</div>
+        )}
+      </div>
+      <button
+        type="button"
+        disabled={launching}
+        onClick={() => void startAudit()}
+        class="w-full rounded-2xl bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900 py-4 text-sm font-medium hover:opacity-90 disabled:opacity-50 transition"
+      >
+        {launching ? "Starting audit…" : "Start Audit"}
+      </button>
+    </main>
+  );
+}

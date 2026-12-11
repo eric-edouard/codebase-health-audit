@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { StaticFinding } from "../core/schemas";
+import type { StaticFinding } from "../shared/types";
 
 const TS_EXT_RE = /\.[cm]?[jt]sx?$/i;
 const TEST_PATH_RE = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$/i;
@@ -27,13 +27,15 @@ function sourceRootOf(relPath: string): string {
 }
 
 function collectTsSourceRoots(trackedFiles: readonly string[]): string[] {
-  const roots = new Set<string>();
+  const raw = new Set<string>();
   for (const file of trackedFiles) {
     if (!TS_EXT_RE.test(file) || TEST_PATH_RE.test(file)) continue;
+    if (/(?:^|\/)(?:vite|vitest|jest|tailwind|postcss|eslint)\.config\.[cm]?[jt]s$/i.test(file)) continue;
     const root = sourceRootOf(file);
-    if (root !== ".") roots.add(root);
+    if (root !== ".") raw.add(root);
   }
-  return [...roots].sort();
+  const list = [...raw].sort();
+  return list.filter((r) => !list.some((other) => other !== r && other.startsWith(`${r}/`)));
 }
 
 function parseJsonc(raw: string): Record<string, unknown> | null {
@@ -103,8 +105,9 @@ function missingGatesForRoot(
   const missing: string[] = [];
   const rootTop = root.split("/")[0] ?? root;
   const inRootTsconfig = isRootCoveredByPrefix(root, tsconfigDirs);
-  const hasSubTsconfig = trackedFiles.includes(`${rootTop}/tsconfig.json`);
-  const subTsconfigChecked = hasSubTsconfig && checkCmd.includes(rootTop);
+  const subCfg = `${rootTop}/tsconfig.json`;
+  const hasSubTsconfig = trackedFiles.includes(subCfg);
+  const subTsconfigChecked = hasSubTsconfig && checkCmd.includes(subCfg);
 
   if (!inRootTsconfig && !subTsconfigChecked) missing.push("typecheck (tsconfig)");
   else if (hasSubTsconfig && !subTsconfigChecked && rootTop !== "src") missing.push("typecheck script");

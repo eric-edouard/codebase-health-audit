@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Criterion, StaticFinding } from "../core/schemas";
+import type { Criterion } from "../core/schemas";
+import type { StaticFinding } from "../shared/types";
 
 interface PackedPrompt {
   chunkId: string;

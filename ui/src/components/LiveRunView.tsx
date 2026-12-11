@@ -1,6 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
-import type { AuditEvent } from "../types";
-import { type CellLive, type ClauseDot, type JobLive, LiveCellModal } from "./LiveCellModal";
+import type { AuditEventPayload as AuditEvent } from "../../../src/shared/types";
+import { clauseDotClass } from "../styles";
+import { type CellLive, LiveCellModal } from "./LiveCellModal";
+import { applyLiveEvent, initialLiveState } from "./liveEvents";
+import { MatrixTableShell } from "./MatrixTableShell";
 
 interface LiveRunViewProps {
   repoSlug: string;
@@ -9,15 +12,6 @@ interface LiveRunViewProps {
   selectedCellId: string | null;
   onSelectCell: (criterionId: string | null) => void;
   onFinished: () => void;
-}
-
-interface ToolState {
-  tool: string;
-  status: "running" | "done" | "skipped" | "failed";
-  findingCount?: number;
-  durationMs?: number;
-  sampleFindings?: string[];
-  reason?: string;
 }
 
 const CELL_STATE_STYLE: Record<string, string> = {
@@ -32,6 +26,67 @@ const CELL_STATE_STYLE: Record<string, string> = {
   failed: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
 };
 
+function LiveMatrixSection({
+  areas,
+  angles,
+  cellList,
+  onSelectCell,
+}: {
+  areas: string[];
+  angles: string[];
+  cellList: CellLive[];
+  onSelectCell: (id: string) => void;
+}) {
+  return (
+    <section class="space-y-3">
+      <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Live Matrix</h2>
+      <MatrixTableShell
+        areas={areas}
+        angles={angles}
+        renderCell={(area, angle) => {
+          const cell = cellList.find((c) => c.area === area && c.angle === angle);
+          if (!cell) return null;
+          const displayGrade =
+            cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}*` : cell.state);
+          return (
+            <button
+              type="button"
+              onClick={() => onSelectCell(cell.criterionId)}
+              class="inline-flex flex-col items-center gap-1 group cursor-pointer"
+              title={
+                cell.provisionalGrade && !cell.grade
+                  ? `Provisional static: ${cell.provisionalGrade} · ${cell.state} (click to inspect live)`
+                  : `${cell.state} (click to inspect live)`
+              }
+            >
+              <span
+                class={`inline-block px-2.5 py-1 rounded-lg text-xs font-mono transition group-hover:scale-105 ${CELL_STATE_STYLE[cell.state] ?? ""}`}
+              >
+                {displayGrade}
+              </span>
+              {cell.clauses && cell.clauses.length > 0 && (
+                <span class="flex items-center gap-0.5">
+                  {cell.clauses.map((cl) => (
+                    <span
+                      key={cl.id}
+                      title={`${cl.tier}: ${cl.id} (${cl.status})`}
+                      class={`w-2 h-2 rounded-[2px] ${
+                        cl.status === "disputed"
+                          ? "bg-amber-400 animate-pulse"
+                          : clauseDotClass(cl.status === "running" ? "pending" : cl.status)
+                      }`}
+                    />
+                  ))}
+                </span>
+              )}
+            </button>
+          );
+        }}
+      />
+    </section>
+  );
+}
+
 export function LiveRunView({
   repoSlug,
   runId,
@@ -40,15 +95,7 @@ export function LiveRunView({
   onSelectCell,
   onFinished,
 }: LiveRunViewProps) {
-  const [phase, setPhase] = useState("connecting");
-  const [phaseDetail, setPhaseDetail] = useState("Opening live audit stream…");
-  const [tools, setTools] = useState<Record<string, ToolState>>({});
-  const [cells, setCells] = useState<Record<string, CellLive>>({});
-  const [jobs, setJobs] = useState<Record<string, JobLive>>({});
-  const [graphInfo, setGraphInfo] = useState<string | null>(null);
-  const [doneSummary, setDoneSummary] = useState<string | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
-  const [eventLog, setEventLog] = useState<AuditEvent[]>([]);
+  const [live, setLive] = useState(initialLiveState);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -62,134 +109,18 @@ export function LiveRunView({
     const es = new EventSource(streamUrl);
     es.onmessage = (msg) => {
       const ev = JSON.parse(msg.data) as AuditEvent;
-      setEventLog((prev) => [...prev.slice(-80), ev]);
-
-      if (ev.type === "phase.changed") {
-        setPhase(String(ev.phase ?? ""));
-        setPhaseDetail(String(ev.detail ?? ""));
-      } else if (ev.type === "static.tool.started") {
-        const tool = String(ev.tool);
-        setTools((prev) => ({ ...prev, [tool]: { tool, status: "running" } }));
-      } else if (ev.type === "static.tool.done") {
-        const tool = String(ev.tool);
-        setTools((prev) => ({
-          ...prev,
-          [tool]: {
-            tool,
-            status: (ev.status as ToolState["status"]) ?? "done",
-            findingCount: Number(ev.findingCount ?? 0),
-            durationMs: Number(ev.durationMs ?? 0),
-            sampleFindings: Array.isArray(ev.sampleFindings) ? (ev.sampleFindings as string[]) : [],
-            reason: typeof ev.reason === "string" ? ev.reason : undefined,
-          },
-        }));
-      } else if (ev.type === "graph.done") {
-        setGraphInfo(
-          `${ev.fileCount} files · ${ev.edgeCount} edges · ${ev.cycleCount} cycle(s) · ${ev.twoWayPairCount} two-way pair(s)`,
-        );
-      } else if (ev.type === "cell.state") {
-        const id = String(ev.criterionId);
-        setCells((prev) => ({
-          ...prev,
-          [id]: {
-            area: String(ev.area),
-            angle: String(ev.angle),
-            criterionId: id,
-            state: String(ev.state),
-            grade: (ev.grade as string | null | undefined) ?? prev[id]?.grade,
-            provisionalGrade:
-              (ev.provisionalGrade as string | null | undefined) ?? prev[id]?.provisionalGrade,
-            clauses: Array.isArray(ev.clauses) ? (ev.clauses as ClauseDot[]) : prev[id]?.clauses,
-            model: typeof ev.model === "string" ? ev.model : prev[id]?.model,
-            detail: typeof ev.detail === "string" ? ev.detail : prev[id]?.detail,
-          },
-        }));
-      } else if (ev.type === "scorer.started") {
-        const key = String(ev.key);
-        setJobs((prev) => ({
-          ...prev,
-          [key]: {
-            key,
-            kind: "scorer",
-            model: String(ev.model ?? ""),
-            status: "running",
-            detail: `${ev.fileCount ?? "?"} files · ~${Math.round(Number(ev.tokens ?? 0) / 1000)}k tok`,
-          },
-        }));
-      } else if (ev.type === "scorer.retry") {
-        const key = String(ev.key);
-        setJobs((prev) => ({
-          ...prev,
-          [key]: {
-            ...(prev[key] ?? { key, kind: "scorer", model: "" }),
-            status: "retrying",
-            detail: `Retry #${ev.attempt}: ${String(ev.error ?? "")}`,
-          },
-        }));
-      } else if (ev.type === "scorer.done") {
-        const key = String(ev.key);
-        const ok = Boolean(ev.ok);
-        setJobs((prev) => ({
-          ...prev,
-          [key]: {
-            ...(prev[key] ?? { key, kind: "scorer", model: "" }),
-            status: ok ? "done" : "failed",
-            detail: ok
-              ? `${ev.gradeCount ?? 0} criteria in ${(Number(ev.durationMs ?? 0) / 1000).toFixed(1)}s`
-              : String(ev.error ?? "failed"),
-          },
-        }));
-      } else if (ev.type === "checker.started") {
-        const key = String(ev.key);
-        setJobs((prev) => ({
-          ...prev,
-          [key]: {
-            key,
-            kind: "checker",
-            model: String(ev.model ?? ""),
-            status: "running",
-            detail: `Checking ${ev.claimCount ?? 0} disputed claim(s)`,
-          },
-        }));
-      } else if (ev.type === "checker.done") {
-        const key = String(ev.key);
-        setJobs((prev) => ({
-          ...prev,
-          [key]: {
-            ...(prev[key] ?? { key, kind: "checker", model: "" }),
-            status: "done",
-            detail: `${ev.confirmed} confirmed · ${ev.refuted} refuted · ${ev.unruled} unruled`,
-          },
-        }));
-      } else if (ev.type === "broad.started") {
-        setJobs((prev) => ({
-          ...prev,
-          broad: { key: "broad", kind: "broad", model: String(ev.model ?? ""), status: "running", detail: "Synthesizing executive Broad Read…" },
-        }));
-      } else if (ev.type === "broad.done") {
-        setJobs((prev) => ({
-          ...prev,
-          broad: {
-            ...(prev.broad ?? { key: "broad", kind: "broad", model: "" }),
-            status: ev.ok ? "done" : "failed",
-            detail: ev.ok ? `Completed in ${(Number(ev.durationMs ?? 0) / 1000).toFixed(1)}s` : String(ev.error ?? "failed"),
-          },
-        }));
-      } else if (ev.type === "run.done") {
-        setDoneSummary(`${ev.passing}/${ev.counted} passing · ${ev.fixPacketCount ?? 0} fix packet(s)`);
+      setLive((prev) => applyLiveEvent(prev, ev));
+      if (ev.type === "run.done") {
         es.close();
         setTimeout(onFinished, 800);
       } else if (ev.type === "run.failed") {
-        setPhase("failed");
-        setPhaseDetail("Audit failed");
-        setRunError(String(ev.error ?? "Unknown error"));
         es.close();
       }
     };
-
     return () => es.close();
   }, [streamUrl, onFinished]);
 
+  const { phase, phaseDetail, tools, cells, jobs, graphInfo, doneSummary, runError, eventLog } = live;
   const cellList = Object.values(cells);
   const areas = [...new Set(cellList.map((c) => c.area))];
   const angles = [...new Set(cellList.map((c) => c.angle))];
@@ -237,7 +168,9 @@ export function LiveRunView({
                 {t.sampleFindings && t.sampleFindings.length > 0 && (
                   <div class="text-[11px] font-mono text-[var(--fg-muted)] space-y-0.5 pt-1">
                     {t.sampleFindings.map((s) => (
-                      <div key={s} class="truncate">{s}</div>
+                      <div key={s} class="truncate">
+                        {s}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -252,7 +185,10 @@ export function LiveRunView({
           <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Active Scorers & Checkers</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {jobList.map((j) => (
-              <div key={j.key} class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-3">
+              <div
+                key={j.key}
+                class="rounded-xl bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-3"
+              >
                 <div class="min-w-0">
                   <div class="text-sm font-medium truncate">
                     {j.key} <span class="text-xs font-normal text-[var(--fg-muted)]">({j.model})</span>
@@ -267,68 +203,7 @@ export function LiveRunView({
       )}
 
       {areas.length > 0 && (
-        <section class="space-y-3">
-          <h2 class="text-xs uppercase tracking-wider text-[var(--fg-muted)]">Live Matrix</h2>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse">
-              <thead>
-                <tr class="text-xs text-[var(--fg-muted)]">
-                  <th class="py-2 pr-4 font-normal">Area</th>
-                  {angles.map((a) => (
-                    <th key={a} class="py-2 px-2 font-normal text-center">{a}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-stone-200/40 dark:divide-stone-800/40">
-                {areas.map((area) => (
-                  <tr key={area}>
-                    <td class="py-2.5 pr-4 text-sm font-medium">{area}</td>
-                    {angles.map((angle) => {
-                      const cell = cellList.find((c) => c.area === area && c.angle === angle);
-                      if (!cell) return <td key={angle} class="py-2 px-2 text-center text-[var(--fg-muted)] dark:text-[var(--fg-muted)]">·</td>;
-                      const displayGrade = cell.grade ?? (cell.provisionalGrade ? `${cell.provisionalGrade}*` : cell.state);
-                      return (
-                        <td key={angle} class="py-2 px-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => onSelectCell(cell.criterionId)}
-                            class="inline-flex flex-col items-center gap-1 group cursor-pointer"
-                            title={cell.provisionalGrade && !cell.grade ? `Provisional static: ${cell.provisionalGrade} · ${cell.state} (click to inspect live)` : `${cell.state} (click to inspect live)`}
-                          >
-                            <span
-                              class={`inline-block px-2.5 py-1 rounded-lg text-xs font-mono transition group-hover:scale-105 ${CELL_STATE_STYLE[cell.state] ?? ""}`}
-                            >
-                              {displayGrade}
-                            </span>
-                            {cell.clauses && cell.clauses.length > 0 && (
-                              <span class="flex items-center gap-0.5">
-                                {cell.clauses.map((cl) => (
-                                  <span
-                                    key={cl.id}
-                                    title={`${cl.tier}: ${cl.id} (${cl.status})`}
-                                    class={`w-2 h-2 rounded-[2px] ${
-                                      cl.status === "pass"
-                                        ? "bg-emerald-500"
-                                        : cl.status === "fail"
-                                          ? "bg-rose-500"
-                                          : cl.status === "disputed"
-                                            ? "bg-amber-400 animate-pulse"
-                                            : "bg-stone-300 dark:bg-stone-700"
-                                    }`}
-                                  />
-                                ))}
-                              </span>
-                            )}
-                          </button>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <LiveMatrixSection areas={areas} angles={angles} cellList={cellList} onSelectCell={onSelectCell} />
       )}
 
       <details class="text-xs text-[var(--fg-muted)]">

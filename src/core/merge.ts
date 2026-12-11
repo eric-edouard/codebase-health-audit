@@ -1,41 +1,9 @@
+import type { Grade, MergedCriterion, SlotResult } from "../shared/types";
 import { allFailingClauses, criterionHash, gradeIndex, isPassing, ladder } from "./ladder";
 import { extractQuotesByClause } from "./quotes";
-import type { Criterion, Grade, Quote, RawScore } from "./schemas";
+import type { Criterion, Quote, RawScore } from "./schemas";
 
-interface SlotResult {
-  grade: Grade | null;
-  answers: Record<string, boolean | null>;
-  quotesByClause: Record<string, Quote[]>;
-  why: string;
-  fix: string;
-}
-
-export interface MergedCriterion {
-  id: string;
-  area: string;
-  angle: Criterion["angle"];
-  question: string;
-  hash: string;
-  counted: boolean;
-  grade: Grade | null;
-  previous: Grade | null;
-  trend: "new" | "same" | "better" | "worse" | "carried";
-  disputed: boolean;
-  single: boolean;
-  checks: Record<string, boolean | null>;
-  failingClauses: { id: string; tier: "D" | "C" | "B" | "A"; ask: string }[];
-  quotesByClause: Record<string, Quote[]>;
-  defects: {
-    criterion: string;
-    harm: string;
-    file: string;
-    text: string;
-    slot: "a" | "b";
-    confirmed: boolean;
-  }[];
-  a: SlotResult | null;
-  b: SlotResult | null;
-}
+export type { MergedCriterion };
 
 interface MergeCriterionInput {
   criterion: Criterion;

@@ -6,9 +6,9 @@
     "codebase-health": "./src/cli/index.ts"
   },
   "scripts": {
-    "check": "bun run lint && bun run typecheck && bun run boundaries && bun test",
-    "lint": "biome check src test",
-    "typecheck": "tsc --noEmit",
+    "check": "bun run lint && bun run typecheck && bun run boundaries && bun run ui:build && bun test",
+    "lint": "biome check src test ui/src",
+    "typecheck": "tsc --noEmit && tsc -p ui/tsconfig.json --noEmit",
     "boundaries": "fallow dead-code && fallow dupes",
     "test": "bun test",
     "ui:dev": "vite --config ui/vite.config.ts",

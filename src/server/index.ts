@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import { MapSchema } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
-import { recommendModels, resolveRunModels, suitabilityWarnings } from "../discovery/tiers";
+import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
 import {
@@ -13,6 +13,7 @@ import {
   loadRunDetail,
   resolveRepoSlug,
 } from "../engine/store";
+import { suitabilityWarnings } from "../shared/policy";
 
 export interface ServerOptions {
   repo: string;
@@ -85,11 +86,11 @@ function streamDiscovery(repo: string): Response {
         const models = flattenDiscoveredModels(providers);
         const recommended = recommendModels(models);
         const warnings = recommended
-          ? suitabilityWarnings({
-              scorerA: recommended.scorerA.model,
-              scorerB: recommended.scorerB.model,
-              broad: recommended.broad?.model,
-            })
+          ? suitabilityWarnings(
+              recommended.scorerA.model,
+              recommended.scorerB.model,
+              recommended.broad?.model,
+            )
           : [];
         const mapAreas = map?.areas.map((a) => a.key) ?? [];
         const mapAngles = [...new Set((map?.criteria ?? []).map((c) => c.angle))];

@@ -14,10 +14,17 @@ export class EventLog {
   async readAll(): Promise<AuditEvent[]> {
     try {
       const raw = await readFile(this.filePath, "utf8");
-      return raw
-        .split(/\r?\n/)
-        .filter(Boolean)
-        .map((line) => AuditEventSchema.parse(JSON.parse(line)));
+      const out: AuditEvent[] = [];
+      for (const line of raw.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        try {
+          const parsed = AuditEventSchema.safeParse(JSON.parse(line));
+          if (parsed.success) out.push(parsed.data);
+        } catch {
+          // skip truncated/corrupt JSONL line without losing valid events
+        }
+      }
+      return out;
     } catch {
       return [];
     }

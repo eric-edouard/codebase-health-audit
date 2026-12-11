@@ -1,6 +1,7 @@
+import type { FixPacket, Grade } from "../shared/types";
 import { gradeIndex, isPassing, worstGrade } from "./ladder";
 import type { MergedCriterion } from "./merge";
-import type { FixPacket, Grade, Quote } from "./schemas";
+import type { Quote } from "./schemas";
 
 interface WorkingBatch {
   area: string;
@@ -9,8 +10,18 @@ interface WorkingBatch {
   files: Set<string>;
 }
 
+const globCache = new Map<string, Bun.Glob>();
+
 export function matchesAnyGlob(file: string, patterns: readonly string[]): boolean {
-  return patterns.some((pat) => new Bun.Glob(pat).match(file));
+  for (const pat of patterns) {
+    let glob = globCache.get(pat);
+    if (!glob) {
+      glob = new Bun.Glob(pat);
+      globCache.set(pat, glob);
+    }
+    if (glob.match(file)) return true;
+  }
+  return false;
 }
 
 function problemFilesOf(criterion: MergedCriterion): Set<string> {
@@ -19,6 +30,44 @@ function problemFilesOf(criterion: MergedCriterion): Set<string> {
     for (const q of list) files.add(q.file);
   }
   return files;
+}
+
+function collectOverlapping(
+  area: string,
+  joins: ReadonlySet<string>,
+  byAreaFile: ReadonlyMap<string, WorkingBatch>,
+): WorkingBatch[] {
+  if (area === "workspace") return [];
+  const found = new Set<WorkingBatch>();
+  for (const f of joins) {
+    const hit = byAreaFile.get(`${area}\0${f}`);
+    if (hit) found.add(hit);
+  }
+  return [...found];
+}
+
+function groupFailingCriteria(criteria: readonly MergedCriterion[], hubs: readonly string[]): WorkingBatch[] {
+  const groups = new Set<WorkingBatch>();
+  const byAreaFile = new Map<string, WorkingBatch>();
+
+  for (const c of criteria) {
+    if (!c.counted || c.grade === null || isPassing(c.grade)) continue;
+    const files = problemFilesOf(c);
+    const joins = new Set([...files].filter((f) => !matchesAnyGlob(f, hubs)));
+    const overlapList = collectOverlapping(c.area, joins, byAreaFile);
+    const merged: WorkingBatch = {
+      area: c.area,
+      criteria: [c, ...overlapList.flatMap((g) => g.criteria)],
+      joins: new Set([...joins, ...overlapList.flatMap((g) => [...g.joins])]),
+      files: new Set([...files, ...overlapList.flatMap((g) => [...g.files])]),
+    };
+    for (const g of overlapList) groups.delete(g);
+    groups.add(merged);
+    if (c.area !== "workspace") {
+      for (const f of merged.joins) byAreaFile.set(`${c.area}\0${f}`, merged);
+    }
+  }
+  return [...groups];
 }
 
 /**
@@ -32,28 +81,7 @@ export function buildFixPackets(
   callersByFile: Record<string, string[]> = {},
   verificationByCriterion: Record<string, string[]> = {},
 ): FixPacket[] {
-  const groups: WorkingBatch[] = [];
-
-  for (const c of criteria) {
-    if (!c.counted || c.grade === null || isPassing(c.grade)) continue;
-    const files = problemFilesOf(c);
-    const joins = new Set([...files].filter((f) => !matchesAnyGlob(f, hubs)));
-    const overlapping = groups.filter(
-      (g) => g.area === c.area && c.area !== "repo" && [...joins].some((f) => g.joins.has(f)),
-    );
-    const merged: WorkingBatch = {
-      area: c.area,
-      criteria: [c, ...overlapping.flatMap((g) => g.criteria)],
-      joins: new Set([...joins, ...overlapping.flatMap((g) => [...g.joins])]),
-      files: new Set([...files, ...overlapping.flatMap((g) => [...g.files])]),
-    };
-    const next = groups.filter((g) => !overlapping.includes(g));
-    next.push(merged);
-    groups.length = 0;
-    groups.push(...next);
-  }
-
-  const packets = groups.map((g, idx): FixPacket => {
+  const packets = groupFailingCriteria(criteria, hubs).map((g, idx): FixPacket => {
     const worst = (worstGrade(g.criteria.map((c) => c.grade)) ?? "E") as Grade;
     const files = [...g.files].sort();
     const callers = [...new Set(files.flatMap((f) => callersByFile[f] ?? []))]

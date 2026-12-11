@@ -17,52 +17,26 @@ interface LlmCallResult {
   error?: string;
 }
 
-function buildCliInvocation(selected: SelectedModel): { argv: string[]; useStdin: boolean } {
+const CLI_BUILDERS: Record<string, (id: string) => string[]> = {
+  claude: (id) => ["claude", "-p", "--model", id, "--output-format", "text"],
+  agy: (id) => ["agy", "-p", "--model", id, "--output-format", "text"],
+  codex: (id) => ["codex", "exec", "--model", id, "-"],
+  gemini: (id) => ["gemini", "-m", id, "-p", ""],
+  agent: (id) => ["agent", "--model", id, "--print"],
+};
+
+function buildCliArgv(selected: SelectedModel): string[] {
   const { cli } = selected.model;
   const id = selected.model.cliModel ?? selected.model.id;
-  if (cli === "claude") {
-    return {
-      argv: ["claude", "-p", "--model", id, "--output-format", "text"],
-      useStdin: true,
-    };
-  }
-  if (cli === "agy") {
-    return {
-      argv: ["agy", "-p", "--model", id, "--output-format", "text"],
-      useStdin: true,
-    };
-  }
-  if (cli === "codex") {
-    return {
-      argv: ["codex", "exec", "--model", id, "-"],
-      useStdin: true,
-    };
-  }
-  if (cli === "gemini") {
-    return {
-      argv: ["gemini", "-m", id, "-p", ""],
-      useStdin: true,
-    };
-  }
-  if (cli === "agent") {
-    return {
-      argv: ["agent", "--model", id, "--print"],
-      useStdin: true,
-    };
-  }
-  return {
-    argv: [cli, "--model", id],
-    useStdin: true,
-  };
+  return CLI_BUILDERS[cli]?.(id) ?? [cli, "--model", id];
 }
 
 /** Invoke a locally installed LLM CLI with prompt over stdin and bounded timeout. */
 async function invokeLlm(opts: LlmCallOptions): Promise<LlmCallResult> {
-  const { argv, useStdin } = buildCliInvocation(opts.selected);
-  const res = await runCommand(argv, {
+  const res = await runCommand(buildCliArgv(opts.selected), {
     cwd: opts.cwd,
     env: opts.selected.model.env,
-    stdin: useStdin ? opts.prompt : undefined,
+    stdin: opts.prompt,
     timeoutMs: opts.timeoutMs ?? 240_000,
   });
 

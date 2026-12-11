@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
+import type { StaticDossier, StaticToolRun } from "../core/schemas";
+import type { PonytailMarker, StaticFinding } from "../shared/types";
 import { runCommand, runPool } from "./exec";
 import {
   detectLanguages,

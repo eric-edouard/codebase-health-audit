@@ -2,33 +2,15 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import type {
+  ModelTier as CapabilityTier,
+  DiscoveredModel,
+  DiscoveredProvider,
+  EffortLevel as ThinkingEffort,
+} from "../shared/types";
 import { runCommand, runPool } from "../static/exec";
 
-type CapabilityTier = "top" | "middle" | "fast";
-export type ThinkingEffort = "low" | "medium" | "high";
-
-export interface DiscoveredModel {
-  id: string;
-  /** Actual model ID passed to the CLI `--model` flag (defaults to `id`). */
-  cliModel?: string;
-  provider: string;
-  cli: string;
-  tier: CapabilityTier;
-  contextWindow: number;
-  defaultEffort: ThinkingEffort;
-  source: "config" | "cli" | "fallback";
-  /** Optional per-instance env vars (e.g. CLAUDE_CONFIG_DIR or CODEX_HOME for multi-account setups). */
-  env?: Record<string, string>;
-}
-
-interface DiscoveredProvider {
-  provider: string;
-  displayName?: string;
-  cli: string;
-  installed: boolean;
-  version: string | null;
-  models: DiscoveredModel[];
-}
+export type { DiscoveredModel };
 
 const ConfigModelSchema = z.object({
   id: z.string().min(1),
@@ -103,37 +85,23 @@ function expandHome(pathStr: string): string {
   return pathStr.startsWith("~/") ? join(homedir(), pathStr.slice(2)) : pathStr;
 }
 
+const TOP_TIER_RE = /(?:^|[-_.])(opus|o3|astra|neon|grok-4)(?:$|[-_.])/;
+const FAST_TIER_RE = /(?:^|[-_.])(haiku|mini|flash|nano|lite|luna)(?:$|[-_.])/;
+
 function inferTier(id: string): {
   tier: CapabilityTier;
   contextWindow: number;
   defaultEffort: ThinkingEffort;
 } {
   const lower = id.toLowerCase();
-  if (lower.includes("opus") || lower.includes("o3") || lower.includes("astra") || lower.includes("grok-4")) {
-    return {
-      tier: "top",
-      contextWindow: lower.includes("claude") ? 1_000_000 : 400_000,
-      defaultEffort: "high",
-    };
+  const largeCtx = lower.includes("claude") || lower.includes("gemini");
+  if (TOP_TIER_RE.test(lower)) {
+    return { tier: "top", contextWindow: largeCtx ? 1_000_000 : 400_000, defaultEffort: "high" };
   }
-  if (
-    lower.includes("haiku") ||
-    lower.includes("mini") ||
-    lower.includes("flash") ||
-    lower.includes("nano") ||
-    lower.includes("luna")
-  ) {
-    return {
-      tier: "fast",
-      contextWindow: lower.includes("gemini") ? 1_000_000 : 200_000,
-      defaultEffort: "low",
-    };
+  if (FAST_TIER_RE.test(lower)) {
+    return { tier: "fast", contextWindow: largeCtx ? 1_000_000 : 200_000, defaultEffort: "low" };
   }
-  return {
-    tier: "middle",
-    contextWindow: lower.includes("claude") || lower.includes("gemini") ? 1_000_000 : 400_000,
-    defaultEffort: "medium",
-  };
+  return { tier: "middle", contextWindow: largeCtx ? 1_000_000 : 400_000, defaultEffort: "medium" };
 }
 
 async function readTextSafe(path: string): Promise<string | null> {
@@ -325,26 +293,20 @@ async function probeGeminiModels(): Promise<DiscoveredModel[]> {
 }
 
 async function probeAntigravityModels(): Promise<DiscoveredModel[]> {
-  return [
-    {
-      id: "gemini-4-neon",
-      provider: "antigravity",
-      cli: "agy",
-      tier: "top",
-      contextWindow: 1_000_000,
-      defaultEffort: "high",
-      source: "fallback",
-    },
-    {
-      id: "gemini-4-carbon",
-      provider: "antigravity",
-      cli: "agy",
-      tier: "middle",
-      contextWindow: 1_000_000,
-      defaultEffort: "medium",
-      source: "fallback",
-    },
-  ];
+  const res = await runCommand(["agy", "models", "--json"], { timeoutMs: 5_000 });
+  if (res.exitCode !== 0 || !res.stdout.trim()) return [];
+  try {
+    const parsed = JSON.parse(res.stdout) as { models?: Array<{ id?: string }> } | Array<{ id?: string }>;
+    const list = Array.isArray(parsed) ? parsed : (parsed.models ?? []);
+    const ids = list
+      .map((m) => m.id)
+      .filter((id): id is string => typeof id === "string" && isCodeCapableModel(id));
+    return [...new Set(ids)].map((id) =>
+      buildDiscoveredModel({ cliModel: id, provider: "antigravity", cli: "agy" }),
+    );
+  } catch {
+    return [];
+  }
 }
 
 async function probeCursorModels(): Promise<DiscoveredModel[]> {
