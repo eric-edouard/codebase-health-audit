@@ -1,6 +1,7 @@
 import { matchesAnyGlob } from "../core/batches";
+import { GRADES, type Grade } from "../core/grades";
 import type { MeasuredOutcome } from "../core/merge";
-import { GRADES, type Grade, type HealthMap, type StaticDossier } from "../core/schemas";
+import type { HealthMap, StaticDossier } from "../core/schemas";
 import { runCommand, runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
 

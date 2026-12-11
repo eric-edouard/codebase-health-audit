@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CutCandidateSchema } from "./broad-schema";
+import { GRADES } from "./grades";
 
-export const GRADES = ["A", "B", "C", "D", "E"] as const;
 export const TIERS = ["D", "C", "B", "A"] as const;
 export const DEFAULT_MAX_CHUNK_TOKENS = 200_000;
 
@@ -10,8 +10,6 @@ export const TierSchema = z.enum(TIERS);
 const SlugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "Must be a lowercase slug");
 export const AngleSchema = SlugSchema;
 const KindSchema = SlugSchema;
-
-export type Grade = z.infer<typeof GradeSchema>;
 
 export const QuoteSchema = z.object({
   file: z.string().min(1).max(500),

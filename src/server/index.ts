@@ -1,7 +1,6 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { MapSchema } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
@@ -10,11 +9,13 @@ import {
   compareScoreboards,
   defaultRunsDir,
   listRuns,
+  loadRepoMap,
   loadRunDetail,
   resolveLatestRunId,
   resolveRepoSlug,
 } from "../engine/store";
 import { runStreamUrl, suitabilityWarnings } from "../shared/policy";
+import { buildGraphifyHtml, graphifyHtmlPath, isGraphifyInstalled } from "./graphify";
 
 export interface ServerOptions {
   repo: string;
@@ -61,11 +62,6 @@ function isLocalRequest(req: Request): boolean {
 /** A decoded run-path segment that could escape the runs dir. */
 function unsafeSegment(seg: string): boolean {
   return seg.startsWith(".") || /[/\\]/.test(seg);
-}
-
-async function loadRepoMap(repo: string) {
-  const mapFile = Bun.file(join(repo, "docs/health/map.json"));
-  return (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
 }
 
 function streamDiscovery(repo: string): Response {
@@ -303,6 +299,36 @@ async function handleRunItemRoutes(pathname: string, runsDir: string): Promise<R
   return null;
 }
 
+async function handleGraphifyRoutes(
+  req: Request,
+  pathname: string,
+  repo: string,
+  runsDir: string,
+): Promise<Response | null> {
+  if (!pathname.startsWith("/api/graphify")) return null;
+  const repoSlug = resolveRepoSlug(repo, await loadRepoMap(repo));
+  const htmlPath = graphifyHtmlPath(runsDir, repoSlug);
+  if (pathname === "/api/graphify/status" && req.method === "GET") {
+    return json({ available: isGraphifyInstalled() });
+  }
+  if (pathname === "/api/graphify" && req.method === "POST") {
+    const outcome = await buildGraphifyHtml(repo, runsDir, repoSlug);
+    if (!outcome.ok) return json({ error: outcome.error }, 500);
+    return json({ ok: true, url: "/api/graphify/view" });
+  }
+  if (pathname === "/api/graphify/view" && req.method === "GET") {
+    const file = Bun.file(htmlPath);
+    if (!(await file.exists())) return json({ error: "Graph not built yet" }, 404);
+    return new Response(file, {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts",
+      },
+    });
+  }
+  return null;
+}
+
 async function handleApi(
   req: Request,
   url: URL,
@@ -311,6 +337,8 @@ async function handleApi(
   activeRuns: Map<string, ActiveRunInfo>,
 ): Promise<Response | null> {
   const { pathname } = url;
+  const graphifyRes = await handleGraphifyRoutes(req, pathname, repo, runsDir);
+  if (graphifyRes) return graphifyRes;
   if (pathname === "/api/discover/stream" && req.method === "GET") return streamDiscovery(repo);
   if (pathname === "/api/runs" && req.method === "GET") {
     const repoParam = url.searchParams.get("repo") ?? undefined;

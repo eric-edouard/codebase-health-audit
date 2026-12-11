@@ -1,11 +1,11 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { FixPacket, MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
+import { scorerLabel } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
 import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
-import { scorerLabel } from "./liveEvents";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 import { RunTimeline, shortDate } from "./RunTimeline";
 import { useRunDetail } from "./runDetailCache";
@@ -208,6 +208,50 @@ function StaticSummarySection({ dossier }: { dossier: NonNullable<RunDetail["sta
   );
 }
 
+function GraphifyButton() {
+  const [available, setAvailable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/graphify/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { available?: boolean } | null) => {
+        if (d?.available) setAvailable(true);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  if (!available) return null;
+
+  const openGraph = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/graphify", { method: "POST" });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error ?? "Failed to build code graph");
+      window.open(data.url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void openGraph()}
+      title={error ?? "Build & open interactive Graphify code graph (HEAD snapshot)"}
+      class="bg-stone-200/80 dark:bg-stone-800 hover:bg-stone-300/70 dark:hover:bg-stone-700 text-[var(--fg)] px-3.5 py-2 text-sm font-medium transition disabled:opacity-60"
+    >
+      {busy ? "Building graph…" : error ? "Graph failed" : "Code Graph"}
+    </button>
+  );
+}
+
 /** Run history as a score line: one dot per run of this repo, height = passing share, click to open. */
 function ReaderHeader({
   runs,
@@ -301,6 +345,7 @@ function ReaderHeader({
               Live · {activeRun.runId.slice(0, 16)}
             </button>
           )}
+          <GraphifyButton />
           <button
             type="button"
             onClick={onStartNewRun}

@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Grade } from "../../../src/core/schemas";
+import type { Grade } from "../../../src/core/grades";
+import {
+  applyLiveEvent,
+  type CellLive,
+  initialLiveState,
+  type JobLive,
+} from "../../../src/shared/live-progress";
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
-import {
-  type CellLive,
-  type JobLive,
-  LiveCellModal,
-  liveStatusLabel,
-  ScorerStatusPills,
-} from "./LiveCellModal";
+import { LiveCellModal, liveStatusLabel, ScorerStatusPills } from "./LiveCellModal";
 import { LiveHeader, ProgressBar } from "./LiveHeader";
-import { applyLiveEvent, initialLiveState } from "./liveEvents";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 
 interface LiveRunViewProps {
@@ -50,11 +49,17 @@ const TILE_GLYPH: Record<string, string> = {
   Scoring: "···",
 };
 
-function tileLabel(cell: CellLive, areaJobs: JobLive[], expectedChunks: number, models: LiveState["models"]) {
+function tileLabel(
+  cell: CellLive,
+  areaJobs: JobLive[],
+  expectedChunks: number,
+  models: LiveState["models"],
+  activeSlots: LiveState["activeSlots"],
+) {
   return (
     cell.grade ??
     cell.provisionalGrade ??
-    TILE_GLYPH[liveStatusLabel(cell, areaJobs, expectedChunks, models)] ??
+    TILE_GLYPH[liveStatusLabel(cell, areaJobs, expectedChunks, models, activeSlots)] ??
     ""
   );
 }
@@ -67,6 +72,7 @@ function LiveCellPreview({
   cell,
   areaJobs,
   models,
+  activeSlots,
   expectedChunks,
   nowMs,
   onFocusJobs,
@@ -74,6 +80,7 @@ function LiveCellPreview({
   cell: CellLive;
   areaJobs: JobLive[];
   models: LiveState["models"];
+  activeSlots: LiveState["activeSlots"];
   expectedChunks: number;
   nowMs: number;
   onFocusJobs: (primaryKey: string, highlightKeys: string[]) => void;
@@ -88,12 +95,13 @@ function LiveCellPreview({
           <div class="text-xs font-mono font-medium truncate">{cell.criterionId}</div>
         </div>
         <span class={`px-2 py-0.5 text-xs font-semibold tabular-nums shrink-0 ${liveTone(cell)}`}>
-          {liveStatusLabel(cell, areaJobs, expectedChunks, models)}
+          {liveStatusLabel(cell, areaJobs, expectedChunks, models, activeSlots)}
         </span>
       </div>
       <ScorerStatusPills
         areaJobs={areaJobs}
         models={models}
+        activeSlots={activeSlots}
         expectedChunks={expectedChunks}
         nowMs={nowMs}
         onFocusJobs={onFocusJobs}
@@ -124,6 +132,7 @@ function LiveMatrixSection({
   cellList,
   jobList,
   models,
+  activeSlots,
   chunksByArea,
   nowMs,
   onSelectCell,
@@ -134,6 +143,7 @@ function LiveMatrixSection({
   cellList: CellLive[];
   jobList: JobLive[];
   models: LiveState["models"];
+  activeSlots: LiveState["activeSlots"];
   chunksByArea: Record<string, number>;
   nowMs: number;
   onSelectCell: (id: string) => void;
@@ -156,10 +166,10 @@ function LiveMatrixSection({
           return (
             <GradeTile
               cellId={cell.criterionId}
-              label={tileLabel(cell, areaJobs, expectedChunks, models)}
+              label={tileLabel(cell, areaJobs, expectedChunks, models, activeSlots)}
               tone={liveTone(cell)}
               settleKey={`${cell.state}:${cell.grade ?? cell.provisionalGrade ?? ""}`}
-              ariaLabel={`${cell.area} ${cell.angle}: ${liveStatusLabel(cell, areaJobs, expectedChunks, models)}`}
+              ariaLabel={`${cell.area} ${cell.angle}: ${liveStatusLabel(cell, areaJobs, expectedChunks, models, activeSlots)}`}
               title={`${cell.area} · ${cell.angle}`}
               dots={(cell.clauses ?? []).map((cl) => ({
                 id: cl.id,
@@ -176,6 +186,7 @@ function LiveMatrixSection({
                   cell={cell}
                   areaJobs={areaJobs}
                   models={models}
+                  activeSlots={activeSlots}
                   expectedChunks={expectedChunks}
                   nowMs={nowMs}
                   onFocusJobs={onFocusJobs}
@@ -379,6 +390,7 @@ export function LiveRunView({
           cellList={cellList}
           jobList={jobList}
           models={live.models}
+          activeSlots={live.activeSlots}
           chunksByArea={live.chunksByArea}
           nowMs={nowMs}
           onSelectCell={onSelectCell}
@@ -409,6 +421,7 @@ export function LiveRunView({
           stateBadgeClass={liveTone(selectedCell)}
           areaJobs={jobsOfArea(jobList, selectedCell.area)}
           models={live.models}
+          activeSlots={live.activeSlots}
           expectedChunks={live.chunksByArea[selectedCell.area] ?? 1}
           nowMs={nowMs}
           cellEvents={eventLog.filter(

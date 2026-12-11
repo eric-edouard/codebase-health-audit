@@ -1,7 +1,7 @@
+import { computeLiveProgress, type LiveStreamState, splitModelId } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
-import { type initialLiveState, isAreaScoringDone, splitModelId } from "./liveEvents";
 
-type LiveState = ReturnType<typeof initialLiveState>;
+type LiveState = LiveStreamState;
 
 const PHASE_STEPS = [
   { id: "snapshot", label: "Snapshot" },
@@ -170,44 +170,6 @@ interface LiveHeaderProps {
   nowMs: number;
 }
 
-function isCellDone(c: { grade?: string | null; state: string }): boolean {
-  return Boolean(c.grade) || c.state === "settled" || c.state === "failed";
-}
-
-function computeProgress(live: LiveState) {
-  const cells = Object.values(live.cells);
-  const totalBlocks = cells.length;
-  const doneBlocks = cells.filter(isCellDone).length;
-  const scorerJobs = Object.values(live.jobs).filter((j) => j.kind === "scorer");
-  const slotsPerChunk = live.models?.scorerA && live.models?.scorerB ? 2 : 1;
-  const areaNames = live.areas.length > 0 ? live.areas : [...new Set(cells.map((c) => c.area))];
-  const totalAreas = areaNames.length;
-  const doneAreas = areaNames.filter((a) => {
-    const areaCells = cells.filter((c) => c.area === a);
-    if (areaCells.length > 0 && areaCells.every(isCellDone)) return true;
-    return isAreaScoringDone(
-      scorerJobs.filter((j) => j.area === a),
-      live.chunksByArea[a] ?? 1,
-      live.models,
-    );
-  }).length;
-  const doneScorers = scorerJobs.filter((j) => j.status === "done" || j.status === "failed").length;
-  const failedScorers = scorerJobs.filter((j) => j.status === "failed").length;
-  const expectedScorers = Math.max(scorerJobs.length, live.totalChunks * slotsPerChunk);
-  const blockRatio = totalBlocks > 0 ? doneBlocks / totalBlocks : 0;
-  const jobRatio = expectedScorers > 0 ? doneScorers / expectedScorers : 0;
-  return {
-    totalAreas,
-    doneAreas,
-    totalBlocks,
-    doneBlocks,
-    doneScorers,
-    failedScorers,
-    expectedScorers,
-    ratio: Math.max(blockRatio, jobRatio * 0.9),
-  };
-}
-
 function TokensCard({ usage, running }: { usage: LiveState["usage"]; running: boolean }) {
   if (!usage) {
     return (
@@ -247,7 +209,7 @@ function ProgressSummaryCard({
   elapsedMs,
 }: {
   live: LiveState;
-  prog: ReturnType<typeof computeProgress>;
+  prog: ReturnType<typeof computeLiveProgress>;
   running: boolean;
   elapsedMs: number | undefined;
 }) {
@@ -311,10 +273,10 @@ function ProgressSummaryCard({
 
 export function LiveHeader({ repoSlug, runId, live, nowMs }: LiveHeaderProps) {
   const displayRunId = live.resolvedRunId ?? runId;
-  const prog = computeProgress(live);
+  const prog = computeLiveProgress(live);
   const running = live.terminal === null;
   const elapsedMs = live.startedAtMs ? Math.max(0, nowMs - live.startedAtMs) : undefined;
-  const skipBroad = live.models !== null && !live.models.broad;
+  const skipBroad = Boolean(live.models) && !live.models?.broad;
 
   return (
     <header class="space-y-3">

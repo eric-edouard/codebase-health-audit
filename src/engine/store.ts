@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { z } from "zod";
 import { type BroadRead, BroadReadSchema } from "../core/broad-schema";
 import { gradeIndex, isPassing } from "../core/ladder";
-import { StaticDossierSchema } from "../core/schemas";
+import { type HealthMap, MapSchema, StaticDossierSchema } from "../core/schemas";
 import { GraphSummarySchema, type StoredScoreboard, StoredScoreboardSchema } from "../core/scoreboard-schema";
 import type { BroadMeta, RunComparison, RunDetail, RunListEntry } from "../shared/types";
 import { runPool } from "../static/exec";
@@ -17,6 +17,11 @@ export function defaultRunsDir(): string {
 
 export function resolveRepoSlug(repoPath: string, map?: { repo?: string }): string {
   return map?.repo ?? repoPath.split("/").filter(Boolean).pop() ?? "repo";
+}
+
+export async function loadRepoMap(repoDir: string): Promise<HealthMap | undefined> {
+  const mapFile = Bun.file(join(repoDir, "docs/health/map.json"));
+  return (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
 }
 
 async function readValidatedJson<T>(

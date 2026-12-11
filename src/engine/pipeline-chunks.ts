@@ -116,15 +116,13 @@ export async function prepareAreaChunks(
     const chunks = splitAreaIntoChunks(area.key, sized, edges, splitBudget);
     chunksByArea[area.key] = chunks.map((c) => ({ id: c.id, fileCount: c.files.length, tokens: c.tokens }));
 
-    if (chunks.length > 1) {
-      events.emit({
-        type: "area.split",
-        at: new Date().toISOString(),
-        area: area.key,
-        totalTokens: sized.reduce((s, f) => s + f.tokens, 0),
-        chunks: chunksByArea[area.key] ?? [],
-      });
-    }
+    events.emit({
+      type: "area.split",
+      at: new Date().toISOString(),
+      area: area.key,
+      totalTokens: sized.reduce((s, f) => s + f.tokens, 0),
+      chunks: chunksByArea[area.key] ?? [],
+    });
 
     if (!opts.staticOnly) {
       const llmCriteria = map.criteria.filter((c) => c.area === area.key && (c.checks?.length ?? 0) > 0);

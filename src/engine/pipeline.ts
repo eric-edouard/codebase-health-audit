@@ -110,6 +110,7 @@ async function runLlmStages(opts: {
   const preflightError = validateChunkPreflight(opts.tasks, activeScorers);
   if (preflightError) throw new Error(preflightError);
 
+  const activeSlots: ("a" | "b")[] = onlySlot ? [onlySlot] : ["a", "b"];
   opts.events.emit({
     type: "phase.changed",
     at: new Date().toISOString(),
@@ -117,6 +118,8 @@ async function runLlmStages(opts: {
     detail: onlySlot
       ? `Skeptic-only re-check (${opts.tasks.length} chunk(s)) with ${onlySlot === "a" ? scorerA.model.id : scorerB.model.id}`
       : `Scoring ${opts.tasks.length} area chunk(s) with ${scorerA.model.id} & ${scorerB.model.id}`,
+    activeSlots,
+    expectedScorerCalls: opts.tasks.length * activeSlots.length,
   });
 
   const { slotA, slotB } = await runDualScorers({
