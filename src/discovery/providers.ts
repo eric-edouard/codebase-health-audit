@@ -226,11 +226,17 @@ async function probeCursorModels(): Promise<DiscoveredModel[]> {
   const res = await runCommand(["agent", "models"], { timeoutMs: 5_000 });
   const ids: string[] = [];
   if (res.exitCode === 0) {
+    let inList = false;
     for (const line of res.stdout.split(/\r?\n/)) {
-      const m = line.match(/^\s*([a-z0-9][a-z0-9._-]+)\s+/i);
-      if (m?.[1] && !["name", "model", "id", "available"].includes(m[1].toLowerCase())) {
-        ids.push(m[1]);
+      const def = line.match(/^Default model:\s*([a-z0-9][a-z0-9._-]+)\s*$/i);
+      if (def?.[1]) ids.push(def[1]);
+      if (/^Available models:/i.test(line.trim())) {
+        inList = true;
+        continue;
       }
+      if (!inList) continue;
+      const m = line.match(/^\s*[-*]?\s*([a-z0-9][a-z0-9._-]*[-.][a-z0-9._-]*)\b/);
+      if (m?.[1]) ids.push(m[1]);
     }
   }
   if (ids.length === 0) {

@@ -89,7 +89,7 @@ export async function runPool<T, R>(
   concurrency: number,
   worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
-  const results = new Array<R>(items.length);
+  const results: R[] = [];
   let cursor = 0;
   const limit = Math.max(1, Math.min(concurrency, items.length || 1));
 
