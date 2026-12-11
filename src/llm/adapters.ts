@@ -18,10 +18,17 @@ interface LlmCallResult {
 }
 
 function buildCliInvocation(selected: SelectedModel): { argv: string[]; useStdin: boolean } {
-  const { cli, id } = selected.model;
+  const { cli } = selected.model;
+  const id = selected.model.cliModel ?? selected.model.id;
   if (cli === "claude") {
     return {
       argv: ["claude", "-p", "--model", id, "--output-format", "text"],
+      useStdin: true,
+    };
+  }
+  if (cli === "agy") {
+    return {
+      argv: ["agy", "-p", "--model", id, "--output-format", "text"],
       useStdin: true,
     };
   }
@@ -50,10 +57,11 @@ function buildCliInvocation(selected: SelectedModel): { argv: string[]; useStdin
 }
 
 /** Invoke a locally installed LLM CLI with prompt over stdin and bounded timeout. */
-export async function invokeLlm(opts: LlmCallOptions): Promise<LlmCallResult> {
+async function invokeLlm(opts: LlmCallOptions): Promise<LlmCallResult> {
   const { argv, useStdin } = buildCliInvocation(opts.selected);
   const res = await runCommand(argv, {
     cwd: opts.cwd,
+    env: opts.selected.model.env,
     stdin: useStdin ? opts.prompt : undefined,
     timeoutMs: opts.timeoutMs ?? 240_000,
   });
@@ -72,6 +80,21 @@ export async function invokeLlm(opts: LlmCallOptions): Promise<LlmCallResult> {
   return { ok: true, text: res.stdout, durationMs: res.durationMs };
 }
 
+function parseLlmJson<T>(
+  text: string,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+): { ok: true; data: T } | { ok: false; error: string } {
+  try {
+    const parsed = schema.safeParse(extractJsonFromText(text));
+    if (parsed.success) return { ok: true, data: parsed.data };
+    const issue = parsed.error.issues[0];
+    const path = issue?.path?.length ? `${issue.path.join(".")}: ` : "";
+    return { ok: false, error: `Schema validation failed: ${path}${issue?.message ?? "invalid shape"}` };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 /** Invoke an LLM CLI and validate its JSON response against a Zod schema, with 1 automatic retry. */
 export async function invokeLlmJson<T>(
   opts: LlmCallOptions & {
@@ -88,16 +111,9 @@ export async function invokeLlmJson<T>(
     if (!call.ok) {
       lastError = call.error ?? "LLM invocation failed";
     } else {
-      try {
-        const raw = extractJsonFromText(call.text);
-        const parsed = opts.schema.safeParse(raw);
-        if (parsed.success) {
-          return { ok: true, data: parsed.data, durationMs: totalMs };
-        }
-        lastError = `Schema validation failed: ${parsed.error.issues[0]?.message ?? "invalid shape"}`;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
+      const parsed = parseLlmJson(call.text, opts.schema);
+      if (parsed.ok) return { ok: true, data: parsed.data, durationMs: totalMs };
+      lastError = parsed.error;
     }
     if (attempt < 2) opts.onRetry?.(attempt + 1, lastError);
   }

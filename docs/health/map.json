@@ -33,72 +33,352 @@
       "id": "core-structure",
       "area": "core",
       "angle": "structure",
-      "question": "Does core stay pure, zero-I/O, and lint/boundary clean?",
-      "labels": {
-        "A": "Pure domain core with zero I/O, zero lint or boundary violations",
-        "B": "Minor lint warnings only",
-        "C": "Isolated boundary leaks",
-        "D": "Mixed I/O and domain logic",
-        "E": "Entangled core"
-      },
+      "question": "Does core stay pure, zero-I/O, and free of boundary or lint violations?",
+      "labels": { "A": "Pure zero-I/O core", "B": "Clean with minor nits", "C": "Isolated leaks", "D": "Mixed I/O", "E": "Entangled" },
       "checks": [
         { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in core.", "staticRule": "boundary-violation" },
-        { "id": "no-unused-code", "grade": "C", "ask": "Zero unused files or dead exports in core.", "staticRule": "unused-export" },
-        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in core.", "staticRule": "biome" }
+        { "id": "zero-io", "grade": "C", "ask": "Core files perform zero filesystem, network, or subprocess I/O." },
+        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in core.", "staticRule": "biome" },
+        { "id": "clean-abstractions", "grade": "A", "ask": "Every module in core has one clear domain responsibility under 250 lines." }
+      ]
+    },
+    {
+      "id": "core-modularity",
+      "area": "core",
+      "angle": "modularity",
+      "question": "Are core exports tight, acyclic, and free of dead code?",
+      "labels": { "A": "Tight acyclic modules", "B": "Minor unused helpers", "C": "Scattered exports", "D": "Dead modules", "E": "Circular monolith" },
+      "checks": [
+        { "id": "no-unused-file", "grade": "D", "ask": "Zero unused files in core.", "staticRule": "unused-file" },
+        { "id": "no-unused-export", "grade": "C", "ask": "Zero unused exports in core.", "staticRule": "unused-export" },
+        { "id": "no-barrel-reexports", "grade": "B", "ask": "No barrel re-export files hiding dependency direction." }
+      ]
+    },
+    {
+      "id": "core-reuse",
+      "area": "core",
+      "angle": "reuse",
+      "question": "Does core reuse standard libraries and avoid duplicated domain logic?",
+      "labels": { "A": "Single source of truth", "B": "Minor repetition", "C": "Duplicated helpers", "D": "Homemade parsers", "E": "Copy-pasted logic" },
+      "checks": [
+        { "id": "zod-single-schema", "grade": "D", "ask": "Shared types derive from Zod schemas rather than hand-mirrored interfaces." },
+        { "id": "no-duplicate-grading", "grade": "C", "ask": "Ladder and grade comparison logic live in one place (ladder.ts)." },
+        { "id": "stdlib-globs", "grade": "B", "ask": "Uses Bun.Glob rather than hand-rolled glob regexes." }
+      ]
+    },
+    {
+      "id": "core-scale",
+      "area": "core",
+      "angle": "scale",
+      "question": "Do core algorithms stay linear or near-linear on large repositories?",
+      "labels": { "A": "Linear/fast on 10k+ files", "B": "Bounded loops", "C": "Quadratic hotspots", "D": "Unbounded scans", "E": "OOM risk" },
+      "checks": [
+        { "id": "bounded-quote-scan", "grade": "D", "ask": "Quote matching avoids catastrophic regex backtracking." },
+        { "id": "multi-quote-dedup", "grade": "C", "ask": "Multiple quotes per clause are deduplicated cleanly without dropping files." },
+        { "id": "fast-batch-grouping", "grade": "B", "ask": "Fix packet grouping avoids redundant full-criteria passes." }
+      ]
+    },
+    {
+      "id": "core-gating",
+      "area": "core",
+      "angle": "gating",
+      "question": "Are core invariants covered by fast deterministic unit tests?",
+      "labels": { "A": "Comprehensive unit tests", "B": "Main paths tested", "C": "Sparse coverage", "D": "Fragile tests", "E": "Untested" },
+      "checks": [
+        { "id": "ladder-tested", "grade": "D", "ask": "Ladder walk and failure clamping are covered by unit tests." },
+        { "id": "merge-tested", "grade": "C", "ask": "Dual-provider merge, lone-pass rejection, and checker rulings are tested." },
+        { "id": "batches-tested", "grade": "B", "ask": "Fix packet grouping and markdown formatting are covered by unit tests." }
+      ]
+    },
+    {
+      "id": "core-security",
+      "area": "core",
+      "angle": "security",
+      "question": "Do core schemas reject malformed or unsafe external inputs strictly?",
+      "labels": { "A": "Strict Zod validation", "B": "Safe defaults", "C": "Loose fields", "D": "Unvalidated casts", "E": "Unsafe" },
+      "checks": [
+        { "id": "oxlint-clean", "grade": "D", "ask": "Zero Oxlint security warnings in core.", "staticRule": "oxlint" },
+        { "id": "strict-repo-slug", "grade": "C", "ask": "MapSchema validates repo slug against path-traversal characters." },
+        { "id": "no-eval-or-exec", "grade": "B", "ask": "Zero dynamic code execution or shell interpolation in core." }
+      ]
+    },
+    {
+      "id": "core-reliability",
+      "area": "core",
+      "angle": "reliability",
+      "question": "Does core handle null/missing data cleanly without throwing?",
+      "labels": { "A": "Total pure functions", "B": "Null-safe", "C": "Occasional throws", "D": "Fragile assumptions", "E": "Crashes on nulls" },
+      "checks": [
+        { "id": "null-safe-ladder", "grade": "D", "ask": "Ladder returns null cleanly when required checks are missing or null." },
+        { "id": "no-non-null-assertions", "grade": "C", "ask": "Avoids unsafe non-null assertions (!) on array or map lookups." },
+        { "id": "stable-hashing", "grade": "B", "ask": "Criterion hashing stays stable across non-semantic metadata changes." }
+      ]
+    },
+
+    {
+      "id": "adapters-structure",
+      "area": "adapters",
+      "angle": "structure",
+      "question": "Are external tool, git, graph, and LLM adapters cleanly isolated?",
+      "labels": { "A": "Clean isolated adapters", "B": "Minor lint nits", "C": "Cross-adapter leaks", "D": "Mixed concerns", "E": "Spaghetti" },
+      "checks": [
+        { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in adapters.", "staticRule": "boundary-violation" },
+        { "id": "biome-clean", "grade": "C", "ask": "Zero Biome diagnostics in adapters.", "staticRule": "biome" },
+        { "id": "single-exec-wrapper", "grade": "B", "ask": "All subprocess calls route through src/static/exec.ts." }
+      ]
+    },
+    {
+      "id": "adapters-modularity",
+      "area": "adapters",
+      "angle": "modularity",
+      "question": "Are adapter modules focused, small, and free of dead exports?",
+      "labels": { "A": "Tight focused adapters", "B": "Minor overlap", "C": "Oversized files", "D": "Dead code", "E": "Monolith" },
+      "checks": [
+        { "id": "no-unused-file", "grade": "D", "ask": "Zero unused files in adapters.", "staticRule": "unused-file" },
+        { "id": "no-unused-export", "grade": "C", "ask": "Zero unused exports in adapters.", "staticRule": "unused-export" },
+        { "id": "parsers-separated", "grade": "B", "ask": "Pure static output parsers are separated from process execution." }
+      ]
+    },
+    {
+      "id": "adapters-reuse",
+      "area": "adapters",
+      "angle": "reuse",
+      "question": "Do adapters share common helpers instead of duplicating CLI/JSON plumbing?",
+      "labels": { "A": "Shared exec & JSON helpers", "B": "Minimal duplication", "C": "Repeated probes", "D": "Copy-pasted runners", "E": "Duplicated everywhere" },
+      "checks": [
+        { "id": "shared-json-extract", "grade": "D", "ask": "Static parsers and LLM adapters share one JSON extraction helper." },
+        { "id": "shared-pool", "grade": "C", "ask": "Parallel probes and static tools share runPool." },
+        { "id": "shared-model-resolution", "grade": "B", "ask": "Model resolution lives in one shared resolver (resolveRunModels)." }
+      ]
+    },
+    {
+      "id": "adapters-scale",
+      "area": "adapters",
+      "angle": "scale",
+      "question": "Do adapters bound concurrency, context size, and asset filtering for large repos?",
+      "labels": { "A": "Bounded & graph-split", "B": "Good caps", "C": "Unbounded prompts", "D": "Serial bottlenecks", "E": "Explodes on large repos" },
+      "checks": [
+        { "id": "binary-exclusion", "grade": "D", "ask": "Binary, vendored, and lock files are excluded before token counting." },
+        { "id": "bounded-concurrency", "grade": "C", "ask": "Static tools and provider probes use bounded concurrency pools." },
+        { "id": "community-splitter", "grade": "B", "ask": "Oversized areas split into <=350k-token dependency communities." }
+      ]
+    },
+    {
+      "id": "adapters-gating",
+      "area": "adapters",
+      "angle": "gating",
+      "question": "Are adapter parsers, graph algorithms, and filters covered by tests?",
+      "labels": { "A": "Well tested", "B": "Core cases tested", "C": "Light tests", "D": "Mocks only", "E": "Untested" },
+      "checks": [
+        { "id": "parsers-tested", "grade": "D", "ask": "Biome, Fallow, and Oxlint Zod parsers have unit tests." },
+        { "id": "graph-tested", "grade": "C", "ask": "Tarjan cycle detection, two-way pairs, and splitter are tested." },
+        { "id": "snapshot-filter-tested", "grade": "B", "ask": "Asset exclusion and import edge extraction are tested." }
+      ]
+    },
+    {
+      "id": "adapters-security",
+      "area": "adapters",
+      "angle": "security",
+      "question": "Do adapters prevent shell injection and avoid leaking credentials?",
+      "labels": { "A": "Zero shell injection", "B": "Argv-only spawns", "C": "Minor env leaks", "D": "Shell strings", "E": "Injection risk" },
+      "checks": [
+        { "id": "oxlint-clean", "grade": "D", "ask": "Zero Oxlint security warnings in adapters.", "staticRule": "oxlint" },
+        { "id": "argv-no-shell", "grade": "C", "ask": "Subprocesses spawn with argv arrays, never interpolated shell strings." },
+        { "id": "zero-repo-pollution", "grade": "B", "ask": "Static tools never write into or mutate the target repository." }
       ]
     },
     {
       "id": "adapters-reliability",
       "area": "adapters",
       "angle": "reliability",
-      "question": "Are external tool/CLI boundaries validated with Zod and cleanly bounded?",
-      "labels": {
-        "A": "Every external boundary validated with Zod, bounded timeouts, zero lint issues",
-        "B": "Clean boundaries with minor warnings",
-        "C": "Some unvalidated outputs",
-        "D": "Ad-hoc parsing or leaked processes",
-        "E": "Unbounded subprocesses and unsafe casts"
-      },
+      "question": "Are subprocess timeouts, process-group kills, and Zod parses rock-solid?",
+      "labels": { "A": "Zod-validated & leak-free", "B": "Clean cleanup", "C": "Minor leak risk", "D": "Unsafe casts", "E": "Orphaned processes" },
       "checks": [
-        { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in adapters.", "staticRule": "boundary-violation" },
-        { "id": "oxlint-clean", "grade": "C", "ask": "Zero Oxlint reliability/security diagnostics.", "staticRule": "oxlint" },
-        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in adapters.", "staticRule": "biome" }
+        { "id": "zod-tool-output", "grade": "D", "ask": "Static tool stdout is validated with Zod schemas, not type casts." },
+        { "id": "process-group-kill", "grade": "C", "ask": "Timeouts and parent exit kill entire child process groups." },
+        { "id": "worktree-cleanup", "grade": "B", "ask": "Detached git worktrees are cleaned up even on SIGINT/SIGTERM." }
+      ]
+    },
+
+    {
+      "id": "engine-structure",
+      "area": "engine",
+      "angle": "structure",
+      "question": "Is the code-driven orchestrator cleanly layered without LLM runner bloat?",
+      "labels": { "A": "Clean code-driven pipeline", "B": "Minor nits", "C": "Overloaded functions", "D": "Layer leaks", "E": "Monolith" },
+      "checks": [
+        { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in engine.", "staticRule": "boundary-violation" },
+        { "id": "biome-clean", "grade": "C", "ask": "Zero Biome diagnostics in engine.", "staticRule": "biome" },
+        { "id": "small-orchestrator", "grade": "B", "ask": "Pipeline stages stay split into focused functions under 85 lines." }
       ]
     },
     {
       "id": "engine-modularity",
       "area": "engine",
       "angle": "modularity",
-      "question": "Is the code-driven orchestrator modular with strict one-way dependencies?",
-      "labels": {
-        "A": "Modular pipeline with zero cycles, zero unused exports, zero lint issues",
-        "B": "Clean structure with minor warnings",
-        "C": "Large monolithic functions",
-        "D": "Coupled orchestration",
-        "E": "Circular or unmaintainable pipeline"
-      },
+      "question": "Are scoring, storage, mapping, and event logging cleanly separated?",
+      "labels": { "A": "Crisp module boundaries", "B": "Mostly clean", "C": "Tightly coupled", "D": "Dead code", "E": "One giant file" },
       "checks": [
-        { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in engine.", "staticRule": "boundary-violation" },
-        { "id": "no-unused-file", "grade": "C", "ask": "Zero unused files in engine.", "staticRule": "unused-file" },
-        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in engine.", "staticRule": "biome" }
+        { "id": "no-unused-file", "grade": "D", "ask": "Zero unused files in engine.", "staticRule": "unused-file" },
+        { "id": "no-unused-export", "grade": "C", "ask": "Zero unused exports in engine.", "staticRule": "unused-export" },
+        { "id": "clean-stage-split", "grade": "B", "ask": "Scoring, mapping, events, and store live in separate modules." }
       ]
     },
+    {
+      "id": "engine-reuse",
+      "area": "engine",
+      "angle": "reuse",
+      "question": "Does the engine reuse core merge/batch logic and quote line lookup?",
+      "labels": { "A": "Full core reuse", "B": "Minor duplication", "C": "Reimplemented rules", "D": "Divergent logic", "E": "Duplicated core" },
+      "checks": [
+        { "id": "uses-core-merge", "grade": "D", "ask": "Pipeline delegates settlement to core/merge rather than reimplementing." },
+        { "id": "uses-find-quote-line", "grade": "C", "ask": "Cross-checker claims resolve quote line numbers via core/quotes." },
+        { "id": "uses-core-batches", "grade": "B", "ask": "Fix packet generation delegates to core/batches with graph callers." }
+      ]
+    },
+    {
+      "id": "engine-scale",
+      "area": "engine",
+      "angle": "scale",
+      "question": "Does the engine parallelize scorers and shard cross-checker claims?",
+      "labels": { "A": "Parallel & sharded", "B": "Bounded pools", "C": "Partially serial", "D": "Unsharded checkers", "E": "Serial bottleneck" },
+      "checks": [
+        { "id": "parallel-scorers", "grade": "D", "ask": "Dual-provider area chunk scorers execute in a bounded parallel pool." },
+        { "id": "sharded-checkers", "grade": "C", "ask": "Disputed claims are sharded into <=15-claim batches." },
+        { "id": "sync-event-ordering", "grade": "B", "ask": "EventLog appends synchronously so parallel workers never scramble JSONL lines." }
+      ]
+    },
+    {
+      "id": "engine-gating",
+      "area": "engine",
+      "angle": "gating",
+      "question": "Are engine events, run comparisons, and static clause evaluation tested?",
+      "labels": { "A": "Strong coverage", "B": "Key flows tested", "C": "Light tests", "D": "Manual only", "E": "Untested" },
+      "checks": [
+        { "id": "events-tested", "grade": "D", "ask": "EventLog write/read validation is covered by tests." },
+        { "id": "compare-tested", "grade": "C", "ask": "compareScoreboards delta calculation is covered by unit tests." },
+        { "id": "dogfood-verified", "grade": "B", "ask": "Static-only self-audit runs cleanly against this repository." }
+      ]
+    },
+    {
+      "id": "engine-security",
+      "area": "engine",
+      "angle": "security",
+      "question": "Does the engine validate all LLM responses and avoid trusting raw output?",
+      "labels": { "A": "Strict Zod boundaries", "B": "Validated JSON", "C": "Partial checks", "D": "Raw JSON.parse", "E": "Unchecked LLM output" },
+      "checks": [
+        { "id": "oxlint-clean", "grade": "D", "ask": "Zero Oxlint security warnings in engine.", "staticRule": "oxlint" },
+        { "id": "zod-llm-outputs", "grade": "C", "ask": "Scorer, checker, mapper, and broad-read responses are parsed with Zod." },
+        { "id": "opposing-checker", "grade": "B", "ask": "Disputed claims are always checked by the opposing provider's model." }
+      ]
+    },
+    {
+      "id": "engine-reliability",
+      "area": "engine",
+      "angle": "reliability",
+      "question": "Does the engine recover from bad LLM JSON and always emit terminal events?",
+      "labels": { "A": "Retries + terminal events", "B": "Clean failure states", "C": "Occasional hangs", "D": "Swallowed errors", "E": "Silent failures" },
+      "checks": [
+        { "id": "llm-auto-retry", "grade": "D", "ask": "Failed scorer JSON parses automatically retry once with a retry event." },
+        { "id": "run-failed-terminal", "grade": "C", "ask": "Pipeline errors emit a terminal run.failed event so SSE streams never hang." },
+        { "id": "worktree-finally", "grade": "B", "ask": "Worktree snapshots are always removed in a finally block." }
+      ]
+    },
+
     {
       "id": "interface-structure",
       "area": "interface",
       "angle": "structure",
-      "question": "Are CLI, HTTP/SSE server, and Preact UI cleanly separated and lint-free?",
-      "labels": {
-        "A": "Clean separation between CLI, server, and UI with zero lint/boundary issues",
-        "B": "Minor warnings only",
-        "C": "Business logic leaking into server or UI",
-        "D": "Tightly coupled UI and engine",
-        "E": "Broken layering"
-      },
+      "question": "Are CLI, HTTP/SSE server, and Preact UI cleanly separated and thin?",
+      "labels": { "A": "Thin layered interface", "B": "Minor nits", "C": "Logic in UI", "D": "Tightly coupled", "E": "Broken layers" },
       "checks": [
         { "id": "no-boundary-violation", "grade": "D", "ask": "Zero Fallow layer boundary violations in interface.", "staticRule": "boundary-violation" },
-        { "id": "oxlint-clean", "grade": "C", "ask": "Zero Oxlint diagnostics in interface.", "staticRule": "oxlint" },
-        { "id": "biome-clean", "grade": "B", "ask": "Zero Biome diagnostics in interface.", "staticRule": "biome" }
+        { "id": "biome-clean", "grade": "C", "ask": "Zero Biome diagnostics in interface.", "staticRule": "biome" },
+        { "id": "ui-http-only", "grade": "B", "ask": "UI talks to backend strictly over HTTP/SSE, never importing engine code." }
+      ]
+    },
+    {
+      "id": "interface-modularity",
+      "area": "interface",
+      "angle": "modularity",
+      "question": "Are UI views and server route handlers small and free of dead code?",
+      "labels": { "A": "Clean focused views", "B": "Minor repetition", "C": "Large components", "D": "Dead exports", "E": "God component" },
+      "checks": [
+        { "id": "no-unused-file", "grade": "D", "ask": "Zero unused files in interface.", "staticRule": "unused-file" },
+        { "id": "no-unused-export", "grade": "C", "ask": "Zero unused exports in interface.", "staticRule": "unused-export" },
+        { "id": "separate-ui-views", "grade": "B", "ask": "Live run, reader, and cell inspection modal live in separate components." }
+      ]
+    },
+    {
+      "id": "interface-reuse",
+      "area": "interface",
+      "angle": "reuse",
+      "question": "Do CLI and server share model resolution and avoid duplicating backend logic?",
+      "labels": { "A": "Shared helpers", "B": "Mostly shared", "C": "Some duplication", "D": "Divergent CLI/server", "E": "Copy-pasted" },
+      "checks": [
+        { "id": "shared-resolve-models", "grade": "D", "ask": "CLI and server both use resolveRunModels instead of duplicating resolution." },
+        { "id": "uses-store-module", "grade": "C", "ask": "CLI and server both read runs and comparisons via engine/store." },
+        { "id": "minimal-ui-deps", "grade": "B", "ask": "UI uses lightweight Preact + Tailwind without heavy component frameworks." }
+      ]
+    },
+    {
+      "id": "interface-scale",
+      "area": "interface",
+      "angle": "scale",
+      "question": "Do SSE streams and UI state stay bounded during long multi-area audits?",
+      "labels": { "A": "Bounded & keepalive-safe", "B": "Clean streaming", "C": "Unbounded logs", "D": "Timeout drops", "E": "Memory leaks" },
+      "checks": [
+        { "id": "bounded-event-buffer", "grade": "D", "ask": "LiveRunView caps the in-memory raw event log buffer." },
+        { "id": "sse-keepalive", "grade": "C", "ask": "Server configures long idleTimeout and sends SSE keepalives." },
+        { "id": "watcher-cleanup", "grade": "B", "ask": "SSE stream closes file watchers and intervals on disconnect or completion." }
+      ]
+    },
+    {
+      "id": "interface-gating",
+      "area": "interface",
+      "angle": "gating",
+      "question": "Are HTTP server endpoints and UI bundle builds verified automatically?",
+      "labels": { "A": "Server & build gated", "B": "Core routes tested", "C": "Build only", "D": "Manual checks", "E": "Ungated" },
+      "checks": [
+        { "id": "server-api-tested", "grade": "D", "ask": "HTTP server /api/runs endpoint is covered by automated tests." },
+        { "id": "ui-builds-cleanly", "grade": "C", "ask": "Preact + Vite UI bundle builds cleanly with zero errors." },
+        { "id": "strict-cli-exit", "grade": "B", "ask": "CLI exits non-zero with clear errors on unknown model IDs or malformed maps." }
+      ]
+    },
+    {
+      "id": "interface-security",
+      "area": "interface",
+      "angle": "security",
+      "question": "Does the local HTTP server block CSRF, DNS rebinding, and path traversal?",
+      "labels": { "A": "Loopback + Origin + safe paths", "B": "Localhost only", "C": "Partial guards", "D": "Open CORS", "E": "Path traversal" },
+      "checks": [
+        { "id": "oxlint-clean", "grade": "D", "ask": "Zero Oxlint security warnings in interface.", "staticRule": "oxlint" },
+        { "id": "loopback-origin-guard", "grade": "C", "ask": "API enforces loopback Host and same-origin checks to block CSRF/rebinding." },
+        { "id": "path-traversal-guard", "grade": "B", "ask": "Run route segments reject .. and slashes before joining file paths." }
+      ]
+    },
+    {
+      "id": "interface-reliability",
+      "area": "interface",
+      "angle": "reliability",
+      "question": "Does the UI surface loading, retry, and failure states cleanly at every step?",
+      "labels": { "A": "Full loading & error states", "B": "Clear states", "C": "Missing error states", "D": "Silent hangs", "E": "Broken UX" },
+      "checks": [
+        { "id": "discovery-loading", "grade": "D", "ask": "Discovery screen streams per-provider probing state before config." },
+        { "id": "provisional-static-ui", "grade": "C", "ask": "Live matrix displays provisional static grades and sub-clause squares immediately." },
+        { "id": "terminal-error-ui", "grade": "B", "ask": "LiveRunView handles run.failed cleanly instead of spinning forever." }
+      ]
+    },
+    {
+      "id": "interface-ux-a11y",
+      "area": "interface",
+      "angle": "ux-a11y",
+      "question": "Is the web UI keyboard-accessible, theme-consistent, and free of jarring layout shifts?",
+      "labels": { "A": "Accessible & responsive", "B": "Clean UX", "C": "Minor a11y gaps", "D": "Hard to navigate", "E": "Unusable" },
+      "checks": [
+        { "id": "semantic-controls", "grade": "D", "ask": "Interactive elements use native buttons/selects with clear labels instead of clickable divs." },
+        { "id": "light-dark-contrast", "grade": "C", "ask": "Both light and dark themes use semantic color tokens with legible contrast." },
+        { "id": "modal-dismissal", "grade": "B", "ask": "Cell inspection modals close cleanly via close button and backdrop click without trapping scroll." }
       ]
     }
   ]

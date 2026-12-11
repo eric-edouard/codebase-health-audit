@@ -76,9 +76,9 @@ export function splitAreaIntoChunks(
   edges: readonly GraphEdge[],
   maxTokens = 350_000,
 ): AreaChunk[] {
-  const total = files.reduce((sum, f) => sum + f.tokens, 0);
+  const total = files.reduce((sum, f) => sum + Math.min(f.tokens, maxTokens), 0);
   if (total <= maxTokens || files.length <= 1) {
-    return [{ id: areaKey, files: files.map((f) => f.path).sort(), tokens: total }];
+    return [{ id: areaKey, files: files.map((f) => f.path).sort(), tokens: Math.min(total, maxTokens) }];
   }
 
   const units = groupByConnectedComponent(files, edges).flatMap((comp) => {
@@ -91,7 +91,10 @@ export function splitAreaIntoChunks(
       list.push(f);
       byDir.set(d, list);
     }
-    return [...byDir.values()];
+    return [...byDir.values()].flatMap((dirFiles) => {
+      const dirTokens = dirFiles.reduce((s, f) => s + f.tokens, 0);
+      return dirTokens <= maxTokens ? [dirFiles] : dirFiles.map((f) => [f]);
+    });
   });
 
   units.sort((a, b) => b.reduce((s, f) => s + f.tokens, 0) - a.reduce((s, f) => s + f.tokens, 0));

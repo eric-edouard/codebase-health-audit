@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { type AuditEvent, AuditEventSchema } from "../core/schemas";
+import { type AuditEvent, AuditEventSchema } from "../core/events-schema";
 
 export class EventLog {
   constructor(private readonly filePath: string) {}

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 interface ExecOptions {
   cwd?: string;
@@ -15,11 +15,54 @@ interface ExecResult {
   durationMs: number;
 }
 
-// Detached children leave the terminal's process group, so Ctrl-C (snapshot.ts exits on SIGINT) must kill them here.
 const liveGroups = new Set<number>();
-process.on("exit", () => {
+const shutdownHooks = new Set<() => void>();
+let shuttingDown = false;
+
+function runShutdownCleanup(): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
   for (const pid of liveGroups) killProcessGroup(pid);
-});
+  liveGroups.clear();
+  for (const hook of shutdownHooks) {
+    try {
+      hook();
+    } catch {
+      // best effort during shutdown
+    }
+  }
+}
+
+process.on("exit", runShutdownCleanup);
+for (const [sig, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+  ["SIGHUP", 129],
+] as const) {
+  process.once(sig, () => {
+    runShutdownCleanup();
+    process.exit(code);
+  });
+}
+
+/** Register a synchronous cleanup callback to run on process exit or SIGINT/SIGTERM/SIGHUP. */
+export function registerShutdownHook(hook: () => void): void {
+  shutdownHooks.add(hook);
+}
+
+/** Synchronous argv command execution for signal/exit cleanup paths (no shell interpolation). */
+export function runCommandSync(
+  argv: readonly string[],
+  opts: { cwd?: string; timeoutMs?: number } = {},
+): void {
+  const [cmd, ...args] = argv;
+  if (!cmd) return;
+  spawnSync(cmd, args, {
+    cwd: opts.cwd,
+    stdio: "ignore",
+    timeout: opts.timeoutMs ?? 5_000,
+  });
+}
 
 function killProcessGroup(pid: number | undefined): void {
   if (!pid) return;

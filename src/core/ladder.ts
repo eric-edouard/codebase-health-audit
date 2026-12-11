@@ -5,6 +5,11 @@ export function gradeIndex(grade: Grade): number {
   return GRADES.indexOf(grade);
 }
 
+/** True when a grade meets the passing bar (A or B). */
+export function isPassing(grade: Grade | null): boolean {
+  return grade === "A" || grade === "B";
+}
+
 /** Walk D -> C -> B -> A: first false stops one letter below its tier; null before false -> null. */
 export function ladder(
   checks: readonly ClauseCheck[],
@@ -45,7 +50,7 @@ interface AreaPassRatio {
 
 export function areaPassRatio(criteria: readonly { grade: Grade | null; counted: boolean }[]): AreaPassRatio {
   const counted = criteria.filter((c) => c.counted);
-  const passing = counted.filter((c) => c.grade === "A" || c.grade === "B").length;
+  const passing = counted.filter((c) => isPassing(c.grade)).length;
   return {
     worst: worstGrade(counted.map((c) => c.grade)),
     passing,
@@ -59,7 +64,6 @@ export function criterionHash(criterion: Criterion): string {
     question: criterion.question,
     labels: criterion.labels,
     checks: criterion.checks?.map((c) => ({ id: c.id, grade: c.grade, ask: c.ask })) ?? null,
-    measured: criterion.measured ?? null,
   };
   return createHash("sha1").update(JSON.stringify(payload)).digest("hex").slice(0, 12);
 }

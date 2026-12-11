@@ -1,31 +1,62 @@
 ---
 name: codebase-health-audit
-description: Grade a codebase's architecture health (structure, modularity, reuse, scale, gating, security, reliability, per-kind angles) using a zero-pollution static engine + dual-provider LLM verification, with live UI and copy-pasteable Agent Fix Packets.
+description: Thin agent skill for the standalone codebase-health CLI & local web UI — launches the UI in the user's default browser, waits for the run to finish without polling, and consumes the generated Agent Fix Packets and Broad Read.
 ---
 
-# Codebase Health Audit (v2)
+# Codebase Health Audit (Agent Skill)
 
-Run the standalone Bun/TypeScript CLI from this repository.
+`codebase-health-audit` is a standalone CLI + local web app. This skill teaches an agent how to launch it and wake up automatically when the audit finishes.
 
-## Commands
+## Default Interactive Flow (Launch UI + Auto-Wake)
+
+1. Start the local UI server as a **background daemon** (builds `ui/dist` if missing and opens `http://127.0.0.1:4173` in the user's system default browser):
 
 ```bash
-# 1. Discover installed local CLIs (claude, codex, gemini, agent) and recommended models
+bun run /path/to/codebase-health-audit/src/cli/index.ts ui <path-to-target-repo>
+```
+
+2. In parallel, start `wait` as a **normal background command** (not a daemon) so your harness wakes you up automatically the moment the user's run finishes, while keeping their browser tab alive:
+
+```bash
+bun run /path/to/codebase-health-audit/src/cli/index.ts wait <path-to-target-repo>
+```
+
+3. When `wait` exits, it prints JSON with `scoreboardPath`, `broadPath`, and `batchesDir` (`batches/*.md`). Read those files and present the score, Broad Read priorities, and Fix Packets.
+
+Never ask the user to manually run terminal commands or open the URL themselves, and never poll with `sleep`.
+
+## Headless / CLI Mode (no browser)
+
+```bash
+# Discover installed local CLIs (claude, codex, agy, gemini, agent) and live models
 bun run src/cli/index.ts discover
 
-# 2. Run a headless audit (static engine + import graph + dual-provider LLM scorers + Broad Read)
+# Full dual-provider audit (exits on completion)
 bun run src/cli/index.ts audit <path-to-repo>
 
-# 3. Static-only fast check (0 LLM tokens — Biome, Fallow, Oxlint, SwiftLint, Ruff + import graph)
+# Target specific areas or angles (e.g. single-cell re-audit)
+bun run src/cli/index.ts audit <path-to-repo> --areas core --angles scale,security
+
+# Static-only fast check (0 LLM tokens — Biome, Fallow, Oxlint, SwiftLint, Ruff + import graph)
 bun run src/cli/index.ts audit <path-to-repo> --static-only
 
-# 4. Launch the live web UI (discovery flow, model config, live SSE matrix, run history & Fix Packets)
-bun run src/cli/index.ts ui <path-to-repo>
-
-# 5. List past runs or compare two runs
+# List past runs or compare two runs
 bun run src/cli/index.ts runs
 bun run src/cli/index.ts compare <repo-slug> <base-run-id> <head-run-id>
 ```
+
+## Guided Improvement Loop (Step-by-Step to B or A)
+
+When the user wants to iteratively improve a repo's health score:
+
+1. **Discover & configure (headless or UI):**
+   - Run `discover --json` and `runs --repo <slug> --json`.
+   - If a previous run exists, default to its models. Otherwise use your host's native question tool to pick **Scorer A**, **Scorer B (opposing provider)**, **Broad Read (top tier)** (showing recommended defaults and flagging too-low tiers), **Target grade** (`B` passing bar recommended, or `A`), and **Loop mode** (`Step-by-step Fix Packets` recommended vs `Full waves`).
+2. **Baseline full audit:** Run `audit <repo>` headless (or `ui` daemon + `wait` if watching live) to generate `scoreboard.json`, `broad.json`, and `batches/batch-01.md…`.
+3. **Iterate worst-first with one warm builder** (this thread or your host's native builder subagent — T3 `delegate_task`, Claude `Agent`, Codex `spawn_agent`):
+   - Feed `batch-01.md` (worst grade, highest projected lift) to the builder, commit the fix, and re-audit **only the touched scope** (`audit <repo> --areas <area> --angles <angles>`) to save ~10× tokens.
+   - Repeat per Fix Packet until every targeted cell reaches the target grade (`B` or `A`).
+4. **Final confirmation pass:** Run one full audit (all areas + Broad Read) to confirm the entire matrix meets the target with zero regressions.
 
 ## Exact-Match Model Routing
 

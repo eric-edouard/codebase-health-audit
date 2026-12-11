@@ -2,6 +2,7 @@ type Grade = "A" | "B" | "C" | "D" | "E";
 
 interface DiscoveredModel {
   id: string;
+  cliModel?: string;
   provider: string;
   cli: string;
   tier: "top" | "middle" | "fast";
@@ -12,6 +13,7 @@ interface DiscoveredModel {
 
 export interface DiscoveredProvider {
   provider: string;
+  displayName?: string;
   cli: string;
   installed: boolean;
   version: string | null;
@@ -22,6 +24,8 @@ export interface DiscoveryPayload {
   repo: string;
   repoSlug: string;
   hasMap: boolean;
+  areas?: string[];
+  angles?: string[];
   providers: DiscoveredProvider[];
   models: DiscoveredModel[];
   recommended: {
@@ -38,6 +42,7 @@ export interface RunListEntry {
   at: string;
   sha: string;
   commitUrl: string | null;
+  models?: { scorerA: string | null; scorerB: string | null; broad: string | null };
   passing: number;
   counted: number;
   fixPacketCount: number;
@@ -90,6 +95,14 @@ export interface StaticFinding {
   message: string;
 }
 
+interface BroadRead {
+  headline: string;
+  systemicRisks: { title: string; severity: "high" | "medium" | "low"; areas: string[]; summary: string }[];
+  topPriorities: { title: string; why: string; batchId?: string | null }[];
+  e2eGaps: { flow: string; gap: string; areas: string[] }[];
+  wheels: { what: string; replaceWith: string; paths: string[] }[];
+}
+
 export interface RunDetail {
   runId: string;
   repo: string;
@@ -111,7 +124,8 @@ export interface RunDetail {
     cycles: string[][];
     twoWayAreaPairs: { a: string; b: string; aToB: number; bToA: number }[];
   } | null;
-  broadRead: string | null;
+  broadRead: BroadRead | null;
+  broadMarkdown: string | null;
 }
 
 export interface RunComparison {
