@@ -2,7 +2,7 @@ type Grade = "A" | "B" | "C" | "D" | "E";
 
 interface DiscoveredModel {
   id: string;
-  label?: string;
+  cliModel?: string;
   provider: string;
   cli: string;
   tier: "top" | "middle" | "fast";

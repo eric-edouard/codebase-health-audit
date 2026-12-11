@@ -29,7 +29,7 @@ import {
   runDualScorers,
   type ScoredSlotData,
 } from "./scoring";
-import { defaultRunsDir, type StoredScoreboard } from "./store";
+import { defaultRunsDir, resolveRepoSlug, type StoredScoreboard } from "./store";
 
 interface RunOptions {
   repo: string;
@@ -553,7 +553,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   const commitUrl = await resolveCommitUrl(opts.repo, sha);
   const filteredInitMap = filterMapScope(opts.map, opts.areas, opts.angles);
   const scopedOpts = filteredInitMap === opts.map ? opts : { ...opts, map: filteredInitMap };
-  const slug = filteredInitMap?.repo ?? opts.repo.split("/").filter(Boolean).pop() ?? "repo";
+  const slug = resolveRepoSlug(opts.repo, filteredInitMap);
   const runId = opts.runId ?? new Date().toISOString().replace(/[:.]/g, "-");
   const runDir = join(opts.runsDir ?? defaultRunsDir(), slug, runId);
   const srcDir = join(runDir, "src");

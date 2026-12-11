@@ -63,6 +63,10 @@ export function defaultRunsDir(): string {
   return process.env.HEALTH_RUNS_DIR ?? join(homedir(), ".local/share/codebase-health-audit");
 }
 
+export function resolveRepoSlug(repoPath: string, map?: { repo?: string }): string {
+  return map?.repo ?? repoPath.split("/").filter(Boolean).pop() ?? "repo";
+}
+
 async function readJsonSafe<T>(path: string): Promise<T | null> {
   try {
     return JSON.parse(await readFile(path, "utf8")) as T;

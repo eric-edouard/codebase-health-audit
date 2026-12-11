@@ -1,12 +1,20 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { Command } from "commander";
+import type { AuditEvent } from "../core/events-schema";
 import { MapSchema } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels, type ThinkingEffort } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
+import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
-import { compareScoreboards, defaultRunsDir, listRuns, loadRunDetail } from "../engine/store";
+import {
+  compareScoreboards,
+  defaultRunsDir,
+  listRuns,
+  loadRunDetail,
+  resolveRepoSlug,
+} from "../engine/store";
 import { startUiServer } from "../server/index";
 import { runCommand } from "../static/exec";
 
@@ -207,83 +215,91 @@ program
     if (opts.open) openInDefaultBrowser(url);
   });
 
-function readTerminalEvent(eventsPath: string): Record<string, unknown> | null {
+type TerminalEvent = Extract<AuditEvent, { type: "run.done" | "run.failed" }>;
+
+async function readTerminalEvent(eventsPath: string): Promise<TerminalEvent | null> {
   if (!existsSync(eventsPath)) return null;
-  const lines = readFileSync(eventsPath, "utf8").split(/\r?\n/).filter(Boolean);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i];
-    if (!line || (!line.includes('"type":"run.done"') && !line.includes('"type":"run.failed"'))) continue;
-    try {
-      return JSON.parse(line) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
+  const events = await new EventLog(eventsPath).readAll();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev && (ev.type === "run.done" || ev.type === "run.failed")) return ev;
+  }
+  return null;
+}
+
+function formatWaitSummary(repoSlug: string, slugDir: string, runId: string, ev: TerminalEvent): string {
+  const runDir = join(slugDir, runId);
+  const done = ev.type === "run.done";
+  return JSON.stringify(
+    {
+      status: done ? "done" : "failed",
+      repoSlug,
+      runId,
+      runDir,
+      scoreboardPath: join(runDir, "scoreboard.json"),
+      broadPath: join(runDir, "broad.json"),
+      batchesDir: join(runDir, "batches"),
+      passing: done ? ev.passing : null,
+      counted: done ? ev.counted : null,
+      fixPacketCount: done ? (ev.fixPacketCount ?? null) : null,
+      error: done ? null : ev.error,
+    },
+    null,
+    2,
+  );
+}
+
+async function findFinishedRun(
+  slugDir: string,
+  alreadyFinished: ReadonlySet<string>,
+  targetRunId?: string,
+): Promise<{ runId: string; ev: TerminalEvent } | null> {
+  const entries = targetRunId ? [targetRunId] : readdirSync(slugDir).sort().reverse();
+  for (const runId of entries) {
+    if (alreadyFinished.has(runId)) continue;
+    const ev = await readTerminalEvent(join(slugDir, runId, "events.jsonl"));
+    if (ev) return { runId, ev };
   }
   return null;
 }
 
 async function waitForNextRun(repoDir: string, runsDir: string, targetRunId?: string): Promise<void> {
   const mapFile = Bun.file(join(repoDir, "docs/health/map.json"));
-  const repoSlug = (await mapFile.exists())
-    ? MapSchema.parse(await mapFile.json()).repo
-    : (repoDir.split("/").filter(Boolean).pop() ?? "repo");
+  const map = (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
+  const repoSlug = resolveRepoSlug(repoDir, map);
   const slugDir = join(runsDir, repoSlug);
   mkdirSync(slugDir, { recursive: true });
 
   const alreadyFinished = new Set<string>();
   if (!targetRunId) {
     for (const entry of readdirSync(slugDir)) {
-      if (readTerminalEvent(join(slugDir, entry, "events.jsonl"))) alreadyFinished.add(entry);
+      if (await readTerminalEvent(join(slugDir, entry, "events.jsonl"))) alreadyFinished.add(entry);
     }
   }
 
   await new Promise<void>((resolveWait) => {
     let settled = false;
-    const finish = (runId: string, ev: Record<string, unknown>) => {
-      if (settled) return;
-      settled = true;
-      watcher.close();
-      clearInterval(timer);
-      const runDir = join(slugDir, runId);
-      const failed = ev.type === "run.failed";
-      console.log(
-        JSON.stringify(
-          {
-            status: failed ? "failed" : "done",
-            repoSlug,
-            runId,
-            runDir,
-            scoreboardPath: join(runDir, "scoreboard.json"),
-            broadPath: join(runDir, "broad.json"),
-            batchesDir: join(runDir, "batches"),
-            passing: ev.passing ?? null,
-            counted: ev.counted ?? null,
-            fixPacketCount: ev.fixPacketCount ?? null,
-            error: ev.error ?? null,
-          },
-          null,
-          2,
-        ),
-      );
-      if (failed) process.exitCode = 1;
-      resolveWait();
-    };
-
-    const scan = () => {
-      const entries = targetRunId ? [targetRunId] : readdirSync(slugDir).sort().reverse();
-      for (const runId of entries) {
-        if (alreadyFinished.has(runId)) continue;
-        const ev = readTerminalEvent(join(slugDir, runId, "events.jsonl"));
-        if (ev) {
-          finish(runId, ev);
-          return;
-        }
+    let scanning = false;
+    const scan = async () => {
+      if (settled || scanning) return;
+      scanning = true;
+      try {
+        const hit = await findFinishedRun(slugDir, alreadyFinished, targetRunId);
+        if (!hit || settled) return;
+        settled = true;
+        watcher.close();
+        clearInterval(timer);
+        console.log(formatWaitSummary(repoSlug, slugDir, hit.runId, hit.ev));
+        if (hit.ev.type === "run.failed") process.exitCode = 1;
+        resolveWait();
+      } finally {
+        scanning = false;
       }
     };
 
-    const watcher = watch(slugDir, { recursive: true }, () => scan());
-    const timer = setInterval(scan, 1_000);
-    scan();
+    const watcher = watch(slugDir, { recursive: true }, () => void scan());
+    const timer = setInterval(() => void scan(), 1_000);
+    void scan();
   });
 }
 

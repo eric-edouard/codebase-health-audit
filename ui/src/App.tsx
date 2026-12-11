@@ -399,7 +399,7 @@ export function App() {
                               const tooLow = field.minTier === "top" ? m.tier !== "top" : m.tier === "fast";
                               return (
                                 <option key={m.id} value={m.id}>
-                                  {m.label ?? m.id} ({m.tier} · {Math.round(m.contextWindow / 1000)}k
+                                  {m.cliModel ?? m.id} ({m.tier} · {Math.round(m.contextWindow / 1000)}k
                                   {tooLow ? " · too low" : ""})
                                 </option>
                               );

@@ -6,7 +6,13 @@ import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/pr
 import { recommendModels, resolveRunModels, suitabilityWarnings } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
-import { compareScoreboards, defaultRunsDir, listRuns, loadRunDetail } from "../engine/store";
+import {
+  compareScoreboards,
+  defaultRunsDir,
+  listRuns,
+  loadRunDetail,
+  resolveRepoSlug,
+} from "../engine/store";
 
 export interface ServerOptions {
   repo: string;
@@ -69,7 +75,7 @@ function streamDiscovery(repo: string): Response {
       };
       try {
         const map = await loadRepoMap(repo);
-        const repoSlug = map?.repo ?? repo.split("/").filter(Boolean).pop() ?? "repo";
+        const repoSlug = resolveRepoSlug(repo, map);
         send("init", { repo, repoSlug, hasMap: Boolean(map) });
 
         const providers = await discoverLocalProviders({
@@ -185,7 +191,7 @@ async function handleLaunchRun(
 
   const opts = body.data;
   const map = await loadRepoMap(repo);
-  const repoSlug = map?.repo ?? repo.split("/").filter(Boolean).pop() ?? "repo";
+  const repoSlug = resolveRepoSlug(repo, map);
   const runId = new Date().toISOString().replace(/[:.]/g, "-");
 
   let resolved: Awaited<ReturnType<typeof resolveRunModels>>;
@@ -279,7 +285,7 @@ async function handleApi(
   if (pathname === "/api/discover/stream" && req.method === "GET") return streamDiscovery(repo);
   if (pathname === "/api/discover" && req.method === "GET") {
     const map = await loadRepoMap(repo);
-    const repoSlug = map?.repo ?? repo.split("/").filter(Boolean).pop() ?? "repo";
+    const repoSlug = resolveRepoSlug(repo, map);
     const providers = await discoverLocalProviders();
     const models = flattenDiscoveredModels(providers);
     const mapAreas = map?.areas.map((a) => a.key) ?? [];

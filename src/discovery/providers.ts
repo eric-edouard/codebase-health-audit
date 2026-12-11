@@ -11,8 +11,6 @@ export interface DiscoveredModel {
   id: string;
   /** Actual model ID passed to the CLI `--model` flag (defaults to `id`). */
   cliModel?: string;
-  /** Human-friendly label shown in dropdowns (defaults to `cliModel ?? id`). */
-  label?: string;
   provider: string;
   cli: string;
   tier: CapabilityTier;
@@ -160,6 +158,26 @@ async function loadConfiguredModels(): Promise<DiscoveredModel[]> {
   }
 }
 
+function buildDiscoveredModel(opts: {
+  cliModel: string;
+  provider: string;
+  cli: string;
+  instancePrefix?: string;
+  contextWindow?: number;
+  env?: Record<string, string>;
+}): DiscoveredModel {
+  return {
+    id: opts.instancePrefix ? `${opts.instancePrefix}::${opts.cliModel}` : opts.cliModel,
+    cliModel: opts.cliModel,
+    provider: opts.provider,
+    cli: opts.cli,
+    ...inferTier(opts.cliModel),
+    ...(opts.contextWindow ? { contextWindow: opts.contextWindow } : {}),
+    source: "cli" as const,
+    ...(opts.env ? { env: opts.env } : {}),
+  };
+}
+
 async function readLatestClaudeCatalog(
   configDir: string,
   providerKey: string,
@@ -190,17 +208,16 @@ async function readLatestClaudeCatalog(
       if (list.length > 0) {
         return list
           .filter((m) => isCodeCapableModel(m.id))
-          .map((m) => ({
-            id: instancePrefix ? `${instancePrefix}::${m.id}` : m.id,
-            cliModel: m.id,
-            label: m.id,
-            provider: providerKey,
-            cli: "claude",
-            ...inferTier(m.id),
-            ...(m.context_window ? { contextWindow: m.context_window } : {}),
-            source: "cli" as const,
-            ...(env ? { env } : {}),
-          }));
+          .map((m) =>
+            buildDiscoveredModel({
+              cliModel: m.id,
+              provider: providerKey,
+              cli: "claude",
+              instancePrefix,
+              contextWindow: m.context_window,
+              env,
+            }),
+          );
       }
     } catch {
       // try next catalog file
@@ -229,16 +246,15 @@ async function probeJsonSettingsModels(opts: {
   }
   const envVal = opts.envVar ? process.env[opts.envVar] : undefined;
   if (envVal?.trim()) found.add(envVal.trim());
-  return [...found].map((id) => ({
-    id: opts.instancePrefix ? `${opts.instancePrefix}::${id}` : id,
-    cliModel: id,
-    label: id,
-    provider: opts.provider,
-    cli: opts.cli,
-    ...inferTier(id),
-    source: "cli" as const,
-    ...(opts.env ? { env: opts.env } : {}),
-  }));
+  return [...found].map((cliModel) =>
+    buildDiscoveredModel({
+      cliModel,
+      provider: opts.provider,
+      cli: opts.cli,
+      instancePrefix: opts.instancePrefix,
+      env: opts.env,
+    }),
+  );
 }
 
 async function probeClaudeModels(
@@ -274,17 +290,16 @@ async function probeCodexModels(
           (m) => m.visibility === "list" && isCodeCapableModel(m.slug),
         );
         if (listed.length > 0) {
-          return listed.map((m) => ({
-            id: instancePrefix ? `${instancePrefix}::${m.slug}` : m.slug,
-            cliModel: m.slug,
-            label: m.slug,
-            provider: providerKey,
-            cli: "codex",
-            ...inferTier(m.slug),
-            ...(m.context_window ? { contextWindow: m.context_window } : {}),
-            source: "cli" as const,
-            ...(env ? { env } : {}),
-          }));
+          return listed.map((m) =>
+            buildDiscoveredModel({
+              cliModel: m.slug,
+              provider: providerKey,
+              cli: "codex",
+              instancePrefix,
+              contextWindow: m.context_window,
+              env,
+            }),
+          );
         }
       }
     } catch {
@@ -296,16 +311,9 @@ async function probeCodexModels(
   const toml = await readTextSafe(join(codexHome, "config.toml"));
   const match = toml?.match(/^\s*model\s*=\s*"([^"]+)"/m);
   if (match?.[1]) found.add(match[1]);
-  return [...found].map((id) => ({
-    id: instancePrefix ? `${instancePrefix}::${id}` : id,
-    cliModel: id,
-    label: id,
-    provider: providerKey,
-    cli: "codex",
-    ...inferTier(id),
-    source: "cli" as const,
-    ...(env ? { env } : {}),
-  }));
+  return [...found].map((cliModel) =>
+    buildDiscoveredModel({ cliModel, provider: providerKey, cli: "codex", instancePrefix, env }),
+  );
 }
 
 async function probeGeminiModels(): Promise<DiscoveredModel[]> {
