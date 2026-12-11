@@ -10,6 +10,8 @@ const GRADE_STYLE: Record<Grade, string> = {
   E: "bg-bad-600 text-white dark:bg-bad-600",
 };
 
+export const GRADE_ORDER = Object.keys(GRADE_STYLE) as Grade[];
+
 export function gradeBadgeClass(grade: Grade | null): string {
   return grade ? GRADE_STYLE[grade] : "bg-stone-200/70 text-stone-500 dark:bg-stone-800 dark:text-stone-400";
 }
