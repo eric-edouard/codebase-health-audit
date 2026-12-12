@@ -61,6 +61,7 @@
 }
 
 :root {
+  color-scheme: light;
   --surface: var(--color-stone-50);
   --surface-muted: var(--color-stone-100);
   --surface-raised: #ffffff;
@@ -180,18 +181,6 @@
 @utility animate-drift {
   animation: drift 0.5s var(--ease-out);
 }
-@keyframes pop {
-  0% {
-    transform: scale(0);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.25);
-  }
-}
-@utility animate-pop {
-  animation: pop 0.45s var(--ease-out) both;
-}
 @utility animate-breathe {
   animation: breathe 2.1s ease-in-out infinite;
 }
@@ -217,6 +206,10 @@
   animation: indeterminate 1.6s var(--ease-out) infinite;
 }
 
+::view-transition-group(cell) {
+  animation-duration: 0.42s;
+  animation-timing-function: var(--ease-out);
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   ::view-transition-group(*),
@@ -246,9 +239,23 @@
 .audit-nav {
   max-width: 72rem;
   margin: auto;
-  padding: 1rem clamp(1rem, 4vw, 2.5rem);
-  gap: clamp(0.45rem, 2vw, 1.6rem);
-  font-size: clamp(0.75rem, 3vw, 0.95rem);
+  padding: 1rem clamp(1rem, 4vw, 2.5rem) 0;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+}
+.audit-setup {
+  min-height: calc(100svh - 3.25rem);
+  padding: clamp(2rem, 6vh, 4rem) 1.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: 2rem;
+}
+/* Keep the heading still as provider results arrive and wrap. */
+.audit-setup.discovering {
+  justify-content: flex-start;
+  padding-top: max(2rem, (100svh - 34rem) / 2);
 }
 .audit-row {
   width: 100%;
@@ -316,17 +323,24 @@ button:disabled {
   opacity: 0.55;
 }
 .audit-nav button {
-  padding: 0.6rem 0;
+  padding: 0.5rem 0.75rem;
   color: var(--fg-muted);
-  border-bottom: 3px solid transparent;
+  transition:
+    background-color 180ms,
+    color 180ms;
 }
-fieldset button:hover {
-  background: var(--surface-muted);
+.audit-nav .live-link {
+  background: color-mix(in srgb, var(--color-live-500) 12%, transparent);
+  color: light-dark(var(--color-live-700), var(--color-live-300));
 }
-.audit-nav [aria-current],
+.audit-nav .new-audit {
+  color: var(--fg);
+  font-weight: 600;
+}
+fieldset button:hover,
 .audit-nav button:hover {
   color: var(--fg);
-  border-color: currentColor;
+  background: var(--surface-muted);
 }
 button.audit-row:hover {
   background: var(--surface-muted);

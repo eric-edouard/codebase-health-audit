@@ -127,6 +127,12 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     state: CellStateValue,
     grade: GradeSchema.nullable().optional(),
     provisionalGrade: GradeSchema.nullable().optional(),
+    votes: z
+      .object({
+        a: z.record(z.boolean().nullable()).optional(),
+        b: z.record(z.boolean().nullable()).optional(),
+      })
+      .optional(),
     clauses: z
       .array(
         z.object({

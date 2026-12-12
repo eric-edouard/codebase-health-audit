@@ -2,12 +2,16 @@ import { GRADES } from "../../../src/core/grades";
 import type { StaticFinding } from "../../../src/core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
 import { scorerLabel } from "../../../src/shared/live-progress";
-import type { RunListEntry } from "../../../src/shared/types";
+import type { AuditEvent, RunListEntry } from "../../../src/shared/types";
 import { gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
 import { missingReason } from "./coverage";
 import { FixedLineagePill, LineagePill } from "./LineagePill";
+import { EvidenceTimeline } from "./LiveCellModal";
 
 interface CellModalProps {
+  events: AuditEvent[];
+  batches: { id: string; title: string }[];
+  openBatch: (id: string) => void;
   criterion: MergedCriterion;
   models?: StoredScoreboard["models"];
   currentRunId?: string;
@@ -184,6 +188,9 @@ function ResolvedClausesSection({
 
 export function CellModal({
   criterion,
+  events,
+  batches,
+  openBatch,
   models,
   currentRunId,
   runs = [],
@@ -242,6 +249,12 @@ export function CellModal({
         </div>
 
         <CriterionFlags criterion={criterion} />
+        {batches.map((b) => (
+          <button type="button" class="audit-row" key={b.id} onClick={() => openBatch(b.id)}>
+            Open fix batch · {b.title}
+          </button>
+        ))}
+        <EvidenceTimeline events={events} id={criterion.id} />
 
         <DefectsSection
           defects={criterion.defects}

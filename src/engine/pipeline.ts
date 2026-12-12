@@ -299,6 +299,7 @@ function emitQueued(events: EventLog, opts: RunOptions) {
       area: c.area,
       angle: c.angle,
       criterionId: c.id,
+      detail: c.question,
       state: "queued",
     });
   }

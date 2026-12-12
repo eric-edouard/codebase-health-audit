@@ -14,12 +14,6 @@ export function gradeBadgeClass(grade: Grade | null): string {
   return grade ? GRADE_STYLE[grade] : "bg-stone-200/70 text-stone-500 dark:bg-stone-800 dark:text-stone-400";
 }
 
-export function clauseDotClass(status: "pass" | "fail" | "pending" | boolean | null): string {
-  if (status === "pass" || status === true) return "bg-good-600 dark:bg-good-500";
-  if (status === "fail" || status === false) return "bg-bad-600 dark:bg-bad-500";
-  return "bg-stone-300 dark:bg-stone-600";
-}
-
 export function clauseTextClass(
   status: "pass" | "fail" | "pending" | "running" | "disputed" | boolean | null,
 ): string {
@@ -43,15 +37,48 @@ export function modalBackdropKeyDown(onClose: () => void) {
 
 export function useDialogFocus(onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialogRef.current?.focus();
-    const onKey = modalBackdropKeyDown(onClose);
+    const onKey = modalBackdropKeyDown(() => close.current());
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
       previous?.focus();
     };
-  }, [onClose]);
+  }, []);
   return dialogRef;
+}
+
+function cellTile(id: string) {
+  return Array.from(document.querySelectorAll<HTMLElement>("[data-criteria]")).find((tile) =>
+    tile.dataset.criteria?.split(" ").includes(id),
+  );
+}
+
+export function transitionCell(update: () => void, from: string | null, to: string | null): void {
+  // A hidden tab renders no frames, so a view transition would never run its update; apply it directly.
+  if (
+    Boolean(from) === Boolean(to) ||
+    !document.startViewTransition ||
+    document.visibilityState !== "visible" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    update();
+    return;
+  }
+  const opening = !from && to ? cellTile(to) : null;
+  const closing = from && !to ? cellTile(from) : null;
+  if (opening) opening.style.viewTransitionName = "cell";
+  const vt = document.startViewTransition(async () => {
+    if (opening) opening.style.viewTransitionName = "";
+    update();
+    await new Promise<void>((resolve) => setTimeout(resolve));
+    if (closing) closing.style.viewTransitionName = "cell";
+  });
+  void vt.finished.finally(() => {
+    if (closing) closing.style.viewTransitionName = "";
+  });
 }

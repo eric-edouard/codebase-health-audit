@@ -18,6 +18,7 @@ export interface CellLive {
   state: string;
   grade?: string | null;
   provisionalGrade?: string | null;
+  votes?: Extract<AuditEvent, { type: "cell.state" }>["votes"];
   clauses?: ClauseDot[];
   model?: string;
   detail?: string;
@@ -324,6 +325,11 @@ function updateToolFromEvent(ev: AuditEvent): ToolState | null {
   return null;
 }
 
+// Older workers emitted failed with an explicit null for settled unknowns.
+export function recordedCellState(ev: Pick<Extract<AuditEvent, { type: "cell.state" }>, "state" | "grade">) {
+  return ev.state === "failed" && ev.grade === null ? "settled" : ev.state;
+}
+
 function applyCellEvent(
   cells: Record<string, CellLive>,
   ev: Extract<AuditEvent, { type: "cell.state" }>,
@@ -335,9 +341,15 @@ function applyCellEvent(
       area: ev.area,
       angle: ev.angle,
       criterionId: ev.criterionId,
-      state: ev.state,
-      grade: ev.grade ?? prev?.grade,
-      provisionalGrade: ev.provisionalGrade ?? prev?.provisionalGrade,
+      state: recordedCellState(ev),
+      grade: ev.grade === undefined ? prev?.grade : ev.grade,
+      provisionalGrade:
+        ev.state === "settled" || ev.state === "failed"
+          ? null
+          : ev.provisionalGrade === undefined
+            ? prev?.provisionalGrade
+            : ev.provisionalGrade,
+      votes: ev.votes ?? prev?.votes,
       clauses: ev.clauses ?? prev?.clauses,
       model: ev.model ?? prev?.model,
       detail: ev.detail ?? prev?.detail,

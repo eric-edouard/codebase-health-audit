@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { partialUsage } from "../../../src/core/coverage";
 import type { Grade } from "../../../src/core/grades";
 import { type CellLive, initialLiveState, type JobLive } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatTokens, runLimitUrl } from "../../../src/shared/policy";
-import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
+import type { AuditEvent } from "../../../src/shared/types";
+import { clauseTextClass, gradeBadgeClass } from "../styles";
+import { groupRows } from "./criterionGrid";
+import { Explorer, Pairs, Panels, useWorkspace } from "./Explorer";
+import { type ExecutionJob, executionJobs } from "./executionJobs";
 import { LiveCellModal, liveStatusLabel, ScorerStatusPills } from "./LiveCellModal";
-import { duration, LiveHeader } from "./LiveHeader";
+import { Diagnostics, duration, Progress } from "./LiveHeader";
 import { followRun } from "./liveStream";
-import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 
 interface LiveRunViewProps {
   repoSlug: string;
@@ -40,6 +44,7 @@ function liveTone(cell: CellLive): string {
 const TILE_GLYPH: Record<string, string> = {
   "Cross-checking": "⇄",
   Failed: "!",
+  Ungraded: "?",
   Scored: "✓",
   Scoring: "···",
 };
@@ -63,6 +68,29 @@ function jobsOfArea(jobList: JobLive[], area: string): JobLive[] {
   return jobList.filter((j) => j.area === area);
 }
 
+function Votes({ votes }: { votes: NonNullable<CellLive["votes"]> }) {
+  const checks = new Set([...Object.keys(votes.a ?? {}), ...Object.keys(votes.b ?? {})]);
+  return (
+    <div class="vote-table">
+      <span>Check</span>
+      <span>Slot A</span>
+      <span>Slot B</span>
+      {[...checks].map((id) => (
+        <div key={id} class="contents">
+          <span>{id}</span>
+          {(["a", "b"] as const).map((slot) => {
+            const value = votes[slot]?.[id];
+            return (
+              <span key={slot}>
+                {value === undefined ? "No vote" : value === null ? "Open" : value ? "Yes" : "No"}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
 function LiveCellPreview({
   cell,
   areaJobs,
@@ -87,7 +115,7 @@ function LiveCellPreview({
           <div class="text-[11px] font-medium text-[var(--fg-muted)]">
             {cell.area} · {cell.angle}
           </div>
-          <div class="text-xs font-mono font-medium truncate">{cell.criterionId}</div>
+          <div class="text-xs font-medium">{cell.detail ?? cell.criterionId}</div>
         </div>
         <span class={`px-2 py-0.5 text-xs font-semibold tabular-nums shrink-0 ${liveTone(cell)}`}>
           {liveStatusLabel(cell, areaJobs, expectedChunks, models, activeSlots)}
@@ -101,6 +129,7 @@ function LiveCellPreview({
         nowMs={nowMs}
         onFocusJobs={onFocusJobs}
       />
+      {cell.votes && <Votes votes={cell.votes} />}
       {cell.clauses && cell.clauses.length > 0 && (
         <div class="space-y-1">
           {cell.clauses.map((cl) => (
@@ -121,81 +150,6 @@ function LiveCellPreview({
   );
 }
 
-function LiveMatrixSection({
-  areas,
-  angles,
-  cellList,
-  jobList,
-  models,
-  activeSlots,
-  chunksByArea,
-  nowMs,
-  onSelectCell,
-  onFocusJobs,
-}: {
-  areas: string[];
-  angles: string[];
-  cellList: CellLive[];
-  jobList: JobLive[];
-  models: LiveState["models"];
-  activeSlots: LiveState["activeSlots"];
-  chunksByArea: Record<string, number>;
-  nowMs: number;
-  onSelectCell: (id: string) => void;
-  onFocusJobs: (primaryKey: string, highlightKeys: string[]) => void;
-}) {
-  return (
-    <section class="space-y-2 animate-enter">
-      <div class="flex items-center justify-between gap-2 section-label">
-        <span>Live Matrix</span>
-        <span class="text-xs font-normal">Hover to preview · click for full live log</span>
-      </div>
-      <MatrixTableShell
-        areas={areas}
-        angles={angles}
-        renderCell={(area, angle) => {
-          const cell = cellList.find((c) => c.area === area && c.angle === angle);
-          if (!cell) return null;
-          const areaJobs = jobsOfArea(jobList, cell.area);
-          const expectedChunks = chunksByArea[cell.area] ?? 1;
-          return (
-            <GradeTile
-              cellId={cell.criterionId}
-              label={tileLabel(cell, areaJobs, expectedChunks, models, activeSlots)}
-              tone={liveTone(cell)}
-              settleKey={`${cell.state}:${cell.grade ?? cell.provisionalGrade ?? ""}`}
-              ariaLabel={`${cell.area} ${cell.angle}: ${liveStatusLabel(cell, areaJobs, expectedChunks, models, activeSlots)}`}
-              title={`${cell.area} · ${cell.angle}`}
-              dots={(cell.clauses ?? []).map((cl) => ({
-                id: cl.id,
-                title: `${cl.tier}: ${cl.id} (${cl.status})`,
-                class:
-                  cl.status === "disputed"
-                    ? "bg-warn-500 animate-breathe"
-                    : cl.status === "running"
-                      ? "bg-live-400 animate-breathe"
-                      : clauseDotClass(cl.status),
-              }))}
-              preview={
-                <LiveCellPreview
-                  cell={cell}
-                  areaJobs={areaJobs}
-                  models={models}
-                  activeSlots={activeSlots}
-                  expectedChunks={expectedChunks}
-                  nowMs={nowMs}
-                  onFocusJobs={onFocusJobs}
-                />
-              }
-              onSelect={() => onSelectCell(cell.criterionId)}
-            />
-          );
-        }}
-      />
-    </section>
-  );
-}
-
 type LiveState = ReturnType<typeof initialLiveState>;
 
 function ActiveJobsSection({
@@ -203,7 +157,7 @@ function ActiveJobsSection({
   nowMs,
   highlightedKeys,
 }: {
-  jobList: JobLive[];
+  jobList: ExecutionJob[];
   nowMs: number;
   highlightedKeys: ReadonlySet<string>;
 }) {
@@ -212,19 +166,18 @@ function ActiveJobsSection({
     <section class="space-y-3">
       <h2 class="section-label">Jobs</h2>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {jobList.map((j, i) => {
+        {jobList.map((j) => {
           const running = j.status === "running" || j.status === "retrying";
           const highlighted = highlightedKeys.has(j.key);
           return (
             <div
               key={j.key}
               id={`job-${j.key}`}
-              style={{ "--i": i }}
-              class={`glass p-4 space-y-3 animate-enter scroll-mt-6 transition-shadow duration-300 ${
+              class={`glass p-4 space-y-3 scroll-mt-6 transition-shadow duration-300 ${
                 highlighted ? "ring-2 ring-live-500" : ""
               }`}
             >
-              <div class="flex items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-sm font-medium">
                     {j.key} <span class="text-xs font-normal text-[var(--fg-muted)]">({j.model})</span>
@@ -245,8 +198,9 @@ function ActiveJobsSection({
                   {j.expectedMs && ` · Estimated ${duration(j.expectedMs)}`}
                 </p>
               )}
-              {j.status === "done" && j.usage && (
+              {j.usage && (
                 <div class="text-[11px] font-mono text-[var(--fg-muted)]">
+                  {j.usage.incomplete && "Partial · "}
                   {formatTokens(j.usage.inputTokens)} in
                   {j.usage.cachedInputTokens > 0
                     ? ` · ${formatTokens(j.usage.cachedInputTokens)} cached`
@@ -269,7 +223,7 @@ function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string]
   return (
     <section class="space-y-3">
       <h2 class="section-label">Static Linters</h2>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {toolList.map((t, i) => (
           <div key={t.tool} style={{ "--i": i }} class="glass p-4 space-y-1.5 animate-enter">
             <div class="flex items-center justify-between">
@@ -279,8 +233,8 @@ function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string]
               >
                 {t.status === "running"
                   ? "running…"
-                  : t.status === "skipped"
-                    ? "skipped"
+                  : t.status !== "done"
+                    ? t.status
                     : `${t.findingCount ?? 0} hits · ${((t.durationMs ?? 0) / 1000).toFixed(1)}s`}
               </span>
             </div>
@@ -382,12 +336,20 @@ export function LiveRunView({
   onSelectCell,
   onRun,
 }: LiveRunViewProps) {
-  const [live, setLive] = useState(initialLiveState);
+  const { panel, selectPanel, pickJob, setQueue } = useWorkspace();
+  const [{ live, evidence }, update] = useState({ live: initialLiveState(), evidence: [] as AuditEvent[] });
   const [connection, setConnection] = useState("Connecting…");
   const callback = useRef(onRun);
   callback.current = onRun;
   useEffect(
-    () => followRun(repoSlug, runId, setLive, setConnection, (id, done) => callback.current(id, done)),
+    () =>
+      followRun(
+        repoSlug,
+        runId,
+        (live, evidence) => update({ live, evidence }),
+        setConnection,
+        (id, done) => callback.current(id, done),
+      ),
     [repoSlug, runId],
   );
   const [clock, setNowMs] = useState(() => Date.now());
@@ -396,6 +358,9 @@ export function LiveRunView({
 
   useEffect(() => () => clearTimeout(highlightTimerRef.current ?? undefined), []);
   const focusJobs = (primaryKey: string, keys: string[]) => {
+    pickJob(primaryKey);
+    setQueue("All");
+    selectPanel("Execution");
     onSelectCell(null);
     setHighlightedKeys(new Set(keys));
     if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
@@ -412,56 +377,48 @@ export function LiveRunView({
   }, [live.terminal]);
 
   const nowMs = live.terminal && live.lastEventAt ? Date.parse(live.lastEventAt) : clock;
-  const { tools, cells, jobs, eventLog } = live;
-  const toolList = Object.values(tools);
+  const { cells, jobs } = live;
+  const cellList = Object.values(cells);
+  const graded = cellList.filter((c) => c.grade).length;
+
   const jobList = Object.values(jobs);
-  const current = jobList.filter((j) => j.status !== "done" || highlightedKeys.has(j.key));
-  const completed = jobList.filter((j) => j.status === "done" && !highlightedKeys.has(j.key));
-  const providers = Object.values(live.providers);
   const selectedCell = selectedCellId ? cells[selectedCellId] : undefined;
 
   return (
-    <div class="max-w-6xl mx-auto pt-3 pb-12 px-4 lg:px-10 space-y-6">
-      <LiveHeader repoSlug={repoSlug} runId={runId} live={live} nowMs={nowMs} connection={connection} />
-      {providers.map((state) => (
-        <ProviderLimit
-          key={state.provider}
-          state={state}
+    <div class="audit-page">
+      <div class="run-summary">
+        <h1>
+          {repoSlug} · {live.terminal ?? live.phase}
+        </h1>
+        <span>
+          {connection} · {live.resolvedRunId ?? runId}
+        </span>
+        <strong>
+          {graded} / {cellList.length} graded
+        </strong>
+        <button type="button" onClick={() => selectPanel("Execution")}>
+          {jobList.filter((j) => j.status === "done").length} / {jobList.length} recorded calls done ·{" "}
+          {jobList.filter((j) => j.status === "failed").length} failed
+        </button>
+      </div>
+      <Progress events={evidence} live={live} nowMs={nowMs} />
+      {live.runError && <p role="alert">{live.runError}</p>}
+      <Panels panel={panel} select={selectPanel} />
+      {panel === "Explorer" && (
+        <LiveExplorer live={live} nowMs={nowMs} onSelectCell={onSelectCell} focusJobs={focusJobs} />
+      )}
+      {panel === "Improvements" && <Attention cellList={cellList} onSelectCell={onSelectCell} />}
+      {panel === "Execution" && (
+        <Execution
+          repoSlug={repoSlug}
+          runId={runId}
+          live={live}
+          evidence={evidence}
           nowMs={nowMs}
-          disabled={
-            !controls ||
-            connection !== "Connected" ||
-            runId === "latest" ||
-            !["scoring", "checking"].includes(live.phase)
-          }
-          url={runLimitUrl(repoSlug, runId)}
+          controls={controls && connection === "Connected"}
+          highlightedKeys={highlightedKeys}
         />
-      ))}
-      {!providers.length && (
-        <p class="muted text-sm">
-          Limits require a worker reporting provider queues during scoring or checking.
-        </p>
       )}
-      <ActiveJobsSection jobList={current} nowMs={nowMs} highlightedKeys={highlightedKeys} />
-      {completed.length > 0 && (
-        <details>
-          <summary>Completed jobs ({completed.length})</summary>
-          <ActiveJobsSection jobList={completed} nowMs={nowMs} highlightedKeys={highlightedKeys} />
-        </details>
-      )}
-      <StaticToolsSection toolList={toolList} />
-      <Matrix live={live} nowMs={nowMs} onSelectCell={onSelectCell} focusJobs={focusJobs} />
-      <details class="text-xs text-[var(--fg-muted)]">
-        <summary class="cursor-pointer select-none">Recent activity ({eventLog.length} events)</summary>
-        <div class="mt-2 max-h-48 overflow-y-auto glass p-3 font-mono space-y-1">
-          {eventLog.map((e, i) => (
-            <div key={`${e.at}-${i}`} class="break-all">
-              {e.at.slice(11, 19)} {e.type} {JSON.stringify(e)}
-            </div>
-          ))}
-        </div>
-      </details>
-
       {selectedCell && (
         <LiveCellModal
           cell={selectedCell}
@@ -471,11 +428,7 @@ export function LiveRunView({
           activeSlots={live.activeSlots}
           expectedChunks={live.chunksByArea[selectedCell.area] ?? 1}
           nowMs={nowMs}
-          cellEvents={eventLog.filter(
-            (e) =>
-              ("criterionId" in e && e.criterionId === selectedCell.criterionId) ||
-              ("area" in e && e.area === selectedCell.area),
-          )}
+          cellEvents={evidence}
           onFocusJobs={focusJobs}
           onClose={() => onSelectCell(null)}
         />
@@ -483,7 +436,180 @@ export function LiveRunView({
     </div>
   );
 }
-function Matrix({
+
+export function Execution({
+  repoSlug,
+  runId,
+  live,
+  nowMs,
+  controls,
+  evidence,
+  highlightedKeys = new Set<string>(),
+  partial = false,
+}: Pick<LiveRunViewProps, "repoSlug" | "runId" | "controls"> & {
+  live: LiveState;
+  nowMs: number;
+  evidence: AuditEvent[];
+  highlightedKeys?: Set<string>;
+  partial?: boolean;
+}) {
+  const { tools, eventLog } = live;
+  const toolList = Object.values(tools).sort(
+    (a, b) => Number(b.status === "failed") - Number(a.status === "failed"),
+  );
+  const jobList = executionJobs(live, evidence);
+  const providers = Object.values(live.providers);
+  const { queue, setQueue, job, pickJob } = useWorkspace();
+  const [hover, preview] = useState("");
+  const failed = jobList.filter((j) => j.status === "failed");
+  const pending = jobList.filter(
+    (j) => j.status === "queued" || j.status === "running" || j.status === "retrying",
+  );
+  const completed = jobList.filter((j) => j.status === "done");
+  const groups = {
+    All: [...failed, ...pending, ...completed],
+    Pending: pending,
+    Failed: failed,
+    Checkers: jobList.filter((j) => j.kind === "checker"),
+  };
+  const visible = groups[queue as keyof typeof groups] ?? groups.All;
+  const selected = visible.find((j) => j.key === job) ?? visible.find((j) => j.key === hover) ?? visible[0];
+  const incomplete = partial || !!live.usage?.incomplete || partialUsage(evidence);
+  return (
+    <div class="execution">
+      <div class="space-y-3 min-w-0">
+        <div class="facets">
+          {Object.entries(groups).map(([name, list]) => (
+            <button
+              type="button"
+              key={name}
+              aria-pressed={queue === name}
+              onClick={() => {
+                setQueue(name);
+                pickJob("");
+                preview("");
+              }}
+            >
+              {name} ({list.length})
+            </button>
+          ))}
+        </div>
+        {failed.length > 0 && (
+          <p role="status">
+            {failed.length} failed · {failed[0]?.key} · {failed[0]?.detail}
+          </p>
+        )}
+        {selected && (
+          <div class="job-preview">
+            <button
+              type="button"
+              class="float-right"
+              aria-pressed={!!job}
+              onClick={() => pickJob(job ? "" : selected.key)}
+            >
+              {job ? "Unpin" : "Pin"}
+            </button>
+            <strong>
+              {selected.key} · {selected.status}
+            </strong>
+            <p>
+              {selected.model} · {selected.detail}
+            </p>
+            {selected.durationMs != null && duration(selected.durationMs)}
+          </div>
+        )}
+        <Pairs
+          jobs={visible}
+          selected={selected?.key}
+          preview={preview}
+          focus={(key) => {
+            preview(key);
+            pickJob(job === key ? "" : key);
+          }}
+        />
+        <div class="job-list">
+          <ActiveJobsSection jobList={visible} nowMs={nowMs} highlightedKeys={highlightedKeys} />
+        </div>
+      </div>
+      <div class="space-y-3 min-w-0">
+        {incomplete && <p role="status">Partial usage · recorded totals may exclude calls.</p>}
+        <Diagnostics live={live} nowMs={nowMs} partial={incomplete} />
+        <details open>
+          <summary>Calls by model and account</summary>
+          {Array.from(
+            groupRows(jobList, (j) => j.model || "Unknown model"),
+            ([model, list]) => (
+              <p class="text-sm" key={model}>
+                {model} · {list.length} calls · {list.filter((j) => j.status === "failed").length} failed
+              </p>
+            ),
+          )}
+        </details>
+        {providers.map((state) => (
+          <ProviderLimit
+            key={state.provider}
+            state={state}
+            nowMs={nowMs}
+            disabled={
+              !controls ||
+              !!live.terminal ||
+              runId === "latest" ||
+              !["scoring", "checking"].includes(live.phase)
+            }
+            url={runLimitUrl(repoSlug, runId)}
+          />
+        ))}
+        {!providers.length && (
+          <p class="muted text-sm">
+            Limits require a worker reporting provider queues during scoring or checking.
+          </p>
+        )}
+        <StaticToolsSection toolList={toolList} />
+
+        <details class="text-xs text-[var(--fg-muted)]">
+          <summary class="cursor-pointer select-none">Recent activity ({eventLog.length} events)</summary>
+          <div class="mt-2 max-h-48 overflow-y-auto glass p-3 font-mono space-y-1">
+            {eventLog.map((e, i) => (
+              <div key={`${e.at}-${i}`} class="break-all">
+                {e.at.slice(11, 19)} {e.type} {JSON.stringify(e)}
+              </div>
+            ))}
+          </div>
+        </details>
+      </div>
+    </div>
+  );
+}
+function Attention({
+  cellList,
+  onSelectCell,
+}: {
+  cellList: CellLive[];
+  onSelectCell: LiveRunViewProps["onSelectCell"];
+}) {
+  return (
+    <section>
+      <h2>Checks needing attention</h2>
+      <p class="muted">Provisional results can change. Fix batches appear after settlement.</p>
+      {cellList
+        .filter(
+          (c) =>
+            c.clauses?.some((q) => q.status === "disputed" || q.status === "fail") || c.state === "failed",
+        )
+        .map((c) => (
+          <button
+            type="button"
+            class="audit-row"
+            key={c.criterionId}
+            onClick={() => onSelectCell(c.criterionId)}
+          >
+            {c.criterionId} · {c.grade ?? c.provisionalGrade ?? "Unresolved"}
+          </button>
+        ))}
+    </section>
+  );
+}
+function LiveExplorer({
   live,
   nowMs,
   onSelectCell,
@@ -492,59 +618,40 @@ function Matrix({
   live: LiveState;
   nowMs: number;
   onSelectCell: LiveRunViewProps["onSelectCell"];
-  focusJobs: (primaryKey: string, keys: string[]) => void;
+  focusJobs: (id: string, keys: string[]) => void;
 }) {
-  const { cells, jobs } = live;
-  const jobList = Object.values(jobs);
-  const cellList = Object.values(cells);
-  const areas = [...new Set(cellList.map((c) => c.area))];
-  const angles = [...new Set(cellList.map((c) => c.angle))];
+  const cellList = Object.values(live.cells),
+    jobList = Object.values(live.jobs);
   return (
-    <details>
-      <summary>Live matrix ({cellList.length})</summary>
-      <p class="muted text-sm">
-        ··· scoring · ⇄ checking · ✓ scored · ! failed · faded grades are provisional
-      </p>
-      <div class="md:hidden">
-        {cellList.map((c) => (
-          <button
-            type="button"
-            key={c.criterionId}
-            class="audit-row"
-            onClick={() => onSelectCell(c.criterionId)}
-          >
-            {c.area} / {c.angle}{" "}
-            <strong>
-              {c.grade ??
-                liveStatusLabel(
-                  c,
-                  jobsOfArea(jobList, c.area),
-                  live.chunksByArea[c.area] ?? 1,
-                  live.models,
-                  live.activeSlots,
-                )}
-            </strong>
-          </button>
-        ))}
-      </div>
-      <div class="hidden md:block">
-        {areas.length > 0 ? (
-          <LiveMatrixSection
-            areas={areas}
-            angles={angles}
-            cellList={cellList}
-            jobList={jobList}
-            models={live.models}
-            activeSlots={live.activeSlots}
-            chunksByArea={live.chunksByArea}
-            nowMs={nowMs}
-            onSelectCell={onSelectCell}
-            onFocusJobs={focusJobs}
-          />
-        ) : (
-          !live.runError && <MatrixSkeleton label="Waiting for checks…" />
-        )}
-      </div>
-    </details>
+    <Explorer
+      open={onSelectCell}
+      tiles={cellList.map((cell) => {
+        const areaJobs = jobsOfArea(jobList, cell.area);
+        const expected = live.chunksByArea[cell.area] ?? 1;
+        const args = [cell, areaJobs, expected, live.models, live.activeSlots] as const;
+        return {
+          id: cell.criterionId,
+          area: cell.area,
+          angle: cell.angle,
+          question: cell.detail ?? "",
+          label: tileLabel(...args) || "·",
+          checks: cell.clauses ?? [],
+          status: liveStatusLabel(...args),
+          provisional: !!cell.provisionalGrade && !cell.grade,
+          disputed: cell.clauses?.some((c) => c.status === "disputed"),
+          preview: (
+            <LiveCellPreview
+              cell={cell}
+              areaJobs={areaJobs}
+              models={live.models}
+              activeSlots={live.activeSlots}
+              expectedChunks={expected}
+              nowMs={nowMs}
+              onFocusJobs={focusJobs}
+            />
+          ),
+        };
+      })}
+    />
   );
 }

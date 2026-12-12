@@ -122,6 +122,7 @@ export function emitProvisionalCellEvents(
       criterionId: criterion.id,
       state: unruled.length > 0 ? "cross-checking" : slot === "a" ? "scorer-a" : "scorer-b",
       provisionalGrade,
+      votes: { a: rawA?.checks, b: rawB?.checks },
       clauses,
       model,
     });
@@ -143,7 +144,7 @@ export function emitSettledCellEvents(
       area: c.area,
       angle: c.angle,
       criterionId: c.id,
-      state: c.grade ? "settled" : "failed",
+      state: "settled",
       grade: c.grade,
       clauses,
     });

@@ -1,11 +1,13 @@
-import { auditCoverage, decisionSummary } from "../../../src/core/coverage";
+import {
+  auditCoverage,
+  type Coverage,
+  decisionSummary,
+  isCall,
+  partialUsage,
+} from "../../../src/core/coverage";
 import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
 import type { AuditEvent, RunDetail } from "../../../src/shared/types";
 
-type Call = Extract<AuditEvent, { type: "checker.done" | "broad.done" | "scorer.done" }>;
-function failedCall(e: AuditEvent): e is Call {
-  return (e.type === "broad.done" || e.type === "scorer.done" || e.type === "checker.done") && e.ok === false;
-}
 function broadStatus({ scoreboard, events = [], broadMeta, broadRead }: RunDetail) {
   const inherited = broadMeta?.carriedFromRunId;
   const model = events.find((e) => e.type === "run.started")?.models ?? scoreboard?.models;
@@ -44,29 +46,40 @@ function checkerSummary(events: AuditEvent[]) {
   return { unruled, total, reasons };
 }
 
+// Older runs saved grades but no clause-level proof or cache accounting.
+function legacyDecisions(d: Coverage["decisions"]) {
+  if (!d) return "";
+  return `Reconstructed from saved grades · ${d.met} B or better · ${d.below} below B · ${d.single} single source · ${d.uncertain} undecided · ${d.carried} carried · ${d.stale} stale`;
+}
+
 export function coverage(detail: RunDetail) {
   const { scoreboard, events = [] } = detail;
   const done = events.find((e) => e.type === "run.done");
   const checker = checkerSummary(events);
   const { broad, missingBroad } = broadStatus(detail);
+  const saved = scoreboard?.coverage ?? done?.coverage;
   const summary =
-    scoreboard?.coverage ??
-    done?.coverage ??
+    saved ??
     auditCoverage(scoreboard?.criteria ?? [], events, done?.unruled ?? checker.unruled, [], 0, missingBroad);
-  const calls = events.filter(failedCall);
+  const recorded = saved?.decisions ?? done?.coverage?.decisions;
+  const inferred =
+    summary.decisions ??
+    (scoreboard ? auditCoverage(scoreboard.criteria, [], 0, [], 0, false).decisions : undefined);
+  const calls = events.filter(isCall).filter((e) => e.ok === false);
   const failures = calls.map(
     (e) => `${e.type === "broad.done" ? "Broad Read" : e.key} failed${e.error ? ` · ${e.error}` : ""}`,
   );
   const error = events.find((e) => e.type === "run.failed");
   if (error) failures.push(error.error);
-  const unknownUsage =
-    summary.unknownUsage ||
-    !!scoreboard?.usage?.total.incomplete ||
-    calls.some(
-      ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
-    );
+  const unknownUsage = summary.unknownUsage || !!scoreboard?.usage?.total.incomplete || partialUsage(events);
+  const failedTools = new Set([
+    ...(detail.staticDossier?.tools ?? []).filter((t) => t.status === "failed").map((t) => t.tool),
+    ...events.flatMap((e) => (e.type === "static.tool.done" && e.status === "failed" ? [e.tool] : [])),
+  ]);
   return {
-    decisions: decisionSummary(summary.decisions),
+    failedTools: [...failedTools],
+    decisions: recorded ? decisionSummary(recorded) : legacyDecisions(inferred),
+    total: summary.total,
     missing: summary.ungraded,
     excluded: summary.excluded,
     failures,
@@ -74,7 +87,7 @@ export function coverage(detail: RunDetail) {
     broad,
     checker,
     unresolved: summary.unruled,
-    incomplete: summary.incomplete || !!error || missingBroad || !scoreboard,
+    incomplete: failedTools.size > 0 || summary.incomplete || !!error || missingBroad || !scoreboard,
   };
 }
 

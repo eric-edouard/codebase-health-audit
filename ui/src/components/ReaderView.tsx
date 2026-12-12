@@ -1,13 +1,17 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { isPassing, thresholdOf } from "../../../src/core/grades";
 import type { FixPacket, MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
-import { scorerLabel } from "../../../src/shared/live-progress";
+import { applyLiveEvent, initialLiveState, scorerLabel } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens, shortDate } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
-import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
+import { clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
 import { coverage, missingReason } from "./coverage";
-import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
+import { groupRows, subject } from "./criterionGrid";
+import { Explorer, type Panel, Panels, useWorkspace } from "./Explorer";
+import { Progress } from "./LiveHeader";
+import { Execution } from "./LiveRunView";
 import { RunTimeline } from "./RunTimeline";
 import { useRunDetail } from "./runDetailCache";
 
@@ -37,14 +41,24 @@ function ReaderCellPreview({ c, models }: { c: MergedCriterion; models?: StoredS
           {c.grade ?? "?"}
         </span>
       </div>
+      {checkEntries.length > 0 && (
+        <div class="vote-table">
+          <span>Check</span>
+          <span>Slot A</span>
+          <span>Slot B</span>
+          <span>Final</span>
+        </div>
+      )}
       {checkEntries.length > 0 ? (
         <div class="space-y-1">
           {checkEntries.map(([id, passed]) => (
-            <div
-              key={id}
-              class="flex items-center justify-between gap-2 bg-stone-100/80 dark:bg-stone-800/60 px-2.5 py-1 text-[11px] font-mono"
-            >
-              <span class="truncate">{id}</span>
+            <div key={id} class="vote-table">
+              <span title={id} class="truncate">
+                {id}
+              </span>
+              {[c.a, c.b].map((slot, i) => (
+                <span key={i}>{slot ? clauseLabel(slot.answers[id] ?? null) : "·"}</span>
+              ))}
               <span class={`shrink-0 ${clauseTextClass(passed)}`}>{clauseLabel(passed)}</span>
             </div>
           ))}
@@ -76,83 +90,21 @@ function ReaderCellPreview({ c, models }: { c: MergedCriterion; models?: StoredS
   );
 }
 
-function MatrixCell({
-  c,
-  models,
-  hasCarried,
-  onSelect,
-}: {
-  c: MergedCriterion;
-  models?: StoredScoreboard["models"];
-  hasCarried: boolean;
-  onSelect: () => void;
-}) {
-  const isCarried = c.trend === "carried";
-  return (
-    <GradeTile
-      cellId={c.id}
-      label={c.grade ?? "?"}
-      tone={gradeBadgeClass(c.grade)}
-      dots={Object.entries(c.checks).map(([id, passed]) => ({
-        id,
-        title: `${id}: ${clauseLabel(passed)}`,
-        class: clauseDotClass(passed),
-      }))}
-      title={isCarried ? `${c.question} (carried from previous run)` : c.question}
-      settleKey={c.grade ?? "?"}
-      ariaLabel={`${c.area} ${c.angle}: ${c.grade ?? "not assessed"}`}
-      muted={isCarried}
-      emphasized={hasCarried && !isCarried}
-      defect={c.defects.some((d) => d.confirmed)}
-      preview={<ReaderCellPreview c={c} models={models} />}
-      onSelect={onSelect}
-    />
-  );
+function freshness(c: { stale?: boolean; trend?: string }) {
+  return c.stale ? "Stale" : c.trend === "carried" ? "Carried" : "Fresh";
 }
-
-function HealthMatrixTable({
-  areas,
-  angles,
-  criteria,
-  models,
-  onSelectCell,
-}: {
-  areas: string[];
-  angles: string[];
-  criteria: MergedCriterion[];
-  models?: StoredScoreboard["models"];
-  onSelectCell: (id: string) => void;
-}) {
-  const hasCarried = criteria.some((c) => c.trend === "carried");
-  return (
-    <section class="space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2 section-label">
-        <span>Health Matrix — click any cell to inspect</span>
-        {hasCarried && (
-          <span class="font-normal">
-            Muted cells carried from previous run · highlighted cells scored in this run
-          </span>
-        )}
-      </div>
-      <MatrixTableShell
-        areas={areas}
-        angles={angles}
-        renderCell={(area, angle) => {
-          const c = criteria.find((item) => item.area === area && item.angle === angle);
-          return c ? (
-            <MatrixCell c={c} models={models} hasCarried={hasCarried} onSelect={() => onSelectCell(c.id)} />
-          ) : null;
-        }}
-      />
-    </section>
-  );
+function actionTitle(p: FixPacket) {
+  const name = p.criteria[0] ? subject(p.criteria[0]) : p.area;
+  return `Fix ${name}${p.criteria.length > 1 ? ` and ${p.criteria.length - 1} related checks` : ""}`;
 }
 
 function FixBatchesSection({
+  open,
   packets,
   copiedId,
   onCopy,
 }: {
+  open: (id: string) => void;
   packets: FixPacket[];
   copiedId: string | null;
   onCopy: (p: FixPacket) => void;
@@ -162,15 +114,55 @@ function FixBatchesSection({
       <h2 class="section-label">Fix Batches ({packets.length})</h2>
       <div class="space-y-3">
         {packets.map((p) => (
-          <div key={p.id} class="glass p-5 flex flex-wrap items-center justify-between gap-4">
+          <div
+            key={p.id}
+            id={`batch-${p.id}`}
+            tabIndex={-1}
+            class="glass p-5 flex flex-wrap items-center justify-between gap-4"
+          >
+            <h3 class="w-full font-semibold">{actionTitle(p)}</h3>
             <div class="space-y-1">
               <div class="text-sm font-medium">
                 {p.id} · {p.area} · worst {p.worst} · +{p.projectedLift} passing
               </div>
-              <div class="text-xs text-[var(--fg-muted)] font-mono">
-                {p.files.slice(0, 4).join(", ")}
-                {p.files.length > 4 ? ` +${p.files.length - 4} more` : ""}
-              </div>
+              <details>
+                <summary>Evidence for {p.criteria.length} criteria</summary>
+                {p.criteria.map((id) => (
+                  <div key={id}>
+                    <button class="audit-row" type="button" onClick={() => open(id)}>
+                      {id} · Open evidence
+                    </button>
+                    {p.failingClauses
+                      .filter((c) => c.criterion === id)
+                      .map((c) => (
+                        <p class="text-sm" key={c.clause}>
+                          {c.tier} · {c.ask}
+                        </p>
+                      ))}
+                  </div>
+                ))}
+              </details>
+              <details>
+                <summary>
+                  Files ({p.files.length}) and verification ({p.verificationCommands.length})
+                </summary>
+                {p.files.map((f) => (
+                  <p key={f}>
+                    <code>{f}</code>
+                  </p>
+                ))}
+                {p.callers.map((f) => (
+                  <p key={f}>
+                    Caller · <code>{f}</code>
+                  </p>
+                ))}
+                {p.verificationCommands.map((command) => (
+                  <pre class="whitespace-pre-wrap" key={command}>
+                    {command}
+                  </pre>
+                ))}
+                {!p.verificationCommands.length && <p>No verification command recorded.</p>}
+              </details>
             </div>
             <button
               type="button"
@@ -197,7 +189,9 @@ function StaticSummarySection({ dossier }: { dossier: NonNullable<RunDetail["sta
             class="bg-stone-100 dark:bg-stone-900 px-3 py-1 text-xs text-stone-600 dark:text-stone-400"
           >
             {t.tool}:{" "}
-            {t.status === "skipped" ? "skipped" : `${t.findingCount} (${(t.durationMs / 1000).toFixed(1)}s)`}
+            {t.status !== "done"
+              ? [t.status, t.reason].filter(Boolean).join(" · ")
+              : `${t.findingCount} (${(t.durationMs / 1000).toFixed(1)}s)`}
           </span>
         ))}
       </div>
@@ -262,60 +256,59 @@ function ReaderHeader({
 }) {
   const usage = selectedRun?.usage?.total;
   return (
-    <header class="space-y-6">
-      <div class="flex flex-wrap items-start justify-between gap-4">
-        <div class="space-y-2 animate-enter">
-          <div class="section-label">{selectedRun.repo}</div>
-          <h1
-            style={{ viewTransitionName: "hero" }}
-            class="text-4xl sm:text-5xl font-semibold tracking-[-0.035em] tabular-nums"
-          >
-            {selectedRun.passing}
-            <span class="text-stone-400 dark:text-stone-600 font-normal"> / {selectedRun.counted}</span>
-            <span class="ml-3 text-lg font-medium tracking-normal text-[var(--fg-muted)]">passing</span>
-          </h1>
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--fg-muted)] tabular-nums">
-            {selectedRun.commitUrl ? (
-              <a
-                href={selectedRun.commitUrl}
-                target="_blank"
-                rel="noreferrer"
-                class="font-mono text-[var(--fg)] underline decoration-stone-300 dark:decoration-stone-600 underline-offset-4 hover:decoration-current"
-              >
-                {selectedRun.sha.slice(0, 9)}
-              </a>
-            ) : (
-              <span class="font-mono">{selectedRun.sha.slice(0, 9)}</span>
-            )}
-            <span>{shortDate(selectedRun.at)}</span>
-            {comparison && (
-              <span
-                class={
-                  comparison.passingDelta >= 0
+    <header class="result-heading run-summary">
+      <h1>{selectedRun.repo}</h1>
+      <div class="result-score">
+        <strong>{selectedRun.passing}</strong> / {selectedRun.counted}
+        <span>
+          {selectedRun.coverage?.decisions ? "certified B or better" : "B or better from saved grades"}
+        </span>
+      </div>
+      <span class="ml-auto">{shortDate(selectedRun.at)}</span>
+      <GraphifyButton />
+      <details>
+        <summary>History, comparison and usage{unknownUsage && usage ? " (partial)" : ""}</summary>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--fg-muted)] tabular-nums">
+          {selectedRun.commitUrl ? (
+            <a
+              href={selectedRun.commitUrl}
+              target="_blank"
+              rel="noreferrer"
+              class="font-mono text-[var(--fg)] underline decoration-stone-300 dark:decoration-stone-600 underline-offset-4 hover:decoration-current"
+            >
+              {selectedRun.sha.slice(0, 9)}
+            </a>
+          ) : (
+            <span class="font-mono">{selectedRun.sha.slice(0, 9)}</span>
+          )}
+
+          {comparison && (
+            <span
+              class={
+                comparison.passingDelta === 0
+                  ? "muted"
+                  : comparison.passingDelta > 0
                     ? "text-good-600 dark:text-good-300"
                     : "text-bad-600 dark:text-bad-300"
-                }
-              >
-                {comparison.passingDelta >= 0 ? `+${comparison.passingDelta}` : comparison.passingDelta}{" "}
-                across {comparison.comparable} comparable grades vs baseline ({comparison.improved.length} ↑ ·{" "}
-                {comparison.regressed.length} ↓)
-              </span>
-            )}
-            {usage && !unknownUsage && (
-              <span
-                title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
-              >
-                {formatTokens(usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens)} in ·{" "}
-                {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
-              </span>
-            )}
-          </div>
+              }
+            >
+              {comparison.passingDelta > 0 ? `+${comparison.passingDelta}` : comparison.passingDelta} across{" "}
+              {comparison.comparable} comparable grades vs baseline ({comparison.improved.length} ↑ ·{" "}
+              {comparison.regressed.length} ↓)
+            </span>
+          )}
+          {usage && (
+            <span
+              title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
+            >
+              {unknownUsage && "Partial usage · "}
+              {formatTokens(usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens)} in ·{" "}
+              {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
+            </span>
+          )}
         </div>
-        <div class="flex items-center gap-2 animate-enter" style={{ "--i": 1 }}>
-          <GraphifyButton />
-        </div>
-      </div>
-      <RunTimeline runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />
+        <RunTimeline runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />
+      </details>
     </header>
   );
 }
@@ -331,6 +324,107 @@ function metadata(r: RunListEntry) {
   );
 }
 
+function SavedExplorer({
+  criteria,
+  models,
+  onSelectCell,
+}: Pick<ReaderViewProps, "onSelectCell"> & {
+  criteria: MergedCriterion[];
+  models?: StoredScoreboard["models"];
+}) {
+  return (
+    <Explorer
+      open={onSelectCell}
+      tiles={criteria.map((c) => ({
+        id: c.id,
+        area: c.area,
+        angle: c.angle,
+        question: c.question,
+        label: c.grade ?? "?",
+        checks: Object.entries(c.checks).map(([id, result]) => ({ id, status: clauseLabel(result) })),
+        status: [
+          freshness(c),
+          c.grade ?? "Ungraded",
+          c.single ? "Single-source grade" : "",
+          c.disputed ? "Disputed" : "",
+          c.threshold ? `B threshold ${c.threshold}` : `B threshold from saved grade · ${thresholdOf(c)}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        disputed: c.disputed,
+        carried: c.trend === "carried",
+        preview: <ReaderCellPreview c={c} models={models} />,
+      }))}
+    />
+  );
+}
+
+function replay(detail?: RunDetail) {
+  if (!detail?.events?.length) return null;
+  const live = detail.events.reduce(applyLiveEvent, initialLiveState());
+  return {
+    ...live,
+    usage: detail.scoreboard?.usage?.total ?? live.usage,
+    models: live.models ?? detail.scoreboard?.models ?? null,
+  };
+}
+
+function SavedMeasurements({ criteria }: { criteria: MergedCriterion[] }) {
+  const measurements = criteria.filter((c) => c.measured);
+  if (!measurements.length) return null;
+  return (
+    <details>
+      <summary>Saved measurements ({measurements.length}) · timing unavailable</summary>
+      {measurements.map((c) => (
+        <div key={c.id} class="audit-row">
+          <strong>
+            {c.id} · {c.measured?.value}
+          </strong>
+          <code>{c.measured?.command}</code>
+          {c.trend === "carried" && <span>Carried from an earlier run</span>}
+        </div>
+      ))}
+    </details>
+  );
+}
+
+function SavedExecution({
+  detail,
+  report,
+  recorded,
+  selectedRun,
+  ended,
+}: {
+  detail: RunDetail;
+  report?: ReturnType<typeof coverage>;
+  recorded: ReturnType<typeof replay>;
+  selectedRun: RunListEntry;
+  ended: number;
+}) {
+  return (
+    <>
+      {report && <Coverage report={report} />}
+      {!detail.events?.some((e) => e.type === "measurement") && (
+        <SavedMeasurements criteria={detail.scoreboard?.criteria ?? []} />
+      )}
+      {recorded ? (
+        <Execution
+          evidence={detail.events ?? []}
+          live={recorded}
+          repoSlug={selectedRun.repo}
+          runId={selectedRun.runId}
+          controls={false}
+          nowMs={ended}
+          partial={report?.unknownUsage}
+        />
+      ) : (
+        <p>Execution events unavailable.</p>
+      )}
+      {detail.staticDossier && <StaticSummarySection dossier={detail.staticDossier} />}
+    </>
+  );
+}
+
 export function ReaderView({
   runs,
   selectedRun,
@@ -343,89 +437,85 @@ export function ReaderView({
   );
 
   const { detail, comparison, loading, loadError, compareError } = useRunDetail(selectedRun, base);
-  const report = detail && coverage(detail);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
+  const report = useMemo(() => detail && coverage(detail), [detail]);
+  const recorded = useMemo(() => replay(detail), [detail]);
+  const ended = Date.parse(recorded?.lastEventAt ?? selectedRun.at);
   const criteria = detail?.scoreboard?.criteria ?? [];
   const activeCriterion = criteria.find((c) => c.id === selectedCellId);
-  const areas = [...new Set(criteria.map((c) => c.area))];
-  const angles = [...new Set(criteria.map((c) => c.angle))];
-  const packets = detail?.scoreboard?.fixPackets ?? [];
-
-  const copyPacket = async (packet: FixPacket) => {
-    await navigator.clipboard.writeText(formatFixPacketMarkdown(packet));
-    setCopiedId(packet.id);
-    setTimeout(() => setCopiedId(null), 1800);
-  };
-
+  const batches = detail?.scoreboard?.fixPackets ?? [];
+  const { panel, selectPanel } = useWorkspace();
   const jumpToRun = (id: string) => {
     const target = runs.find((r) => r.runId === id);
     if (target) onSelectRun(target);
   };
 
   return (
-    <div class="max-w-6xl mx-auto pt-4 pb-12 px-4 lg:px-10 space-y-6">
+    <div class="audit-page">
       <ReaderHeader
         runs={runs}
         selectedRun={selectedRun}
         comparison={comparison}
-        unknownUsage={!report || report.unknownUsage}
+        unknownUsage={report?.unknownUsage ?? true}
         onSelectRun={onSelectRun}
       />
-      {report && <Coverage report={report} total={criteria.length} />}
-      <Compare
-        runs={runs}
-        selectedRun={selectedRun}
-        base={base}
-        setBase={setBase}
-        jumpToRun={jumpToRun}
-        compareError={compareError}
-      />
-      {loadError && (
-        <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs">
-          Failed to load run details: {loadError}
-        </div>
-      )}
 
-      {loading && <MatrixSkeleton label="Loading audit matrix…" />}
-
-      {selectedCellId && detail && !activeCriterion && (
+      {report && <Summary report={report} criteria={criteria} selectPanel={selectPanel} />}
+      {recorded && <Progress events={detail?.events ?? []} live={recorded} nowMs={ended} />}
+      <Panels panel={panel} select={selectPanel} />
+      {loadError && <p role="alert">Failed to load run details: {loadError}</p>}
+      {loading && <p role="status">Loading audit…</p>}
+      {selectedCellId && report && !activeCriterion && (
         <p role="alert">Check {selectedCellId} unavailable for this run.</p>
       )}
-      {criteria.length > 0 && (
-        <Checks criteria={criteria} comparison={comparison} onSelectCell={onSelectCell} />
+      {panel === "Explorer" && detail && (
+        <>
+          <SavedExplorer criteria={criteria} models={detail.scoreboard?.models} onSelectCell={onSelectCell} />
+          <details>
+            <summary>Compare runs and browse evidence</summary>
+            <Compare
+              runs={runs}
+              selectedRun={selectedRun}
+              base={base}
+              setBase={setBase}
+              jumpToRun={jumpToRun}
+              compareError={compareError}
+            />
+            <Checks criteria={criteria} comparison={comparison} onSelectCell={onSelectCell} />
+          </details>
+        </>
       )}
-      {packets.length > 0 && (
-        <FixBatchesSection packets={packets} copiedId={copiedId} onCopy={(p) => void copyPacket(p)} />
-      )}
-      {areas.length > 0 && (
-        <div class="hidden md:block">
-          <HealthMatrixTable
-            areas={areas}
-            angles={angles}
-            criteria={criteria}
-            models={detail?.scoreboard?.models}
-            onSelectCell={onSelectCell}
-          />
-        </div>
-      )}
-
-      {detail?.broadRead && (
-        <BroadReadSection
-          broadRead={detail.broadRead}
-          broadMeta={detail.broadMeta}
-          currentRunId={selectedRun.runId}
+      {panel === "Improvements" && (
+        <Improvements
+          detail={detail}
+          criteria={criteria}
+          selectedRun={selectedRun}
           runs={runs}
-          onJumpToRun={jumpToRun}
-          markers={detail.staticDossier?.markers ?? []}
+          jumpToRun={jumpToRun}
+          comparison={comparison}
+          onSelectCell={onSelectCell}
         />
       )}
-
-      {detail?.staticDossier && <StaticSummarySection dossier={detail.staticDossier} />}
-
+      {panel === "Execution" && detail && (
+        <SavedExecution
+          detail={detail}
+          report={report}
+          recorded={recorded}
+          selectedRun={selectedRun}
+          ended={ended}
+        />
+      )}
       {activeCriterion && (
         <CellModal
           criterion={activeCriterion}
+          events={detail?.events ?? []}
+          batches={batches
+            .filter((p) => p.criteria.includes(activeCriterion.id))
+            .map((p) => ({ id: p.id, title: actionTitle(p) }))}
+          openBatch={(id) => {
+            onSelectCell(null);
+            selectPanel("Improvements");
+            requestAnimationFrame(() => document.getElementById(`batch-${id}`)?.focus());
+          }}
           models={detail?.scoreboard?.models}
           currentRunId={selectedRun.runId}
           runs={runs}
@@ -452,12 +542,7 @@ function checkRow(c: MergedCriterion, comparison?: RunComparison) {
       : comparison
         ? "No reported change"
         : "No comparison";
-  const values = [
-    c.grade ?? "Missing",
-    c.area,
-    change,
-    c.stale ? "Stale" : c.trend === "carried" ? "Carried" : "Fresh",
-  ];
+  const values = [c.grade ?? "Missing", c.area, change, freshness(c)];
   return { c, values, delta, rank: regression ? 0 : gradeRank(c.grade) };
 }
 function Checks({
@@ -517,12 +602,12 @@ function Checks({
     </section>
   );
 }
-function Coverage({ report, total }: { report: ReturnType<typeof coverage>; total: number }) {
+function Coverage({ report }: { report: ReturnType<typeof coverage> }) {
   return (
     <section role="status" class="glass p-4 space-y-1">
       <h2 class="text-lg font-semibold">
         {report.incomplete ? "Incomplete audit" : "Assessment coverage"} · {report.missing ?? "Unknown"} of{" "}
-        {total} ungraded
+        {report.total} ungraded
       </h2>
       {report.decisions && <p>{report.decisions}</p>}
       <p>Broad Read {report.broad}</p>
@@ -547,6 +632,7 @@ function Coverage({ report, total }: { report: ReturnType<typeof coverage>; tota
           ))}
         </details>
       )}
+      {!!report.failedTools.length && <p role="alert">Failed tools · {report.failedTools.join(", ")}</p>}
       {report.failures.map((failure, i) => (
         <p key={failure + i} class="text-bad-700 dark:text-bad-300">
           {failure}
@@ -603,5 +689,110 @@ function Compare({
         </>
       )}
     </section>
+  );
+}
+function Improvements({
+  detail,
+  criteria,
+  selectedRun,
+  runs,
+  jumpToRun,
+  comparison,
+  onSelectCell,
+}: Pick<ReaderViewProps, "selectedRun" | "runs" | "onSelectCell"> & {
+  detail?: RunDetail | null;
+  criteria: MergedCriterion[];
+  jumpToRun: (id: string) => void;
+  comparison?: RunComparison;
+}) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const packets = detail?.scoreboard?.fixPackets ?? [];
+  const notes = groupRows(
+    criteria.filter((c) => !c.grade || c.single || c.stale || c.disputed),
+    (c) => c.area,
+  );
+
+  const copyPacket = async (packet: FixPacket) => {
+    await navigator.clipboard.writeText(formatFixPacketMarkdown(packet));
+    setCopiedId(packet.id);
+    setTimeout(() => setCopiedId(null), 1800);
+  };
+
+  return (
+    <>
+      {packets.length ? (
+        <FixBatchesSection
+          open={onSelectCell}
+          packets={packets}
+          copiedId={copiedId}
+          onCopy={(p) => void copyPacket(p)}
+        />
+      ) : (
+        <p>No fix batches recorded. Ungraded criteria can still need evidence.</p>
+      )}
+      {Array.from(notes, ([area, list]) => (
+        <details key={area}>
+          <summary>
+            {area} · Evidence to revisit ({list.length})
+          </summary>
+          {list.map((c) => (
+            <button key={c.id} type="button" class="audit-row" onClick={() => onSelectCell(c.id)}>
+              <strong>{c.question}</strong>
+              <span>
+                {!c.grade
+                  ? missingReason(c)
+                  : c.stale
+                    ? "Stale grade"
+                    : c.single
+                      ? "Single source"
+                      : "Disagreement"}
+              </span>
+            </button>
+          ))}
+        </details>
+      ))}
+      {detail?.broadRead && (
+        <BroadReadSection
+          broadRead={detail.broadRead}
+          broadMeta={detail.broadMeta}
+          currentRunId={selectedRun.runId}
+          runs={runs}
+          onJumpToRun={jumpToRun}
+          markers={detail.staticDossier?.markers ?? []}
+        />
+      )}
+
+      <Checks criteria={criteria} comparison={comparison} onSelectCell={onSelectCell} />
+    </>
+  );
+}
+function Summary({
+  report,
+  criteria,
+  selectPanel,
+}: {
+  report: ReturnType<typeof coverage>;
+  criteria: MergedCriterion[];
+  selectPanel: (p: Panel) => void;
+}) {
+  return (
+    <div class="run-summary">
+      <strong>
+        {criteria.filter((c) => c.grade).length} / {criteria.length} graded
+      </strong>
+      <span>{criteria.filter((c) => c.counted && isPassing(c.grade)).length} raw A/B grades in scope</span>
+      <details>
+        <summary>Decision breakdown and Broad Read</summary>
+        <p>{report.decisions}</p>
+        <p>Broad Read {report.broad}</p>
+      </details>
+      {report.incomplete && (
+        <button type="button" onClick={() => selectPanel("Execution")}>
+          Incomplete · {report.missing} ungraded · {report.failures.length} failed{" "}
+          {report.failures.length === 1 ? "call" : "calls"} · {report.failedTools.length} failed{" "}
+          {report.failedTools.length === 1 ? "tool" : "tools"}
+        </button>
+      )}
+    </div>
   );
 }

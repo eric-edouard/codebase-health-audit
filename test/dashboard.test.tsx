@@ -127,3 +127,176 @@ test("replay starts from zero, pins latest, ignores bad lines and stale callback
     Object.assign(globalThis, { EventSource: original });
   }
 });
+
+import { applyLiveEvent } from "../src/shared/live-progress";
+
+test("missing evidence settles as ungraded and clears a provisional letter", () => {
+  const cell = {
+    type: "cell.state" as const,
+    area: "voice",
+    angle: "scale",
+    criterionId: "queue",
+    at: "2026-12-12T10:00:00Z",
+  };
+  const partial = applyLiveEvent(initialLiveState(), {
+    ...cell,
+    state: "scorer-a",
+    provisionalGrade: "A",
+    votes: { a: { bound: true } },
+  });
+  for (const state of ["settled", "failed"] as const) {
+    const final = applyLiveEvent(partial, { ...cell, state, grade: null }).cells.queue;
+    assert(final);
+    expect(final.provisionalGrade).toBeNull();
+    expect(final.votes?.a?.bound).toBe(true);
+    expect(final.state).toBe("settled");
+    expect(final.grade).toBeNull();
+  }
+});
+
+import { executionJobs } from "../ui/src/components/executionJobs";
+
+test("queued pairs follow declared chunk slots and disappear when the plan is uncertain or terminal", () => {
+  const split = {
+    type: "area.split" as const,
+    area: "server",
+    at: "2026-12-12T10:00:00Z",
+    totalTokens: 10,
+    chunks: [{ id: "server#1", fileCount: 1, tokens: 10 }],
+  };
+  const state = applyLiveEvent(initialLiveState(), split);
+  state.activeSlots = ["a", "b"];
+  state.expectedScorerCalls = 2;
+  const failed = applyLiveEvent(state, {
+    type: "scorer.done",
+    key: "server#1:a",
+    area: "server",
+    slot: "a",
+    at: split.at,
+    ok: false,
+    durationMs: 10,
+  });
+  expect(executionJobs(failed, [split]).map((j) => [j.key, j.status])).toEqual([
+    ["server#1:a", "failed"],
+    ["server#1:b", "queued"],
+  ]);
+  expect(executionJobs({ ...failed, terminal: "failed" }, [split])).toEqual(Object.values(failed.jobs));
+  expect(executionJobs({ ...failed, expectedScorerCalls: 1 }, [split])).toEqual(Object.values(failed.jobs));
+  expect(executionJobs(failed, [])).toEqual(Object.values(failed.jobs));
+});
+
+test("missing usage and failed tools stay visible even with a complete scoreboard", () => {
+  const detail = {
+    scoreboard: {
+      criteria: [{ grade: "A" }],
+      coverage: auditCoverage([{ grade: "A" }], [], 0, [], 0, false),
+    },
+    events: [
+      { type: "static.tool.done", tool: "lint", status: "failed", findingCount: 0 },
+      { type: "scorer.done", key: "app:a", ok: true },
+    ],
+    staticDossier: { tools: [{ tool: "lint", status: "failed" }] },
+  } as unknown as RunDetail;
+  expect(coverage(detail)).toMatchObject({ unknownUsage: true, failedTools: ["lint"], incomplete: true });
+});
+
+test("legacy breakdown preserves recorded coverage and distinguishes uncertain and carried results", () => {
+  const saved = auditCoverage([{ grade: "A" }, { grade: null }, { grade: "B" }], [], 5, [], 0, false);
+  delete saved.decisions;
+  const detail = {
+    scoreboard: {
+      coverage: saved,
+      criteria: [
+        { grade: "A", trend: "carried" },
+        { grade: null },
+        { grade: "B", single: true },
+        { grade: "A", counted: false },
+      ],
+    },
+  } as unknown as RunDetail;
+  const report = coverage(detail);
+  expect(report).toMatchObject({ missing: 1, total: 3, unresolved: 5 });
+  expect(report.decisions).toContain("1 B or better · 0 below B · 1 single source · 1 undecided · 1 carried");
+  expect(saved.decisions).toBeUndefined();
+  detail.events = [
+    {
+      type: "run.done",
+      at: "2026-12-12T10:00:00Z",
+      passing: 0,
+      counted: 3,
+      unruled: 5,
+      coverage: auditCoverage(
+        [{ grade: "C" }, { grade: null }, { grade: "B", single: true }],
+        [],
+        5,
+        [],
+        0,
+        false,
+      ),
+    },
+  ];
+  expect(coverage(detail).decisions).toContain("confirmed for 0");
+});
+
+import { cellSummary, criterionGrid } from "../ui/src/components/criterionGrid";
+
+test("each angle keeps its column across gaps and groups every check without moving the source tiles", () => {
+  const tiles = [
+    { area: "web", angle: "scale", id: "two" },
+    { area: "api", angle: "gating", id: "guard" },
+    { area: "web", angle: "scale", id: "one" },
+  ];
+  const { angles, rows } = criterionGrid(tiles);
+  expect(angles).toEqual(["gating", "scale"]);
+  expect(rows.map((row) => row.cells.map((c) => c.checks?.map((t) => t.id)))).toEqual([
+    [undefined, ["one", "two"]],
+    [["guard"], undefined],
+  ]);
+  expect(tiles[0]?.id).toBe("two");
+});
+
+test("one intersection shows its lowest known grade, flagging partial coverage and provisional work", () => {
+  const a = { label: "A" },
+    e = { label: "E" },
+    unknown = { label: "?" },
+    failed = { label: "!" };
+  expect(cellSummary([a, e])).toEqual({ primary: e, partial: false, provisional: false });
+  expect(cellSummary([unknown, e, unknown])).toEqual({ primary: e, partial: true, provisional: false });
+  expect(cellSummary([unknown, unknown])).toEqual({ primary: unknown, partial: false, provisional: false });
+  expect(cellSummary([a, failed]).primary).toBe(failed);
+  expect(cellSummary([a, { label: "C", provisional: true }])).toMatchObject({
+    primary: { label: "C" },
+    provisional: true,
+  });
+});
+
+test("the displayed grade keeps its own state even with pending or failed siblings", () => {
+  const provisional = { label: "A", provisional: true };
+  const settled = { label: "E" };
+  for (const items of [
+    [provisional, settled],
+    [settled, provisional],
+  ]) {
+    expect(cellSummary(items)).toMatchObject({ primary: settled, provisional: false });
+  }
+  expect(cellSummary([provisional, { label: "!" }])).toMatchObject({
+    primary: { label: "!" },
+    provisional: false,
+  });
+});
+
+import { partialUsage } from "../src/core/coverage";
+import { recordedCellState } from "../src/shared/live-progress";
+
+test("timeline and inspector distinguish failed calls from historical unknowns", () => {
+  expect(recordedCellState({ state: "failed", grade: null })).toBe("settled");
+  expect(recordedCellState({ state: "failed" })).toBe("failed");
+});
+test("missing usage is unknown except for reused calls", () => {
+  const calls = [{ type: "scorer.done", ok: true, key: "app:a" }] as unknown as Parameters<
+    typeof partialUsage
+  >[0];
+  expect(partialUsage(calls)).toBe(true);
+  expect(auditCoverage([], calls, 0, [], 0, false).unknownUsage).toBe(true);
+  expect(partialUsage(calls.map((e) => ({ ...e, reused: true })))).toBe(false);
+});

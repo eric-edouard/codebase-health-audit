@@ -1,6 +1,15 @@
-import { AuditEventSchema } from "../../../src/core/events-schema";
+import { type AuditEvent, AuditEventSchema } from "../../../src/core/events-schema";
 import { applyLiveEvent, initialLiveState, type LiveStreamState } from "../../../src/shared/live-progress";
 import { runStreamUrl } from "../../../src/shared/policy";
+
+const keptEvents = new Set<AuditEvent["type"]>([
+  "cell.state",
+  "phase.changed",
+  "area.split",
+  "scorer.done",
+  "checker.done",
+  "broad.done",
+]);
 
 function parseEvent(data: string) {
   try {
@@ -14,7 +23,7 @@ function parseEvent(data: string) {
 export function followRun(
   repo: string,
   id: string,
-  update: (live: LiveStreamState) => void,
+  update: (live: LiveStreamState, evidence: AuditEvent[]) => void,
   status: (message: string) => void,
   onRun: (id: string, done: boolean) => void,
 ) {
@@ -35,6 +44,7 @@ export function followRun(
     const stream = new EventSource(runStreamUrl(repo, id));
     source = stream;
     let state = initialLiveState();
+    const evidence: AuditEvent[] = [];
     stream.onopen = () => {
       if (stream === source) status("Connected");
     };
@@ -44,12 +54,9 @@ export function followRun(
       if (!ev) return;
       if (ev.type === "run.started" && !resolve(ev.runId)) return;
       state = applyLiveEvent(state, ev);
-      update(state);
-      if (state.terminal) {
-        close();
-        status("Stream ended");
-        if (state.terminal === "done" && id !== "latest") onRun(id, true);
-      }
+      if (keptEvents.has(ev.type)) evidence.push(ev);
+      update(state, evidence);
+      if (state.terminal) finish(state.terminal);
     };
     stream.onerror = () => {
       if (stream !== source) return;
@@ -58,6 +65,11 @@ export function followRun(
       timer = setTimeout(connect, delay);
       delay = Math.min(15000, delay * 2);
     };
+  }
+  function finish(terminal: "done" | "failed") {
+    close();
+    status("Stream ended");
+    if (terminal === "done" && id !== "latest") onRun(id, true);
   }
   function close() {
     clearTimeout(timer);
