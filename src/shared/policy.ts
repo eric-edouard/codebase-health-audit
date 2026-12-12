@@ -11,9 +11,17 @@ export function clauseStateOf(value: boolean | null | undefined): ClauseState {
   return "pending";
 }
 
+const runUrl = (repoSlug: string, runId: string) =>
+  `/api/runs/${encodeURIComponent(repoSlug)}/${encodeURIComponent(runId)}`;
+
 /** SSE endpoint of one run's live event stream. */
 export function runStreamUrl(repoSlug: string, runId: string): string {
-  return `/api/runs/${encodeURIComponent(repoSlug)}/${encodeURIComponent(runId)}/stream`;
+  return `${runUrl(repoSlug, runId)}/stream`;
+}
+
+/** Endpoint that asks one run's worker to change a provider's concurrency limit. */
+export function runLimitUrl(repoSlug: string, runId: string): string {
+  return `${runUrl(repoSlug, runId)}/limit`;
 }
 
 /** Whether Broad Read is enabled by default for a full vs partial-scope audit. */

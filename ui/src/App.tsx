@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
-import { runStreamUrl } from "../../src/shared/policy";
+import { shortDate } from "../../src/shared/policy";
 import type { DiscoveredProvider, DiscoveryPayload, RunListEntry } from "../../src/shared/types";
 import { ConfigureView } from "./components/ConfigureView";
 import { LiveRunView } from "./components/LiveRunView";
 import { ReaderView } from "./components/ReaderView";
-import { transition } from "./styles";
-
-type Screen = "discovering" | "configure" | "running" | "reader";
 
 interface UrlNavState {
-  view: "configure" | "live" | "run";
+  view: "configure" | "live" | "run" | "history";
   repo: string | null;
   run: string | null;
   cell: string | null;
@@ -27,7 +24,12 @@ function readUrlNav(): UrlNavState {
   const repo = sp.get("repo");
   const run = sp.get("run");
   const cell = sp.get("cell");
-  const view = rawView === "live" ? "live" : rawView === "run" || (repo && run) ? "run" : "configure";
+  const view =
+    rawView === "live" || rawView === "history"
+      ? rawView
+      : rawView === "run" || (repo && run)
+        ? "run"
+        : "configure";
   return { view, repo, run, cell };
 }
 
@@ -138,87 +140,7 @@ function DiscoveringView({
   );
 }
 
-function TopNav({
-  dark,
-  screen,
-  liveRun,
-  runsCount,
-  onToggleDark,
-  onOpenLive,
-  onOpenRuns,
-}: {
-  dark: boolean;
-  screen: Screen;
-  liveRun: LiveRunRef | null;
-  runsCount: number;
-  onToggleDark: () => void;
-  onOpenLive: () => void;
-  onOpenRuns: () => void;
-}) {
-  return (
-    <nav class="max-w-6xl mx-auto px-6 lg:px-10 pt-4 flex items-center justify-end gap-2">
-      {liveRun && screen !== "running" && (
-        <button
-          type="button"
-          onClick={onOpenLive}
-          class="bg-live-500/12 text-live-700 dark:text-live-300 px-3 py-1.5 text-xs font-medium flex items-center gap-2 hover:bg-live-500/20 transition cursor-pointer"
-        >
-          <span class="w-1.5 h-1.5 bg-live-500 animate-breathe" />
-          Live Run
-        </button>
-      )}
-      {runsCount > 0 && screen !== "reader" && (
-        <button
-          type="button"
-          onClick={onOpenRuns}
-          class="px-3 py-1.5 text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition cursor-pointer"
-        >
-          Previous Runs ({runsCount})
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={onToggleDark}
-        class="px-3 py-1.5 text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition cursor-pointer"
-      >
-        {dark ? "Light" : "Dark"}
-      </button>
-    </nav>
-  );
-}
-
-function initialScreenOf(nav: UrlNavState): Screen {
-  if (nav.view === "live" && nav.repo && nav.run) return "running";
-  if (nav.view === "run" && nav.repo && nav.run) return "reader";
-  return "discovering";
-}
-
-function initialLiveOf(nav: UrlNavState): LiveRunRef | null {
-  if (nav.view !== "live" || !nav.repo || !nav.run) return null;
-  return {
-    repoSlug: nav.repo,
-    runId: nav.run,
-    streamUrl: runStreamUrl(nav.repo, nav.run),
-  };
-}
-
-function syncUrl(
-  screen: Screen,
-  effRun: RunListEntry | null,
-  effLive: LiveRunRef | null,
-  effCell: string | null,
-  replace?: boolean,
-): void {
-  if (screen === "running" && effLive) {
-    writeUrlNav({ view: "live", repo: effLive.repoSlug, run: effLive.runId, cell: effCell }, replace);
-  } else if (screen === "reader" && effRun) {
-    writeUrlNav({ view: "run", repo: effRun.repo, run: effRun.runId, cell: effCell }, replace);
-  } else if (screen === "configure") {
-    writeUrlNav({ view: "configure", repo: null, run: null, cell: null }, replace);
-  }
-}
-
-function useDiscoveryStream(onReady: (payload: DiscoveryPayload) => void) {
+function useDiscoveryStream() {
   const [probing, setProbing] = useState<Record<string, "probing" | "done">>({});
   const [providers, setProviders] = useState<DiscoveredProvider[]>([]);
   const [discovery, setDiscovery] = useState<DiscoveryPayload | null>(null);
@@ -238,7 +160,7 @@ function useDiscoveryStream(onReady: (payload: DiscoveryPayload) => void) {
     es.addEventListener("discover.done", (msg) => {
       const payload = JSON.parse((msg as MessageEvent).data) as DiscoveryPayload;
       setDiscovery(payload);
-      onReady(payload);
+
       es.close();
     });
     es.addEventListener("error", (msg) => {
@@ -252,88 +174,9 @@ function useDiscoveryStream(onReady: (payload: DiscoveryPayload) => void) {
       es.close();
     });
     return () => es.close();
-  }, [onReady]);
+  }, []);
 
   return { probing, providers, discovery, error };
-}
-
-function findRunByNav(runs: RunListEntry[], repo: string | null, run: string | null): RunListEntry | null {
-  if (!run) return null;
-  if (run === "latest") {
-    return repo ? (runs.find((r) => r.repo === repo) ?? null) : (runs[0] ?? null);
-  }
-  return runs.find((r) => (!repo || r.repo === repo) && r.runId === run) ?? null;
-}
-
-function pickRunFromNav(runs: RunListEntry[], selectFirst: boolean): RunListEntry | null {
-  const url = readUrlNav();
-  if (url.view === "run" && url.run) {
-    return findRunByNav(runs, url.repo, url.run);
-  }
-  return selectFirst ? (runs[0] ?? null) : null;
-}
-
-function useRunList(
-  setLiveRun: (fn: (prev: LiveRunRef | null) => LiveRunRef | null) => void,
-  setSelectedRun: (run: RunListEntry | null) => void,
-) {
-  const [runs, setRuns] = useState<RunListEntry[]>([]);
-  const [runsLoaded, setRunsLoaded] = useState(false);
-  const [runsError, setRunsError] = useState<string | null>(null);
-  const refreshRuns = useCallback(
-    async (selectFirst = false) => {
-      try {
-        const res = await fetch("/api/runs");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { runs: RunListEntry[]; activeRuns?: LiveRunRef[] };
-        setRunsError(null);
-        setRuns(data.runs);
-        const active = data.activeRuns?.[0] ?? null;
-        if (active) setLiveRun((prev) => prev ?? active);
-        const picked = pickRunFromNav(data.runs, selectFirst);
-        if (picked) setSelectedRun(picked);
-        return data.runs;
-      } catch (err) {
-        setRunsError(err instanceof Error ? err.message : "Failed to load runs");
-        return [];
-      } finally {
-        setRunsLoaded(true);
-      }
-    },
-    [setLiveRun, setSelectedRun],
-  );
-  useEffect(() => {
-    void refreshRuns(false);
-  }, [refreshRuns]);
-  return { runs, runsLoaded, runsError, refreshRuns };
-}
-
-function usePopStateSync(opts: {
-  runs: RunListEntry[];
-  hasDiscovery: boolean;
-  setSelectedCellId: (id: string | null) => void;
-  setLiveRun: (live: LiveRunRef | null) => void;
-  setSelectedRun: (run: RunListEntry | null) => void;
-  setScreen: (s: Screen) => void;
-}) {
-  const { runs, hasDiscovery, setSelectedCellId, setLiveRun, setSelectedRun, setScreen } = opts;
-  useEffect(() => {
-    const onPopState = () => {
-      const nav = readUrlNav();
-      setSelectedCellId(nav.cell);
-      if (nav.view === "live" && nav.repo && nav.run) {
-        setLiveRun(initialLiveOf(nav));
-        setScreen("running");
-      } else if (nav.view === "run" && nav.run) {
-        setSelectedRun(findRunByNav(runs, nav.repo, nav.run));
-        setScreen("reader");
-      } else {
-        setScreen(hasDiscovery ? "configure" : "discovering");
-      }
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [runs, hasDiscovery, setSelectedCellId, setLiveRun, setSelectedRun, setScreen]);
 }
 
 function useDarkMode() {
@@ -344,170 +187,230 @@ function useDarkMode() {
   return { dark, toggleDark: () => setDark((d) => !d) };
 }
 
-interface NavUpdate {
-  screen: Screen;
-  run?: RunListEntry | null;
-  live?: LiveRunRef | null;
-  cell?: string | null;
-  replace?: boolean;
+interface PendingRun extends LiveRunRef {
+  phase?: string;
+  error?: string;
+  lastEventAt?: string;
+}
+interface RunIndex {
+  runs: RunListEntry[];
+  activeRuns?: PendingRun[];
+  stalledRuns?: PendingRun[];
+  failedRuns?: PendingRun[];
 }
 
-/** Every in-app navigation: updates state + URL inside a view transition (cell changes morph tile ↔ modal). */
-function useNavigateTo(
-  current: { selectedRun: RunListEntry | null; liveRun: LiveRunRef | null; selectedCellId: string | null },
-  set: {
-    setScreen: (s: Screen) => void;
-    setSelectedRun: (r: RunListEntry | null) => void;
-    setLiveRun: (l: LiveRunRef | null) => void;
-    setSelectedCellId: (c: string | null) => void;
-  },
-) {
-  const { selectedRun, liveRun, selectedCellId } = current;
-  const { setScreen, setSelectedRun, setLiveRun, setSelectedCellId } = set;
-  return useCallback(
-    (next: NavUpdate) => {
-      const cellChanges = next.cell !== undefined && next.cell !== selectedCellId;
-      transition(
-        () => {
-          setScreen(next.screen);
-          if (next.run !== undefined) setSelectedRun(next.run);
-          if (next.live !== undefined) setLiveRun(next.live);
-          if (next.cell !== undefined) setSelectedCellId(next.cell);
-          syncUrl(
-            next.screen,
-            next.run !== undefined ? next.run : selectedRun,
-            next.live !== undefined ? next.live : liveRun,
-            next.cell !== undefined ? next.cell : selectedCellId,
-            next.replace,
-          );
-        },
-        cellChanges ? { from: selectedCellId, to: next.cell ?? null } : undefined,
-      );
-    },
-    [selectedRun, liveRun, selectedCellId, setScreen, setSelectedRun, setLiveRun, setSelectedCellId],
+function Setup({ runs, launch }: { runs: RunListEntry[]; launch: (run: LiveRunRef) => void }) {
+  const { discovery, ...status } = useDiscoveryStream();
+  return discovery ? (
+    <ConfigureView
+      discovery={discovery}
+      latestRepoRun={runs.find((r) => r.repo === discovery.repoSlug) ?? null}
+      onLaunched={launch}
+    />
+  ) : (
+    <DiscoveringView {...status} />
   );
 }
 
-function currentRepoOf(
-  screen: Screen,
-  liveRun: LiveRunRef | null,
-  selectedRun: RunListEntry | null,
-  discovery: DiscoveryPayload | null,
-): string | null {
-  if (screen === "running") return liveRun?.repoSlug ?? null;
-  if (screen === "reader") return selectedRun?.repo ?? null;
-  return discovery?.repoSlug ?? null;
+function useIndex({ view, repo, run }: UrlNavState) {
+  const [index, setIndex] = useState<RunIndex>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const abort = new AbortController();
+    let timer: number;
+    async function refresh() {
+      try {
+        const res = await fetch("/api/runs", { signal: abort.signal });
+        if (!res.ok) throw Error(`HTTP ${res.status}`);
+        const list = (await res.json()) as RunIndex;
+        if (!abort.signal.aborted) {
+          setIndex(list);
+          setError("");
+        }
+      } catch (err) {
+        if (!abort.signal.aborted) setError(String(err));
+      }
+      if (!abort.signal.aborted) timer = window.setTimeout(refresh, 5000);
+    }
+    void refresh();
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [view, repo, run]);
+  return { index, error };
 }
-
-function useLiveFinished(
-  liveRun: LiveRunRef | null,
-  setLiveRun: (l: LiveRunRef | null) => void,
-  refreshRuns: (selectFirst?: boolean) => Promise<RunListEntry[]>,
-  navigateTo: (next: NavUpdate) => void,
-) {
-  return useCallback(
-    (resolvedRunId?: string) => {
-      if (!liveRun) return;
-      const targetId = resolvedRunId ?? liveRun.runId;
-      const { repoSlug } = liveRun;
-      setLiveRun(null);
-      void refreshRuns(false).then((list) => {
-        const repoList = list.filter((r) => r.repo === repoSlug);
-        const matched = repoList.find((r) => r.runId === targetId) ?? repoList[0] ?? null;
-        navigateTo({ screen: "reader", run: matched, live: null, cell: null, replace: true });
-      });
-    },
-    [liveRun, setLiveRun, refreshRuns, navigateTo],
-  );
-}
-
 export function App() {
-  const initialNav = readUrlNav();
+  const [nav, setNav] = useState(readUrlNav);
+  const { index, error } = useIndex(nav);
   const { dark, toggleDark } = useDarkMode();
-  const [screen, setScreen] = useState<Screen>(() => initialScreenOf(initialNav));
-  const [selectedRun, setSelectedRun] = useState<RunListEntry | null>(null);
-  const [selectedCellId, setSelectedCellId] = useState<string | null>(initialNav.cell);
-  const [liveRun, setLiveRun] = useState<LiveRunRef | null>(() => initialLiveOf(initialNav));
+  const { view, repo, run, cell } = nav;
+  const navigate = useCallback((next: UrlNavState, replace = false) => {
+    writeUrlNav(next, replace);
+    setNav(next);
+  }, []);
+  useEffect(() => {
+    const pop = () => setNav(readUrlNav());
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
+  const runs = index?.runs ?? [];
+  const active = index?.activeRuns ?? [];
 
-  const onDiscoveryReady = useCallback(
-    () => transition(() => setScreen((p) => (p === "discovering" ? "configure" : p))),
-    [],
-  );
-  const { probing, providers, discovery, error } = useDiscoveryStream(onDiscoveryReady);
-  const { runs, runsLoaded, runsError, refreshRuns } = useRunList(setLiveRun, setSelectedRun);
-  const navigateTo = useNavigateTo(
-    { selectedRun, liveRun, selectedCellId },
-    { setScreen, setSelectedRun, setLiveRun, setSelectedCellId },
-  );
-
-  usePopStateSync({
-    runs,
-    hasDiscovery: Boolean(discovery),
-    setSelectedCellId,
-    setLiveRun,
-    setSelectedRun,
-    setScreen,
-  });
-
-  const currentRepo = currentRepoOf(screen, liveRun, selectedRun, discovery);
-  const scopedRuns = currentRepo ? runs.filter((r) => r.repo === currentRepo) : runs;
-  const latestRepoRun = discovery ? (runs.find((r) => r.repo === discovery.repoSlug) ?? null) : null;
-  const handleLiveFinished = useLiveFinished(liveRun, setLiveRun, refreshRuns, navigateTo);
-
-  const openScopedRuns = () => {
-    const target =
-      (selectedRun && (!currentRepo || selectedRun.repo === currentRepo) ? selectedRun : null) ??
-      scopedRuns[0] ??
-      null;
-    if (target) navigateTo({ screen: "reader", run: target, cell: null });
-  };
-
+  const scoped = runs.filter((r) => !repo || r.repo === repo);
+  const result = scoped.find((r) => run === "latest" || r.runId === run);
+  const openResult = (r: RunListEntry) => navigate({ view: "run", repo: r.repo, run: r.runId, cell: null });
+  const openLive = (r: LiveRunRef) => navigate({ view: "live", repo: r.repoSlug, run: r.runId, cell: null });
+  const select = useCallback((id: string | null) => navigate({ ...nav, cell: id }), [navigate, nav]);
+  useEffect(() => {
+    if (view === "run" && result && (!repo || run === "latest"))
+      navigate({ ...nav, repo: result.repo, run: result.runId }, true);
+  }, [view, repo, run, nav, navigate, result]);
+  const liveLink = active.find((r) => r.repoSlug === repo) ?? active[0];
+  const latest = scoped[0];
   return (
-    <div class="min-h-screen bg-[var(--surface)] text-[var(--fg)] transition-colors">
-      <TopNav
-        dark={dark}
-        screen={screen}
-        liveRun={liveRun}
-        runsCount={scopedRuns.length}
-        onToggleDark={toggleDark}
-        onOpenLive={() => navigateTo({ screen: "running", cell: null })}
-        onOpenRuns={openScopedRuns}
-      />
-      {runsError && (
-        <div class="max-w-5xl mx-auto px-6 pt-4 text-xs text-bad-700 dark:text-bad-300">
-          Could not load audit runs: {runsError}
-        </div>
-      )}
-      {screen === "discovering" && <DiscoveringView probing={probing} providers={providers} error={error} />}
-      {screen === "configure" && discovery && (
-        <ConfigureView
-          discovery={discovery}
-          latestRepoRun={latestRepoRun}
-          onLaunched={(nextLive) => navigateTo({ screen: "running", live: nextLive, cell: null })}
-        />
-      )}
-      {screen === "running" && liveRun && (
-        <LiveRunView
-          repoSlug={liveRun.repoSlug}
-          runId={liveRun.runId}
-          streamUrl={liveRun.streamUrl}
-          selectedCellId={selectedCellId}
-          onSelectCell={(cell) => navigateTo({ screen: "running", cell })}
-          onFinished={handleLiveFinished}
-        />
-      )}
-      {screen === "reader" && (
-        <ReaderView
+    <>
+      <nav aria-label="Audit" class="audit-nav">
+        {(
+          [
+            ["live", "Live"],
+            ["run", "Results"],
+            ["history", "History"],
+            ["configure", "New audit"],
+          ] as const
+        ).map(([target, label]) => (
+          <button
+            key={target}
+            type="button"
+            aria-current={target === view ? "page" : undefined}
+            onClick={() => {
+              if (target === view) return;
+              if (target === "run" && latest) return openResult(latest);
+              if (target === "live" && liveLink && active.length === 1) return openLive(liveLink);
+              navigate({ view: target, repo: null, run: null, cell: null });
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        <button type="button" class="ml-auto" onClick={toggleDark}>
+          {dark ? "Light" : "Dark"}
+        </button>
+      </nav>
+      <History nav={nav} index={index} error={error} openLive={openLive} openResult={openResult} />
+      {view === "configure" && (
+        <Setup
           runs={runs}
-          runsLoaded={runsLoaded}
-          selectedRun={selectedRun}
-          activeRun={liveRun}
-          selectedCellId={selectedCellId}
-          onSelectCell={(cell) => navigateTo({ screen: "reader", cell })}
-          onSelectRun={(run) => navigateTo({ screen: "reader", run, cell: null })}
-          onOpenLiveRun={() => navigateTo({ screen: "running", cell: null })}
-          onStartNewRun={() => navigateTo({ screen: discovery ? "configure" : "discovering", cell: null })}
+          launch={(r) => {
+            if (readUrlNav().view === "configure") openLive(r);
+          }}
         />
+      )}
+      {view === "live" && repo && run && (
+        <LiveRunView
+          key={`${repo}/${run}`}
+          repoSlug={repo}
+          runId={run}
+          controls={!!index}
+          selectedCellId={cell}
+          onSelectCell={select}
+          onRun={(id, done) => {
+            const current = readUrlNav();
+            if (current.view === "live" && current.repo === repo && current.run === run)
+              navigate({ ...current, view: done ? "run" : "live", run: id }, true);
+          }}
+        />
+      )}
+      {view === "run" &&
+        (result ? (
+          <ReaderView
+            key={`${result.repo}/${result.runId}`}
+            runs={runs.filter((r) => r.repo === result.repo)}
+            selectedRun={result}
+            selectedCellId={cell}
+            onSelectCell={select}
+            onSelectRun={openResult}
+          />
+        ) : (
+          <p role="status" class="max-w-5xl mx-auto p-4">
+            {!index
+              ? "Loading results…"
+              : run
+                ? `Result unavailable for ${run}. Checking again automatically.`
+                : "No completed audits."}
+          </p>
+        ))}
+    </>
+  );
+}
+function History({
+  nav,
+  index,
+  error,
+  openLive,
+  openResult,
+}: {
+  nav: UrlNavState;
+  index?: RunIndex;
+  error: string;
+  openLive: (r: LiveRunRef) => void;
+  openResult: (r: RunListEntry) => void;
+}) {
+  const { view, run } = nav;
+  const active = index?.activeRuns ?? [];
+  const runs = index?.runs ?? [];
+  const entries = (label: string, list: PendingRun[] = []) =>
+    list.map((r) => (
+      <button type="button" class="audit-row" key={r.streamUrl} onClick={() => openLive(r)}>
+        <strong>
+          {label} · {r.repoSlug}
+        </strong>
+        <span>{r.runId}</span>
+        <span>
+          {r.error || r.phase} {r.lastEventAt && shortDate(r.lastEventAt)}
+        </span>
+      </button>
+    ));
+  return (
+    <div class="max-w-6xl mx-auto px-4 lg:px-10 text-sm">
+      {error && <p role="alert">History unavailable. Retrying. {error}</p>}
+      {(view === "history" || view === "configure" || (view === "live" && !run)) && (
+        <>
+          {view !== "configure" && (
+            <h1 class="text-3xl font-semibold my-4">
+              {view === "history" ? "Audit history" : "Live audits"}
+            </h1>
+          )}
+          {entries("Running", active)}
+          {entries("Stalled", index?.stalledRuns)}
+          {view === "live" && index && !active.length && !index.stalledRuns?.length && (
+            <p>No live audits listed.</p>
+          )}
+          {view === "history" && (
+            <>
+              {entries("Failed", index?.failedRuns)}
+              {runs.map((r) => (
+                <button
+                  type="button"
+                  class="audit-row"
+                  key={`${r.repo}/${r.runId}`}
+                  onClick={() => openResult(r)}
+                >
+                  <strong>
+                    {r.repo} · {shortDate(r.at)}
+                  </strong>
+                  <span>
+                    {r.runId} · {r.sha.slice(0, 9)}
+                  </span>
+                  <span>
+                    {r.passing}/{r.counted} passing · {r.scoredScope?.areas.join(", ") || "Scope unavailable"}
+                  </span>
+                </button>
+              ))}
+              {index && !runs.length && <p>No completed audits.</p>}
+            </>
+          )}
+        </>
       )}
     </div>
   );

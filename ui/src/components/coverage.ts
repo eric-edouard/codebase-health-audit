@@ -1,0 +1,80 @@
+import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
+import type { AuditEvent, RunDetail } from "../../../src/shared/types";
+
+type Call = Extract<AuditEvent, { type: "checker.done" | "broad.done" | "scorer.done" }>;
+function failedCall(e: AuditEvent): e is Call {
+  return (e.type === "broad.done" || e.type === "scorer.done" || e.type === "checker.done") && e.ok === false;
+}
+function broadStatus({ scoreboard, events = [], broadMeta, broadRead }: RunDetail) {
+  const inherited = broadMeta?.carriedFromRunId;
+  const model = events.find((e) => e.type === "run.started")?.models ?? scoreboard?.models;
+  const failed = events.some((e) => e.type === "broad.done" && !e.ok);
+  const requested = model?.broad || events.some((e) => e.type === "broad.started" || e.type === "broad.done");
+  let label = model?.broad === null ? "off" : "unavailable";
+  if (requested) label = "requested but unavailable";
+  if (broadRead && !inherited) label = "available";
+  if (failed) label = "failed";
+  return {
+    broad: label + (inherited ? ` · inherited report from ${inherited}` : ""),
+    missingBroad: !!requested && label !== "available",
+  };
+}
+function checkerSummary(events: AuditEvent[]) {
+  let unruled = 0,
+    total = 0;
+  const reasons: string[] = [];
+  for (const e of events) {
+    if (e.type !== "checker.done") continue;
+    total += e.confirmed + e.refuted + e.unruled;
+    unruled += e.unruled;
+    if (e.unruled)
+      reasons.push(
+        e.key +
+          " · " +
+          e.unruled +
+          " unruled · " +
+          (e.error || (e.ok === false ? "checker failed" : "reason unknown")),
+      );
+  }
+  return { unruled, total, reasons };
+}
+
+export function coverage(detail: RunDetail) {
+  const { scoreboard, events = [] } = detail;
+  const missing = scoreboard?.criteria.filter((c) => c.grade === null).length;
+  const calls = events.filter(failedCall);
+  const failures = calls.map(
+    (e) => `${e.type === "broad.done" ? "Broad Read" : e.key} failed${e.error ? ` · ${e.error}` : ""}`,
+  );
+  const error = events.find((e) => e.type === "run.failed");
+  if (error) failures.push(error.error);
+  const unknownUsage = calls.some(
+    ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
+  );
+  const { broad, missingBroad } = broadStatus(detail);
+  const checker = checkerSummary(events);
+  const unresolved = events.find((e) => e.type === "run.done")?.unruled;
+  return {
+    missing,
+    failures,
+    unknownUsage,
+    broad,
+    checker,
+    unresolved,
+    incomplete:
+      !scoreboard || !!missing || !!failures.length || missingBroad || !!checker.unruled || !!unresolved,
+  };
+}
+
+export function missingReason(c: MergedCriterion) {
+  const unanswered = Object.keys(c.checks).filter((id) => c.checks[id] === null);
+  if (!unanswered.length) return "No grade recorded. Reason unknown.";
+  const disputed = unanswered.filter(
+    (id) => c.a?.answers[id] != null && c.b?.answers[id] != null && c.a.answers[id] !== c.b.answers[id],
+  );
+  return (
+    "Unresolved checks: " +
+    unanswered.join(", ") +
+    (disputed.length ? `. Scorers disagreed on ${disputed.join(", ")}` : ". Reason unknown.")
+  );
+}

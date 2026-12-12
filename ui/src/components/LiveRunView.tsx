@@ -1,25 +1,20 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Grade } from "../../../src/core/grades";
-import {
-  applyLiveEvent,
-  type CellLive,
-  initialLiveState,
-  type JobLive,
-} from "../../../src/shared/live-progress";
-import { formatCostUsd, formatTokens } from "../../../src/shared/policy";
-import type { AuditEvent } from "../../../src/shared/types";
+import { type CellLive, initialLiveState, type JobLive } from "../../../src/shared/live-progress";
+import { formatCostUsd, formatTokens, runLimitUrl } from "../../../src/shared/policy";
 import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
 import { LiveCellModal, liveStatusLabel, ScorerStatusPills } from "./LiveCellModal";
-import { LiveHeader, ProgressBar } from "./LiveHeader";
+import { duration, LiveHeader } from "./LiveHeader";
+import { followRun } from "./liveStream";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 
 interface LiveRunViewProps {
   repoSlug: string;
   runId: string;
-  streamUrl: string;
+  controls: boolean;
   selectedCellId: string | null;
   onSelectCell: (criterionId: string | null) => void;
-  onFinished: (resolvedRunId?: string) => void;
+  onRun: (id: string, done: boolean) => void;
 }
 
 /** Live cell tones; active/provisional cells use a moving shimmer overlay (::after) over their flat fill. */
@@ -215,7 +210,7 @@ function ActiveJobsSection({
   if (jobList.length === 0) return null;
   return (
     <section class="space-y-3">
-      <h2 class="section-label">Active Scorers & Checkers</h2>
+      <h2 class="section-label">Jobs</h2>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {jobList.map((j, i) => {
           const running = j.status === "running" || j.status === "retrying";
@@ -231,23 +226,26 @@ function ActiveJobsSection({
             >
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
-                  <div class="text-sm font-medium truncate">
+                  <div class="text-sm font-medium">
                     {j.key} <span class="text-xs font-normal text-[var(--fg-muted)]">({j.model})</span>
                   </div>
-                  <div class="text-xs text-[var(--fg-muted)] truncate">{j.detail}</div>
+                  <div class="text-xs text-[var(--fg-muted)]">{j.detail}</div>
                 </div>
                 <span
                   class={`text-xs font-mono shrink-0 text-stone-600 dark:text-stone-400 ${
-                    running ? "animate-breathe" : ""
+                    running ? "font-semibold" : ""
                   }`}
                 >
-                  {j.status}
+                  {j.status === "failed" ? "failed · usage unverified" : j.status}
                 </span>
               </div>
-              {running && j.startedAtMs && j.expectedMs && (
-                <ProgressBar elapsedMs={Math.max(0, nowMs - j.startedAtMs)} expectedMs={j.expectedMs} />
+              {running && j.startedAtMs && (
+                <p class="text-xs">
+                  Elapsed {duration(nowMs - j.startedAtMs)}{" "}
+                  {j.expectedMs && ` · Estimated ${duration(j.expectedMs)}`}
+                </p>
               )}
-              {!running && j.usage && (
+              {j.status === "done" && j.usage && (
                 <div class="text-[11px] font-mono text-[var(--fg-muted)]">
                   {formatTokens(j.usage.inputTokens)} in
                   {j.usage.cachedInputTokens > 0
@@ -303,65 +301,107 @@ function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string]
   );
 }
 
-function useLiveStream(streamUrl: string, onFinished: (resolvedRunId?: string) => void): LiveState {
-  const [live, setLive] = useState(initialLiveState);
-  const finishedRef = useRef(onFinished);
-  finishedRef.current = onFinished;
-  const resolvedIdRef = useRef<string | undefined>(undefined);
-
+function ProviderLimit({
+  state,
+  disabled,
+  url,
+  nowMs,
+}: {
+  state: LiveState["providers"][string];
+  disabled: boolean;
+  url: string;
+  nowMs: number;
+}) {
+  const [value, setValue] = useState("");
+  const [pending, setPending] = useState<number | null>();
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const { provider, requested, limit, backoffUntil } = state;
   useEffect(() => {
-    setLive(initialLiveState());
-    resolvedIdRef.current = undefined;
-    const es = new EventSource(streamUrl);
-    es.onmessage = (msg) => {
-      const ev = JSON.parse(msg.data) as AuditEvent;
-      if (ev.type === "run.started") resolvedIdRef.current = ev.runId;
-      setLive((prev) => applyLiveEvent(prev, ev));
-      if (ev.type === "run.done") {
-        es.close();
-        setTimeout(() => finishedRef.current(resolvedIdRef.current), 800);
-      } else if (ev.type === "run.failed") {
-        es.close();
-      }
-    };
-    es.onerror = () => {
-      setLive((prev) =>
-        prev.terminal
-          ? prev
-          : applyLiveEvent(prev, {
-              type: "run.failed",
-              at: new Date().toISOString(),
-              error: "Live stream unavailable (run missing or disconnected).",
-            }),
-      );
-      es.close();
-    };
-    return () => es.close();
-  }, [streamUrl]);
-
-  return live;
+    if (pending === requested) setPending(undefined);
+  }, [pending, requested]);
+  async function request(next: number | null) {
+    setSending(true);
+    setError("");
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, limit: next }),
+      });
+      if (response.status !== 202) throw Error((await response.json()).error || "Request refused");
+      setPending(next);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSending(false);
+    }
+  }
+  return (
+    <div class="audit-row">
+      <div>
+        <strong>{provider}</strong> · {state.active} active · {state.queued} queued
+        <p aria-live="polite">
+          Effective limit {limit ?? "unlimited"} {state.reason && `(${state.reason})`}
+          {backoffUntil && backoffUntil > nowMs ? ` · Paused for ${duration(backoffUntil - nowMs)}` : ""}
+          {" · "}Applied setting {requested ?? "auto"}{" "}
+          {pending !== undefined && ` · Requested ${pending ?? "auto"}, awaiting worker`}
+        </p>
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <fieldset disabled={disabled || sending} class="flex gap-2">
+        <input
+          aria-label={`${provider} maximum concurrent calls`}
+          type="number"
+          min="1"
+          placeholder="Limit"
+          class="w-20"
+          value={value}
+          onInput={(e) => setValue(e.currentTarget.value)}
+        />
+        <button
+          type="button"
+          disabled={!Number.isSafeInteger(Number(value)) || Number(value) < 1}
+          onClick={() => void request(Number(value))}
+        >
+          Apply
+        </button>
+        <button type="button" onClick={() => void request(null)}>
+          Auto
+        </button>
+      </fieldset>
+    </div>
+  );
 }
 
 export function LiveRunView({
   repoSlug,
   runId,
-  streamUrl,
+  controls,
   selectedCellId,
   onSelectCell,
-  onFinished,
+  onRun,
 }: LiveRunViewProps) {
-  const live = useLiveStream(streamUrl, onFinished);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [live, setLive] = useState(initialLiveState);
+  const [connection, setConnection] = useState("Connecting…");
+  const callback = useRef(onRun);
+  callback.current = onRun;
+  useEffect(
+    () => followRun(repoSlug, runId, setLive, setConnection, (id, done) => callback.current(id, done)),
+    [repoSlug, runId],
+  );
+  const [clock, setNowMs] = useState(() => Date.now());
   const [highlightedKeys, setHighlightedKeys] = useState<Set<string>>(() => new Set());
   const highlightTimerRef = useRef<number | null>(null);
 
+  useEffect(() => () => clearTimeout(highlightTimerRef.current ?? undefined), []);
   const focusJobs = (primaryKey: string, keys: string[]) => {
     onSelectCell(null);
     setHighlightedKeys(new Set(keys));
     if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
     highlightTimerRef.current = window.setTimeout(() => setHighlightedKeys(new Set()), 2600);
     requestAnimationFrame(() => {
-      document.getElementById(`job-${primaryKey}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById(`job-${primaryKey}`)?.scrollIntoView({ block: "center" });
     });
   };
 
@@ -371,44 +411,51 @@ export function LiveRunView({
     return () => clearInterval(id);
   }, [live.terminal]);
 
+  const nowMs = live.terminal && live.lastEventAt ? Date.parse(live.lastEventAt) : clock;
   const { tools, cells, jobs, eventLog } = live;
-  const cellList = Object.values(cells);
-  const areas = [...new Set(cellList.map((c) => c.area))];
-  const angles = [...new Set(cellList.map((c) => c.angle))];
   const toolList = Object.values(tools);
   const jobList = Object.values(jobs);
+  const current = jobList.filter((j) => j.status !== "done" || highlightedKeys.has(j.key));
+  const completed = jobList.filter((j) => j.status === "done" && !highlightedKeys.has(j.key));
+  const providers = Object.values(live.providers);
   const selectedCell = selectedCellId ? cells[selectedCellId] : undefined;
 
   return (
-    <div class="max-w-6xl mx-auto pt-3 pb-12 px-6 lg:px-10 space-y-6">
-      <LiveHeader repoSlug={repoSlug} runId={runId} live={live} nowMs={nowMs} />
-
-      {areas.length > 0 ? (
-        <LiveMatrixSection
-          areas={areas}
-          angles={angles}
-          cellList={cellList}
-          jobList={jobList}
-          models={live.models}
-          activeSlots={live.activeSlots}
-          chunksByArea={live.chunksByArea}
+    <div class="max-w-6xl mx-auto pt-3 pb-12 px-4 lg:px-10 space-y-6">
+      <LiveHeader repoSlug={repoSlug} runId={runId} live={live} nowMs={nowMs} connection={connection} />
+      {providers.map((state) => (
+        <ProviderLimit
+          key={state.provider}
+          state={state}
           nowMs={nowMs}
-          onSelectCell={onSelectCell}
-          onFocusJobs={focusJobs}
+          disabled={
+            !controls ||
+            connection !== "Connected" ||
+            runId === "latest" ||
+            !["scoring", "checking"].includes(live.phase)
+          }
+          url={runLimitUrl(repoSlug, runId)}
         />
-      ) : (
-        !live.runError && <MatrixSkeleton label="Connecting to live audit stream…" />
+      ))}
+      {!providers.length && (
+        <p class="muted text-sm">
+          Limits require a worker reporting provider queues during scoring or checking.
+        </p>
       )}
-
-      <ActiveJobsSection jobList={jobList} nowMs={nowMs} highlightedKeys={highlightedKeys} />
-
+      <ActiveJobsSection jobList={current} nowMs={nowMs} highlightedKeys={highlightedKeys} />
+      {completed.length > 0 && (
+        <details>
+          <summary>Completed jobs ({completed.length})</summary>
+          <ActiveJobsSection jobList={completed} nowMs={nowMs} highlightedKeys={highlightedKeys} />
+        </details>
+      )}
       <StaticToolsSection toolList={toolList} />
-
+      <Matrix live={live} nowMs={nowMs} onSelectCell={onSelectCell} focusJobs={focusJobs} />
       <details class="text-xs text-[var(--fg-muted)]">
-        <summary class="cursor-pointer select-none">Raw event stream ({eventLog.length} events)</summary>
+        <summary class="cursor-pointer select-none">Recent activity ({eventLog.length} events)</summary>
         <div class="mt-2 max-h-48 overflow-y-auto glass p-3 font-mono space-y-1">
           {eventLog.map((e, i) => (
-            <div key={`${e.at}-${i}`} class="truncate">
+            <div key={`${e.at}-${i}`} class="break-all">
               {e.at.slice(11, 19)} {e.type} {JSON.stringify(e)}
             </div>
           ))}
@@ -434,5 +481,70 @@ export function LiveRunView({
         />
       )}
     </div>
+  );
+}
+function Matrix({
+  live,
+  nowMs,
+  onSelectCell,
+  focusJobs,
+}: {
+  live: LiveState;
+  nowMs: number;
+  onSelectCell: LiveRunViewProps["onSelectCell"];
+  focusJobs: (primaryKey: string, keys: string[]) => void;
+}) {
+  const { cells, jobs } = live;
+  const jobList = Object.values(jobs);
+  const cellList = Object.values(cells);
+  const areas = [...new Set(cellList.map((c) => c.area))];
+  const angles = [...new Set(cellList.map((c) => c.angle))];
+  return (
+    <details>
+      <summary>Live matrix ({cellList.length})</summary>
+      <p class="muted text-sm">
+        ··· scoring · ⇄ checking · ✓ scored · ! failed · faded grades are provisional
+      </p>
+      <div class="md:hidden">
+        {cellList.map((c) => (
+          <button
+            type="button"
+            key={c.criterionId}
+            class="audit-row"
+            onClick={() => onSelectCell(c.criterionId)}
+          >
+            {c.area} / {c.angle}{" "}
+            <strong>
+              {c.grade ??
+                liveStatusLabel(
+                  c,
+                  jobsOfArea(jobList, c.area),
+                  live.chunksByArea[c.area] ?? 1,
+                  live.models,
+                  live.activeSlots,
+                )}
+            </strong>
+          </button>
+        ))}
+      </div>
+      <div class="hidden md:block">
+        {areas.length > 0 ? (
+          <LiveMatrixSection
+            areas={areas}
+            angles={angles}
+            cellList={cellList}
+            jobList={jobList}
+            models={live.models}
+            activeSlots={live.activeSlots}
+            chunksByArea={live.chunksByArea}
+            nowMs={nowMs}
+            onSelectCell={onSelectCell}
+            onFocusJobs={focusJobs}
+          />
+        ) : (
+          !live.runError && <MatrixSkeleton label="Waiting for checks…" />
+        )}
+      </div>
+    </details>
   );
 }

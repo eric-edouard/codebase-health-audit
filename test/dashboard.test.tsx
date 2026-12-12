@@ -1,0 +1,123 @@
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { initialLiveState } from "../src/shared/live-progress";
+import type { RunDetail } from "../src/shared/types";
+import { coverage, missingReason } from "../ui/src/components/coverage";
+import { followRun } from "../ui/src/components/liveStream";
+import { scopeSummary } from "../ui/src/components/scope";
+
+test("scope counts intersections without blocking auto-map", () => {
+  const map = {
+    hasMap: true,
+    criteria: [
+      { area: "app", angle: "ui" },
+      { area: "db", angle: "data" },
+    ],
+  };
+  expect(scopeSummary(map, ["app"], ["ui"])).toBe(1);
+  expect(scopeSummary(map, ["app"], ["data"])).toBe(0);
+  expect(scopeSummary(map, [], ["ui"])).toBe(0);
+  expect(scopeSummary({ hasMap: false }, [], [])).toBeUndefined();
+});
+
+test("completion with missing assessments, unruled claims and failed slots remains incomplete", () => {
+  const missing = {
+    grade: null,
+    checks: { guard: null },
+    a: { answers: { guard: false } },
+    b: { answers: { guard: true } },
+  };
+  const detail = {
+    scoreboard: { criteria: [missing, { grade: "A" }], models: { broad: "fixture" } },
+    events: [
+      {
+        type: "scorer.done",
+        key: "api:a",
+        ok: false,
+        error: "no output",
+        usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0 },
+      },
+      { type: "checker.done", key: "batch", unruled: 3, confirmed: 1, refuted: 2 },
+      { type: "broad.done", ok: false, error: "timeout" },
+      { type: "run.done", unruled: 2 },
+    ],
+  } as unknown as RunDetail;
+  const result = coverage(detail);
+  expect(result).toMatchObject({
+    incomplete: true,
+    missing: 1,
+    unknownUsage: true,
+    broad: "failed",
+    checker: { unruled: 3, total: 6 },
+    unresolved: 2,
+  });
+  expect(result.failures).toEqual(["api:a failed · no output", "Broad Read failed · timeout"]);
+  expect(result.checker.reasons[0]).toContain("reason unknown");
+  assert(detail.scoreboard?.criteria[0] && detail.scoreboard.models);
+  expect(missingReason(detail.scoreboard.criteria[0])).toContain("disagreed on guard");
+  detail.events = [];
+  expect(coverage(detail).broad).toBe("requested but unavailable");
+  detail.scoreboard.models.broad = null;
+  expect(coverage(detail).broad).toBe("off");
+  detail.broadMeta = { carriedFromRunId: "earlier", freshCount: 1, totalCount: 2 };
+  expect(coverage(detail).broad).toContain("inherited report from earlier");
+});
+
+test("replay starts from zero, pins latest, ignores bad lines and stale callbacks", async () => {
+  const streams: Stream[] = [];
+  class Stream {
+    onmessage?: (message: { data: string }) => void;
+    onerror?: () => void;
+    constructor(public url: string) {
+      streams.push(this);
+    }
+    send(event: object) {
+      this.onmessage?.({ data: JSON.stringify({ ...event, at: new Date().toISOString() }) });
+    }
+    close() {}
+  }
+  const original = globalThis.EventSource;
+  Object.assign(globalThis, { EventSource: Stream });
+  const targets: string[] = [];
+  let state = initialLiveState();
+  const stop = followRun(
+    "sandbox",
+    "latest",
+    (s) => {
+      state = s;
+    },
+    () => {},
+    (id, done) => targets.push(id + done),
+  );
+  try {
+    const first = streams[0];
+    assert(first);
+    first.onmessage?.({ data: "{" });
+    first.send({ type: "run.failed" });
+    first.send({ type: "run.started", repo: "sandbox", sha: "a", commitUrl: null, areas: [], runId: "one" });
+    const job = {
+      type: "scorer.done",
+      key: "a",
+      ok: true,
+      durationMs: 1,
+      usage: { inputTokens: 5, outputTokens: 2, cacheWriteTokens: 0, cachedInputTokens: 0, costUsd: 1 },
+    };
+    first.send(job);
+    first.onerror?.();
+    expect(state.terminal).toBeNull();
+    await Bun.sleep(1100);
+    const second = streams[1];
+    assert(second);
+    expect(second.url).toEndWith("/one/stream");
+    first.send({ type: "run.failed", error: "late" });
+    second.send(job);
+    expect(state.usage?.inputTokens).toBe(5);
+    second.send({ type: "run.done", passing: 1, counted: 1, unruled: 0 });
+    second.send({ type: "run.failed", error: "late" });
+    expect(targets).toEqual(["onefalse", "onetrue"]);
+    expect(state.terminal).toBe("done");
+  } finally {
+    stop();
+    Object.assign(globalThis, { EventSource: original });
+  }
+});

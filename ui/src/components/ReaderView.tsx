@@ -6,20 +6,17 @@ import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared
 import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
+import { coverage, missingReason } from "./coverage";
 import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
 import { RunTimeline } from "./RunTimeline";
 import { useRunDetail } from "./runDetailCache";
 
 interface ReaderViewProps {
   runs: RunListEntry[];
-  runsLoaded: boolean;
-  selectedRun: RunListEntry | null;
-  activeRun: { runId: string; repoSlug: string } | null;
+  selectedRun: RunListEntry;
   selectedCellId: string | null;
   onSelectCell: (criterionId: string | null) => void;
   onSelectRun: (run: RunListEntry) => void;
-  onOpenLiveRun: () => void;
-  onStartNewRun: () => void;
 }
 
 function ReaderCellPreview({ c, models }: { c: MergedCriterion; models?: StoredScoreboard["models"] }) {
@@ -255,138 +252,101 @@ function GraphifyButton() {
 /** Run history as a score line: one dot per run of this repo, height = passing share, click to open. */
 function ReaderHeader({
   runs,
-  runsLoaded,
   selectedRun,
-  activeRun,
-  comparison,
   onSelectRun,
-  onPreviewRun,
-  onOpenLiveRun,
-  onStartNewRun,
-}: {
-  runs: RunListEntry[];
-  runsLoaded: boolean;
-  selectedRun: RunListEntry | null;
-  activeRun: { runId: string; repoSlug: string } | null;
-  comparison: RunComparison | null;
-  onSelectRun: (run: RunListEntry) => void;
-  onPreviewRun: (run: RunListEntry | null) => void;
-  onOpenLiveRun: () => void;
-  onStartNewRun: () => void;
+  comparison,
+  unknownUsage,
+}: Pick<ReaderViewProps, "runs" | "selectedRun" | "onSelectRun"> & {
+  comparison?: RunComparison;
+  unknownUsage: boolean;
 }) {
   const usage = selectedRun?.usage?.total;
   return (
     <header class="space-y-6">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="space-y-2 animate-enter">
-          <div class="section-label">{selectedRun ? selectedRun.repo : "Codebase Health"}</div>
+          <div class="section-label">{selectedRun.repo}</div>
           <h1
             style={{ viewTransitionName: "hero" }}
             class="text-4xl sm:text-5xl font-semibold tracking-[-0.035em] tabular-nums"
           >
-            {selectedRun ? (
-              <>
-                {selectedRun.passing}
-                <span class="text-stone-400 dark:text-stone-600 font-normal"> / {selectedRun.counted}</span>
-                <span class="ml-3 text-lg font-medium tracking-normal text-[var(--fg-muted)]">passing</span>
-              </>
-            ) : runsLoaded ? (
-              "No runs yet"
-            ) : (
-              "Loading runs…"
-            )}
+            {selectedRun.passing}
+            <span class="text-stone-400 dark:text-stone-600 font-normal"> / {selectedRun.counted}</span>
+            <span class="ml-3 text-lg font-medium tracking-normal text-[var(--fg-muted)]">passing</span>
           </h1>
-          {selectedRun && (
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--fg-muted)] tabular-nums">
-              {selectedRun.commitUrl ? (
-                <a
-                  href={selectedRun.commitUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  class="font-mono text-[var(--fg)] underline decoration-stone-300 dark:decoration-stone-600 underline-offset-4 hover:decoration-current"
-                >
-                  {selectedRun.sha.slice(0, 9)}
-                </a>
-              ) : (
-                <span class="font-mono">{selectedRun.sha.slice(0, 9)}</span>
-              )}
-              <span>{shortDate(selectedRun.at)}</span>
-              {comparison && (
-                <span
-                  class={
-                    comparison.passingDelta >= 0
-                      ? "text-good-600 dark:text-good-300"
-                      : "text-bad-600 dark:text-bad-300"
-                  }
-                >
-                  {comparison.passingDelta >= 0 ? `+${comparison.passingDelta}` : comparison.passingDelta} vs
-                  previous run ({comparison.improved.length} ↑ · {comparison.regressed.length} ↓)
-                </span>
-              )}
-              {usage && (
-                <span
-                  title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
-                >
-                  {formatTokens(usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens)} in ·{" "}
-                  {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
-                </span>
-              )}
-            </div>
-          )}
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--fg-muted)] tabular-nums">
+            {selectedRun.commitUrl ? (
+              <a
+                href={selectedRun.commitUrl}
+                target="_blank"
+                rel="noreferrer"
+                class="font-mono text-[var(--fg)] underline decoration-stone-300 dark:decoration-stone-600 underline-offset-4 hover:decoration-current"
+              >
+                {selectedRun.sha.slice(0, 9)}
+              </a>
+            ) : (
+              <span class="font-mono">{selectedRun.sha.slice(0, 9)}</span>
+            )}
+            <span>{shortDate(selectedRun.at)}</span>
+            {comparison && (
+              <span
+                class={
+                  comparison.passingDelta >= 0
+                    ? "text-good-600 dark:text-good-300"
+                    : "text-bad-600 dark:text-bad-300"
+                }
+              >
+                {comparison.passingDelta >= 0 ? `+${comparison.passingDelta}` : comparison.passingDelta} vs
+                baseline ({comparison.improved.length} ↑ · {comparison.regressed.length} ↓)
+              </span>
+            )}
+            {usage && !unknownUsage && (
+              <span
+                title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
+              >
+                {formatTokens(usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens)} in ·{" "}
+                {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
+              </span>
+            )}
+          </div>
         </div>
         <div class="flex items-center gap-2 animate-enter" style={{ "--i": 1 }}>
-          {activeRun && (
-            <button
-              type="button"
-              onClick={onOpenLiveRun}
-              class="bg-live-500/12 text-live-700 dark:text-live-300 px-4 py-2 text-sm font-medium flex items-center gap-2 hover:bg-live-500/20 transition"
-            >
-              <span class="w-1.5 h-1.5 bg-live-500 animate-pulse" />
-              Live · {activeRun.runId.slice(0, 16)}
-            </button>
-          )}
           <GraphifyButton />
-          <button
-            type="button"
-            onClick={onStartNewRun}
-            class="bg-live-600 hover:bg-live-700 text-[var(--surface)] px-4 py-2 text-sm font-medium active:scale-[0.98] transition"
-          >
-            New Audit
-          </button>
         </div>
       </div>
-      {selectedRun && (
-        <RunTimeline
-          runs={runs}
-          selectedRun={selectedRun}
-          onSelectRun={onSelectRun}
-          onPreviewRun={onPreviewRun}
-        />
-      )}
+      <RunTimeline runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />
     </header>
+  );
+}
+
+function metadata(r: RunListEntry) {
+  const scope = r.scoredScope;
+  return (
+    <p class="text-sm muted">
+      {shortDate(r.at)} · {r.sha.slice(0, 9)} ·{" "}
+      {scope ? `${scope.areas.join(", ")} / ${scope.angles.join(", ")}` : "Scope unavailable"} ·{" "}
+      {r.models ? Object.values(r.models).filter(Boolean).join(", ") || "No models" : "Models unavailable"}
+    </p>
   );
 }
 
 export function ReaderView({
   runs,
-  runsLoaded,
   selectedRun,
-  activeRun,
   selectedCellId,
   onSelectCell,
   onSelectRun,
-  onOpenLiveRun,
-  onStartNewRun,
 }: ReaderViewProps) {
-  const [previewRun, setPreviewRun] = useState<RunListEntry | null>(null);
-  const shownRun = previewRun ?? selectedRun;
-  const { detail, comparison, loading, loadError } = useRunDetail(shownRun, runs);
+  const [base, setBase] = useState(
+    () => runs[runs.findIndex((r) => r.runId === selectedRun.runId) + 1]?.runId ?? "",
+  );
+
+  const { detail, comparison, loading, loadError, compareError } = useRunDetail(selectedRun, base);
+  const report = detail && coverage(detail);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const criteria = detail?.scoreboard?.criteria ?? [];
-  const activeCriterion: MergedCriterion | null = selectedCellId
-    ? (criteria.find((c) => c.id === selectedCellId) ?? null)
-    : null;
+  const activeCriterion = criteria.find((c) => c.id === selectedCellId);
   const areas = [...new Set(criteria.map((c) => c.area))];
   const angles = [...new Set(criteria.map((c) => c.angle))];
   const packets = detail?.scoreboard?.fixPackets ?? [];
@@ -397,59 +357,67 @@ export function ReaderView({
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const jumpToRun = (runId: string) => {
-    const target = runs.find((r) => r.runId === runId);
-    if (target) {
-      onSelectCell(null);
-      onSelectRun(target);
-    }
+  const jumpToRun = (id: string) => {
+    const target = runs.find((r) => r.runId === id);
+    if (target) onSelectRun(target);
   };
 
   return (
-    <div class="max-w-6xl mx-auto pt-4 pb-12 px-6 lg:px-10 space-y-10">
+    <div class="max-w-6xl mx-auto pt-4 pb-12 px-4 lg:px-10 space-y-6">
       <ReaderHeader
         runs={runs}
-        runsLoaded={runsLoaded}
-        selectedRun={shownRun}
-        activeRun={activeRun}
+        selectedRun={selectedRun}
         comparison={comparison}
+        unknownUsage={!report || report.unknownUsage}
         onSelectRun={onSelectRun}
-        onPreviewRun={setPreviewRun}
-        onOpenLiveRun={onOpenLiveRun}
-        onStartNewRun={onStartNewRun}
       />
-
+      {report && <Coverage report={report} total={criteria.length} />}
+      <Compare
+        runs={runs}
+        selectedRun={selectedRun}
+        base={base}
+        setBase={setBase}
+        jumpToRun={jumpToRun}
+        compareError={compareError}
+      />
       {loadError && (
         <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs">
           Failed to load run details: {loadError}
         </div>
       )}
 
-      {(loading || !runsLoaded) && !detail && <MatrixSkeleton label="Loading audit matrix…" />}
+      {loading && <MatrixSkeleton label="Loading audit matrix…" />}
 
+      {selectedCellId && detail && !activeCriterion && (
+        <p role="alert">Check {selectedCellId} unavailable for this run.</p>
+      )}
+      {criteria.length > 0 && (
+        <Checks criteria={criteria} comparison={comparison} onSelectCell={onSelectCell} />
+      )}
+      {packets.length > 0 && (
+        <FixBatchesSection packets={packets} copiedId={copiedId} onCopy={(p) => void copyPacket(p)} />
+      )}
       {areas.length > 0 && (
-        <HealthMatrixTable
-          areas={areas}
-          angles={angles}
-          criteria={criteria}
-          models={detail?.scoreboard?.models}
-          onSelectCell={onSelectCell}
-        />
+        <div class="hidden md:block">
+          <HealthMatrixTable
+            areas={areas}
+            angles={angles}
+            criteria={criteria}
+            models={detail?.scoreboard?.models}
+            onSelectCell={onSelectCell}
+          />
+        </div>
       )}
 
       {detail?.broadRead && (
         <BroadReadSection
           broadRead={detail.broadRead}
           broadMeta={detail.broadMeta}
-          currentRunId={shownRun?.runId}
+          currentRunId={selectedRun.runId}
           runs={runs}
           onJumpToRun={jumpToRun}
           markers={detail.staticDossier?.markers ?? []}
         />
-      )}
-
-      {packets.length > 0 && (
-        <FixBatchesSection packets={packets} copiedId={copiedId} onCopy={(p) => void copyPacket(p)} />
       )}
 
       {detail?.staticDossier && <StaticSummarySection dossier={detail.staticDossier} />}
@@ -458,7 +426,7 @@ export function ReaderView({
         <CellModal
           criterion={activeCriterion}
           models={detail?.scoreboard?.models}
-          currentRunId={shownRun?.runId}
+          currentRunId={selectedRun.runId}
           runs={runs}
           onJumpToRun={jumpToRun}
           staticFindings={(detail?.staticDossier?.findings ?? []).filter(
@@ -468,5 +436,160 @@ export function ReaderView({
         />
       )}
     </div>
+  );
+}
+function gradeRank(grade: MergedCriterion["grade"]) {
+  return !grade ? 1 : grade > "B" ? 2 : 3;
+}
+function checkRow(c: MergedCriterion, comparison?: RunComparison) {
+  const regression = comparison?.regressed.find((d) => d.id === c.id);
+  const delta = regression ?? comparison?.improved.find((d) => d.id === c.id);
+  const change = regression
+    ? "Regressed"
+    : delta
+      ? "Improved"
+      : comparison
+        ? "No reported change"
+        : "No comparison";
+  const values = [
+    c.grade ?? "Missing",
+    c.area,
+    change,
+    c.stale ? "Stale" : c.trend === "carried" ? "Carried" : "Fresh",
+  ];
+  return { c, values, delta, rank: regression ? 0 : gradeRank(c.grade) };
+}
+function Checks({
+  criteria,
+  comparison,
+  onSelectCell,
+}: {
+  criteria: MergedCriterion[];
+  comparison?: RunComparison;
+  onSelectCell: ReaderViewProps["onSelectCell"];
+}) {
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const rows = criteria.map((c) => checkRow(c, comparison));
+  const shown = rows
+    .filter((r) =>
+      ["Grade", "Area", "Change", "Freshness"].every((k, i) => !filters[k] || filters[k] === r.values[i]),
+    )
+    .sort((a, b) => a.rank - b.rank);
+  return (
+    <section class="space-y-3">
+      <h2 class="text-xl font-semibold">Checks and evidence</h2>
+      <p class="text-sm muted">A and B pass. C to E need work. Missing means no grade.</p>
+      <div class="flex flex-wrap gap-2">
+        {["Grade", "Area", "Change", "Freshness"].map((label, i) => (
+          <select
+            key={label}
+            aria-label={label}
+            value={filters[label] ?? ""}
+            onChange={(e) => setFilters({ ...filters, [label]: e.currentTarget.value })}
+          >
+            <option value="">{label} · All</option>
+            {[...new Set(rows.map((r) => r.values[i]))].map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        ))}
+      </div>
+      <p role="status">{shown.length} matching checks</p>
+      <div class="max-h-96 overflow-auto">
+        {shown.map(({ c, values, delta }) => (
+          <button type="button" key={c.id} class="audit-row" onClick={() => onSelectCell(c.id)}>
+            <strong>
+              {c.area} / {c.angle}
+            </strong>
+            <span>
+              {delta ? `${delta.from} → ` : ""}
+              {values[0]} · {values[2]} · {values[3]}
+            </span>
+            <span class="basis-full text-sm muted">
+              {c.grade ? (c.failingClauses[0]?.ask ?? c.question) : missingReason(c)}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+function Coverage({ report, total }: { report: ReturnType<typeof coverage>; total: number }) {
+  return (
+    <section role="status" class="glass p-4 space-y-1">
+      <h2 class="text-lg font-semibold">
+        {report.incomplete ? "Incomplete audit" : "Assessment coverage"} · {report.missing ?? "Unknown"} of{" "}
+        {total} ungraded
+      </h2>
+      <p>Broad Read {report.broad}</p>
+      {!!report.unresolved && <p>{report.unresolved} unresolved checks at settlement</p>}
+      {report.checker.total > 0 && (
+        <details>
+          <summary>
+            Checker claims without a ruling · {report.checker.unruled}/{report.checker.total}
+          </summary>
+          {report.checker.reasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+        </details>
+      )}
+      {report.failures.map((failure, i) => (
+        <p key={failure + i} class="text-bad-700 dark:text-bad-300">
+          {failure}
+        </p>
+      ))}
+      {report.unknownUsage && <p>Usage unknown for failed calls. Recorded totals are incomplete.</p>}
+    </section>
+  );
+}
+function Compare({
+  runs,
+  selectedRun,
+  base,
+  setBase,
+  jumpToRun,
+  compareError,
+}: Pick<ReaderViewProps, "runs" | "selectedRun"> & {
+  base: string;
+  setBase: (id: string) => void;
+  jumpToRun: (id: string) => void;
+  compareError?: string;
+}) {
+  const baseline = runs.find((r) => r.runId === base);
+  const option = (r: RunListEntry) => (
+    <option key={r.runId} value={r.runId}>
+      {r.runId}
+    </option>
+  );
+  return (
+    <section class="space-y-2">
+      <label>
+        Result{" "}
+        <select
+          value={selectedRun.runId}
+          onChange={(e) => {
+            jumpToRun(e.currentTarget.value);
+          }}
+        >
+          {runs.map(option)}
+        </select>
+      </label>
+      {metadata(selectedRun)}
+      {runs.length > 1 && (
+        <>
+          <label>
+            Compare with{" "}
+            <select value={base} onChange={(e) => setBase(e.currentTarget.value)}>
+              <option value="">No comparison</option>
+              {runs.filter((r) => r.runId !== selectedRun.runId).map(option)}
+            </select>
+          </label>
+          {baseline && metadata(baseline)}
+          {compareError && <p role="alert">Comparison unavailable. {compareError}</p>}
+        </>
+      )}
+    </section>
   );
 }

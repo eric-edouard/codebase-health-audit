@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { shouldIncludeBroadByDefault, suitabilityWarnings } from "../../../src/shared/policy";
 import type { DiscoveryPayload, RunListEntry } from "../../../src/shared/types";
 import { ModelPicker } from "./ModelPicker";
+import { scopeSummary } from "./scope";
 
 interface ConfigureViewProps {
   discovery: DiscoveryPayload;
@@ -73,7 +74,7 @@ function ScopeSection({
   if (allAreas.length === 0) return null;
   return (
     <div class="space-y-3 pt-1">
-      {latestRepoRun && (
+      {
         <div class="flex flex-wrap items-center gap-1.5 text-xs">
           <span class="text-[var(--fg-muted)] mr-1">
             Scope{scopeSource === "last" ? " · from last run" : ""}:
@@ -85,7 +86,7 @@ function ScopeSection({
           >
             All
           </button>
-          {latestRepoRun.scoredScope && latestRepoRun.scoredScope.areas.length > 0 && (
+          {latestRepoRun?.scoredScope && latestRepoRun.scoredScope.areas.length > 0 && (
             <button
               type="button"
               onClick={() =>
@@ -100,7 +101,7 @@ function ScopeSection({
               Last run
             </button>
           )}
-          {latestRepoRun.nonAScope && latestRepoRun.nonAScope.areas.length > 0 && (
+          {latestRepoRun?.nonAScope && latestRepoRun.nonAScope.areas.length > 0 && (
             <button
               type="button"
               onClick={() =>
@@ -112,11 +113,11 @@ function ScopeSection({
               }
               class="bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 hover:bg-warn-500/25"
             >
-              Non-A cells
+              Areas and angles with non-A grades
             </button>
           )}
         </div>
-      )}
+      }
       <ScopeChips label="Areas" all={allAreas} selected={selectedAreas} onToggle={onToggleArea} />
       {allAngles.length > 0 && (
         <ScopeChips label="Angles" all={allAngles} selected={selectedAngles} onToggle={onToggleAngle} />
@@ -210,7 +211,7 @@ function ModelSection({
   if (!editingModels) {
     return (
       <div class="space-y-2">
-        <div class="glass p-5 flex items-center justify-between gap-4">
+        <div class="glass p-5 flex flex-wrap items-center justify-between gap-4">
           <div class="space-y-1 min-w-0">
             <div class="section-label">
               Models · {modelsSource === "last" ? "from last run" : "recommended"}
@@ -228,12 +229,19 @@ function ModelSection({
                   <span
                     key={slot}
                     style={{ "--i": i }}
-                    class="animate-enter inline-flex items-center gap-1.5 bg-live-500/10 text-live-700 dark:text-live-300 pl-1 pr-3 py-1 text-xs font-medium"
+                    class="animate-enter inline-flex flex-wrap items-center gap-1.5 bg-live-500/10 text-live-700 dark:text-live-300 pl-1 pr-3 py-1 text-xs font-medium"
                   >
                     <span class="bg-live-500 text-[var(--surface)] px-1.5 py-px text-[10px] font-semibold">
                       {slot}
                     </span>
-                    {m.split("::").pop()}
+                    {m}{" "}
+                    {discovery.models
+                      .filter((x) => x.id === m)
+                      .map((x) => (
+                        <span key={x.id}>
+                          {x.contextWindow.toLocaleString()} context · {x.defaultEffort} effort
+                        </span>
+                      ))}
                   </span>
                 ))}
               {!scorerA && !scorerB && <span class="text-sm">None selected</span>}
@@ -281,15 +289,17 @@ function ModelSection({
         recommendedId={discovery.recommended?.scorerB.model.id ?? null}
         onChange={onScorerB}
       />
-      <ModelPicker
-        id="model-broad"
-        label="Broad Read (Top Tier)"
-        value={broadModel}
-        purpose="broad"
-        providers={discovery.providers}
-        recommendedId={discovery.recommended?.broad?.model.id ?? null}
-        onChange={onBroad}
-      />
+      {includeBroad && (
+        <ModelPicker
+          id="model-broad"
+          label="Broad Read (Top Tier)"
+          value={broadModel}
+          purpose="broad"
+          providers={discovery.providers}
+          recommendedId={discovery.recommended?.broad?.model.id ?? null}
+          onChange={onBroad}
+        />
+      )}
       {warningList}
     </div>
   );
@@ -335,7 +345,7 @@ function useConfigureForm(discovery: DiscoveryPayload, latestRepoRun: RunListEnt
   const [selectedAngles, setSelectedAngles] = useState<string[]>(discovery.angles ?? []);
   const [scopeSource, setScopeSource] = useState<"all" | "last" | "non-a" | "custom">("all");
   const [prefilledRunId, setPrefilledRunId] = useState<string | null>(null);
-  const [includeBroad, setIncludeBroad] = useState(true);
+  const [includeBroad, setIncludeBroad] = useState(!!broadModel);
   const [broadTouched, setBroadTouched] = useState(false);
   const [staticOnly, setStaticOnly] = useState(false);
 
@@ -345,11 +355,11 @@ function useConfigureForm(discovery: DiscoveryPayload, latestRepoRun: RunListEnt
   );
 
   useEffect(() => {
-    if (!broadTouched) setIncludeBroad(shouldIncludeBroadByDefault(isPartial));
-  }, [isPartial, broadTouched]);
+    if (!broadTouched) setIncludeBroad(!!broadModel && shouldIncludeBroadByDefault(isPartial));
+  }, [isPartial, broadTouched, broadModel]);
 
   useEffect(() => {
-    if (!latestRepoRun || prefilledRunId === latestRepoRun.runId) return;
+    if (!latestRepoRun || prefilledRunId) return;
     setPrefilledRunId(latestRepoRun.runId);
     const { models, partialScope } = computePrefill(discovery, latestRepoRun);
     if (models) {
@@ -390,6 +400,29 @@ function useConfigureForm(discovery: DiscoveryPayload, latestRepoRun: RunListEnt
   };
 }
 
+function Workload({
+  form,
+  count,
+  blocked,
+}: {
+  form: ReturnType<typeof useConfigureForm>;
+  count: ReturnType<typeof scopeSummary>;
+  blocked: boolean;
+}) {
+  return (
+    <div role="status">
+      {form.staticOnly ? "Static" : form.isPartial ? "Targeted" : "Full"} audit ·{" "}
+      {count === undefined ? "Scope determined at launch" : `${count} matching criteria`}
+      {blocked && (
+        <p>
+          {count === 0
+            ? "Select an area and angle with matching checks."
+            : "Select the required models or use static only."}
+        </p>
+      )}
+    </div>
+  );
+}
 export function ConfigureView({ discovery, latestRepoRun, onLaunched }: ConfigureViewProps) {
   const f = useConfigureForm(discovery, latestRepoRun);
   const [launching, setLaunching] = useState(false);
@@ -403,7 +436,11 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
         f.includeBroad ? discovery.models.find((m) => m.id === f.broadModel) : null,
       );
 
+  const count = scopeSummary(discovery, f.selectedAreas, f.selectedAngles);
+  const blocked =
+    count === 0 || (!f.staticOnly && (!f.scorerA || !f.scorerB || (f.includeBroad && !f.broadModel)));
   const startAudit = async () => {
+    if (blocked || launching) return;
     setLaunching(true);
     setError(null);
     try {
@@ -419,7 +456,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
   };
 
   return (
-    <main class="max-w-xl mx-auto min-h-screen flex flex-col justify-center px-6 py-16 space-y-8">
+    <main class="max-w-3xl mx-auto px-4 py-6 space-y-5">
       <div class="space-y-3 animate-enter">
         <div style={{ viewTransitionName: "eyebrow" }} class="section-label">
           {discovery.repoSlug}
@@ -428,8 +465,8 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
           Configure Audit
         </h1>
         <p class="text-sm text-[var(--fg-muted)]">
-          {discovery.models.length} local model(s) detected across{" "}
-          {discovery.providers.filter((p) => p.installed).length} installed harness(es).
+          Local models · {discovery.models.length} · Installed providers ·{" "}
+          {discovery.providers.filter((p) => p.installed).length}
         </p>
       </div>
       <div class="space-y-5 animate-enter" style={{ "--i": 1 }}>
@@ -440,7 +477,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             onChange={(e) => f.setStaticOnly((e.target as HTMLInputElement).checked)}
             class=""
           />
-          <span>Static engine only (0 LLM tokens — linters + import graph)</span>
+          <span>Static only (linters and import graph)</span>
         </label>
         {!f.staticOnly && (
           <label class="flex items-center gap-3 text-sm cursor-pointer">
@@ -485,8 +522,8 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
           selectedAngles={f.selectedAngles}
           onPreset={(src, a, g) => {
             f.setScopeSource(src);
-            f.setSelectedAreas(a);
-            f.setSelectedAngles(g);
+            f.setSelectedAreas(a.filter((x) => discovery.areas?.includes(x)));
+            f.setSelectedAngles(g.filter((x) => discovery.angles?.includes(x)));
           }}
           onToggleArea={(a) => {
             f.setScopeSource("custom");
@@ -497,11 +534,12 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             f.setSelectedAngles((p) => toggleItem(p, g));
           }}
         />
+        <Workload form={f} count={count} blocked={blocked} />
         {error && <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-xs">{error}</div>}
       </div>
       <button
         type="button"
-        disabled={launching}
+        disabled={launching || blocked}
         onClick={() => void startAudit()}
         style={{ "--i": 2 }}
         class="animate-enter group w-full bg-live-600 hover:bg-live-700 text-[var(--surface)] py-5 text-base font-semibold flex items-center justify-center gap-3 hover: active:translate-y-0 active:scale-[0.99] disabled:opacity-60 transition duration-300"

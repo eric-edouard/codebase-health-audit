@@ -46,7 +46,21 @@ function run(cwd: string, ...cmd: string[]) {
 }
 function setup() {
   const archive = join(root, "old.tar");
-  run(process.cwd(), "git", "archive", "94aa620", "-o", archive);
+  const explicit = process.argv[2];
+  if (explicit) assert(/^[a-f0-9]{7,40}$/i.test(explicit), "Expected a commit SHA");
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(["git", ...args]);
+    assert.equal(result.exitCode, 0, result.stderr.toString());
+    return result.stdout.toString().trim();
+  };
+  const base = explicit ?? git("merge-base", "origin/main", "HEAD");
+  const ref =
+    !explicit && base === git("rev-parse", "HEAD") && !git("status", "--porcelain", "--", "ui", "src")
+      ? `${base}^1`
+      : base;
+  const previous = git("rev-parse", "--verify", `${ref}^{commit}`);
+  console.log("Upgrade from", previous);
+  run(process.cwd(), "git", "archive", previous, "-o", archive);
   run(root, "tar", "xf", archive);
   symlinkSync(join(process.cwd(), "node_modules"), join(root, "node_modules"));
   run(root, bun, "run", "ui:build");

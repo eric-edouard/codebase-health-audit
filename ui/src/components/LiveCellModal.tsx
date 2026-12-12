@@ -7,7 +7,7 @@ import {
 } from "../../../src/shared/live-progress";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseTextClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
-import { ProgressBar } from "./LiveHeader";
+import { duration } from "./LiveHeader";
 
 interface SlotSummary {
   slot: "a" | "b";
@@ -92,9 +92,6 @@ export function ScorerStatusPills({
         const clickable = s.jobs.length > 0;
         const active = s.runningJob;
         const finished = s.doneCount + s.failedCount;
-        const showBar =
-          Boolean(active) || (s.expectedChunks > 1 && finished > 0 && finished < s.expectedChunks);
-        const ratio = s.expectedChunks > 1 ? finished / s.expectedChunks : undefined;
         return (
           <button
             key={s.slot}
@@ -123,13 +120,11 @@ export function ScorerStatusPills({
               </span>
               <span class={`shrink-0 tabular-nums ${badge.tone}`}>{badge.text}</span>
             </div>
-            {showBar && (
-              <ProgressBar
-                elapsedMs={active?.startedAtMs ? Math.max(0, nowMs - active.startedAtMs) : undefined}
-                expectedMs={active?.expectedMs}
-                ratioOverride={ratio}
-                compact
-              />
+            {active?.startedAtMs && (
+              <span class="text-xs">Elapsed {duration(nowMs - active.startedAtMs)}</span>
+            )}
+            {s.expectedChunks > 1 && (
+              <progress aria-label="Chunks finished" value={finished} max={s.expectedChunks} />
             )}
           </button>
         );
