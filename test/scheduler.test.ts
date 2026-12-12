@@ -7,7 +7,7 @@ import { MapSchema } from "../src/core/schemas";
 import { EventLog } from "../src/engine/events";
 import { Scheduler } from "../src/engine/scheduler";
 import { runCrossCheckers, runDualScorers } from "../src/engine/scoring";
-import { evaluateMeasuredCriteria } from "../src/engine/static-clauses";
+import { evaluateMeasuredCriteria, prepareDependencies } from "../src/engine/static-clauses";
 import { startUiServer } from "../src/server";
 import { applyLiveEvent, computeLiveProgress, initialLiveState } from "../src/shared/live-progress";
 
@@ -255,7 +255,7 @@ test("setup and measurements report timing without exposing commands", () =>
         },
       ],
     });
-    await evaluateMeasuredCriteria(map, dir, {}, events);
+    await evaluateMeasuredCriteria(map, dir, {}, events, {}, await prepareDependencies(map, dir, events));
     const log = await events.readAll();
     expect(JSON.stringify(log)).not.toContain("echo");
     const live = log.reduce(applyLiveEvent, initialLiveState());

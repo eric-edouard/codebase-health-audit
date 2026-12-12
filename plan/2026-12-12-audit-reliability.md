@@ -20,6 +20,8 @@ Plan review incorporated. First implementation ready for review. Sixteen increme
 - D04 · 2026-12-12 · Agent. Existing grid documentation promised metadata-only probes. Require explicit CLI opt-in in addition to supplied-map trust to avoid executing previously inert commands. Browser launches keep probes disabled.
 - D05 · 2026-12-12 · Agent. Snapshot import replay matched the reference pair count (7,320) and recovered all 84 workspace references. Preserve 28 unresolved references as gaps.
 
+- D06 · 2026-12-12 · Agent. Pre-push reproduced a pre-existing Biome failure on the three saved HTML mock-ups. Reuse only the three exact snapshot exclusions from #58. Keep production lint unchanged.
+
 ## Open questions
 None for this change.
 
