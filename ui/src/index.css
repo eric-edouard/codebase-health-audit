@@ -61,6 +61,7 @@
 }
 
 :root {
+  color-scheme: light;
   --surface: var(--color-stone-50);
   --surface-muted: var(--color-stone-100);
   --surface-raised: #ffffff;

@@ -208,7 +208,6 @@ function Square({
       aria-haspopup="dialog"
       class={[
         "audit-square",
-        provisional || active ? "live-shimmer" : /^[A-E?]$/.test(t.label) && "animate-settle",
         provisional && "provisional",
         items.some((item) => item.disputed) && "dispute",
         items.every((item) => item.carried) && "carried",
@@ -220,7 +219,11 @@ function Square({
       onFocus={() => inspect(t.id)}
       onClick={() => activate(t)}
     >
-      <span class="grade-face" data-letter={t.label}>
+      <span
+        key={`${t.label}:${provisional}:${active}:${partial}`}
+        class={`grade-face ${active || provisional ? "live-shimmer" : "animate-settle"}`}
+        data-letter={t.label}
+      >
         {t.label}
         {partial && <sup>*</sup>}
       </span>
@@ -251,6 +254,12 @@ function Grid({
   return (
     <div class="audit-scroll">
       <table class="audit-grid" aria-label="Criteria by area and angle">
+        <colgroup>
+          <col class="area-column" />
+          {angles.map((angle) => (
+            <col key={angle} />
+          ))}
+        </colgroup>
         <thead>
           <tr>
             <th scope="col">Area</th>
@@ -262,15 +271,15 @@ function Grid({
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ area, cells }) => {
+          {rows.map(({ area, cells }, row) => {
             return (
               <tr key={area} data-lit={current?.area === area}>
                 <th scope="row">{area}</th>
-                {cells.map(({ angle, checks }) => {
+                {cells.map(({ angle, checks }, column) => {
                   if (!checks) return <td key={angle} />;
                   const visible = checks.filter((t) => matches.has(t.id));
                   return (
-                    <td key={angle} data-lit={current?.angle === angle}>
+                    <td key={angle} style={{ "--wave": row + column }} data-lit={current?.angle === angle}>
                       <Square
                         items={visible.length ? visible : checks}
                         selected={current?.area === area && current.angle === angle}
@@ -316,7 +325,7 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
       </p>
     );
   return (
-    <section class="explorer">
+    <section class="explorer" style={{ "--angles": angles.length }}>
       <div class="min-w-0">
         <section class="distribution" aria-label="Settled grades">
           {[...GRADES, "?"].map((g) => {

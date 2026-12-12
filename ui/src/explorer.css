@@ -88,7 +88,9 @@
 }
 .explorer {
   display: grid;
-  grid-template-columns: minmax(0, 2.15fr) minmax(255px, 1fr);
+  --area: 104px;
+  --grid-width: calc(var(--area) + var(--angles) * 58px + 22px);
+  grid-template-columns: minmax(0, max(65%, var(--grid-width))) minmax(270px, 1fr);
   gap: 22px;
 }
 .facets {
@@ -116,15 +118,22 @@
 .audit-scroll {
   overflow: auto;
   max-height: max(450px, calc(100dvh - 100px));
-  scroll-padding: 80px 8px 8px 108px;
-  padding-right: 24px;
+  scroll-padding: 72px 5px 8px var(--area);
+  padding-right: 22px;
 }
 .audit-grid {
-  --size: clamp(23px, 1.75vw, 27px);
+  --size: 30px;
+  --pitch: 36px;
+  table-layout: fixed;
+  min-width: calc(var(--area) + var(--angles) * var(--pitch));
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
+  max-width: calc(var(--grid-width) - 22px);
   font-size: 12px;
+}
+.area-column {
+  width: var(--area);
 }
 .audit-grid th {
   font-weight: 550;
@@ -140,8 +149,7 @@
   background: var(--surface);
 }
 .audit-grid thead th {
-  height: 76px;
-  min-width: 36px;
+  height: 68px;
   vertical-align: bottom;
   border-bottom: 1px solid var(--rule);
 }
@@ -156,9 +164,16 @@
 .audit-grid th:first-child {
   left: 0;
   text-align: left;
-  width: 108px;
-  padding: 0 7px;
+  padding: 0 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   z-index: 2;
+}
+.audit-grid tbody th:first-child {
+  vertical-align: top;
+  padding-top: 8px;
+  transition: color 150ms ease-out;
 }
 .audit-grid thead th:not(:first-child) {
   position: relative;
@@ -169,8 +184,9 @@
   padding-bottom: 6px;
 }
 .audit-grid td {
-  vertical-align: middle;
-  padding: 3px 2px;
+  vertical-align: top;
+  padding: 2px 1.5px;
+  transition: background-color 150ms ease-out;
 }
 .audit-grid :is(tr[data-lit="true"] th, th[data-lit="true"]) {
   color: var(--accent);
@@ -187,13 +203,25 @@
 .audit-square {
   position: relative;
   width: 100%;
-  min-width: 44px;
-  max-width: 66px;
-  margin: auto;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
-  gap: 4px;
+  gap: 3px;
   border-radius: 2px;
   transition: opacity 0.16s;
+}
+/* Stagger entry once. Only the grade face remounts when the live result changes. */
+@media (prefers-reduced-motion: no-preference) {
+  .audit-square {
+    animation: settle 360ms var(--ease-out) both;
+    animation-delay: min(calc(var(--wave) * 16ms), 480ms);
+  }
+  .audit-square:enabled:is(:hover, :focus-visible) .grade-face {
+    scale: 1.08;
+  }
+  .audit-square:enabled:active .grade-face {
+    scale: 0.95;
+  }
 }
 .audit-square sup {
   position: absolute;
@@ -242,6 +270,9 @@
   display: grid;
   place-items: center;
   height: var(--size);
+  transition:
+    scale 150ms var(--ease-out),
+    background-color 180ms ease-out;
   border-radius: 2px;
   font-size: 14px;
   font-weight: 700;
@@ -341,8 +372,8 @@
 }
 .audit-square:is(:hover, :focus-visible, [aria-current="true"]) {
   opacity: 1;
-  outline: 2px solid var(--fg);
-  outline-offset: 1px;
+  outline: 1px solid var(--fg);
+  outline-offset: 0;
   z-index: 1;
 }
 .audit-key {
@@ -416,6 +447,7 @@
 }
 @media (max-width: 860px) {
   .explorer {
+    --area: 90px;
     grid-template-columns: minmax(0, 1fr);
   }
   .inspect {
@@ -430,6 +462,7 @@
     margin-left: 0;
   }
   .audit-grid {
+    --pitch: 48px;
     --size: 34px;
   }
 
@@ -521,11 +554,9 @@
 }
 @media (min-width: 861px) {
   .audit-page:has(.explorer) {
-    width: min(1450px, 96%);
+    width: min(1300px, 96%);
   }
-  .explorer {
-    grid-template-columns: minmax(0, 1fr) clamp(255px, 21vw, 320px);
-  }
+
   .inspect {
     position: sticky;
     top: 12px;
