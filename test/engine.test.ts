@@ -9,10 +9,26 @@ import { filterSourceFiles, resolveCommitUrl } from "../src/git/snapshot";
 import { summarizeGraph } from "../src/graph/digest";
 import { splitAreaIntoChunks } from "../src/graph/splitter";
 import { packForceFedPrompt } from "../src/llm/prompt-packer";
-import { runPool } from "../src/static/exec";
+import { runCommand, runPool } from "../src/static/exec";
 import { detectLanguages } from "../src/static/parsers";
 
 describe("git/snapshot helpers", () => {
+  test("command redaction keeps desk and ask paths but masks keys on both streams", async () => {
+    const paths = "src/desk-bounded-reads.test.ts\nprompts/ask-account-page.v2.md";
+    const key = `sk-${"x".repeat(20)}`;
+    const known = `embedded${key}`;
+    const input = `${paths}\n${key} _${key} ${known}`;
+    const result = await runCommand(
+      [process.execPath, "-e", "console.log(process.argv[1]); console.error(process.argv[1])", input],
+      {
+        env: { TEST_SECRET: known },
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe(`${paths}\n[REDACTED] _[REDACTED] [REDACTED]\n`);
+    expect(result.stderr).toBe(result.stdout);
+  });
+
   test("excludes binary, vendored, and lock assets while keeping source files", () => {
     const kept = filterSourceFiles([
       "src/app.ts",
