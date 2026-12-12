@@ -577,16 +577,19 @@ describe("Token usage, CLI envelopes, probes, and EventLog resilience", () => {
             { slug: "claude-opus-5-5", visibility: "list" },
             { slug: "gpt-6.1-sol", visibility: "list" },
             { slug: "gpt-5-mini", visibility: "list" },
+            { slug: "gpt-6.3-astra", visibility: "list", context_window: 400_000 },
             { slug: "grok-imagine-video", visibility: "list" },
           ],
         }),
       );
       const models = await probeCodexModels(dir, "openai");
-      expect(models.map((m) => [m.id, m.tier])).toEqual([
-        ["claude-opus-5-5", "top"],
-        ["gpt-6.1-sol", "middle"],
-        ["gpt-5-mini", "fast"],
+      expect(models).toMatchObject([
+        { id: "claude-opus-5-5", tier: "top" },
+        { id: "gpt-6.1-sol", tier: "middle" },
+        { id: "gpt-5-mini", tier: "fast" },
+        { id: "gpt-6.3-astra", tier: "top", defaultEffort: "medium", contextWindow: 400_000 },
       ]);
+      expect(suitabilityWarnings(null, null, models[3])).toEqual([]);
 
       await writeFile(join(dir, "models_cache.json"), "{broken json");
       await writeFile(join(dir, "config.toml"), 'model = "gpt-6.1-sol"\n');
