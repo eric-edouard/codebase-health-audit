@@ -194,6 +194,7 @@ function Square({
     <button
       type="button"
       data-cell={t.id}
+      data-criteria={items.map((item) => item.id).join(" ")}
       data-grade={t.label}
       disabled={dimmed}
       onKeyDown={moveInGrid}

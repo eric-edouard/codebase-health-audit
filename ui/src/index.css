@@ -218,6 +218,34 @@
   animation: indeterminate 1.6s var(--ease-out) infinite;
 }
 
+::view-transition-old(root) {
+  animation: 0.25s ease both vt-out;
+}
+::view-transition-new(root) {
+  animation: 0.45s var(--ease-out) 0.05s both vt-in;
+}
+::view-transition-group(hero),
+::view-transition-group(eyebrow) {
+  animation-duration: 0.6s;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-group(cell) {
+  animation-duration: 0.42s;
+  animation-timing-function: var(--ease-out);
+}
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    filter: blur(8px);
+  }
+}
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::view-transition-group(*),
@@ -247,9 +275,18 @@
 .audit-nav {
   max-width: 72rem;
   margin: auto;
-  padding: 1rem clamp(1rem, 4vw, 2.5rem);
-  gap: clamp(0.45rem, 2vw, 1.6rem);
-  font-size: clamp(0.75rem, 3vw, 0.95rem);
+  padding: 1rem clamp(1rem, 4vw, 2.5rem) 0;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+}
+.audit-setup {
+  min-height: calc(100svh - 3.25rem);
+  padding: clamp(2rem, 6vh, 4rem) 1.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2rem;
 }
 .audit-row {
   width: 100%;
@@ -317,17 +354,24 @@ button:disabled {
   opacity: 0.55;
 }
 .audit-nav button {
-  padding: 0.6rem 0;
+  padding: 0.5rem 0.75rem;
   color: var(--fg-muted);
-  border-bottom: 3px solid transparent;
+  transition:
+    background-color 180ms,
+    color 180ms;
 }
-fieldset button:hover {
-  background: var(--surface-muted);
+.audit-nav .live-link {
+  background: color-mix(in srgb, var(--color-live-500) 12%, transparent);
+  color: light-dark(var(--color-live-700), var(--color-live-300));
 }
-.audit-nav [aria-current],
+.audit-nav .new-audit {
+  color: var(--fg);
+  font-weight: 600;
+}
+fieldset button:hover,
 .audit-nav button:hover {
   color: var(--fg);
-  border-color: currentColor;
+  background: var(--surface-muted);
 }
 button.audit-row:hover {
   background: var(--surface-muted);

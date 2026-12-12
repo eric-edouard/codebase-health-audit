@@ -73,56 +73,58 @@ function ScopeSection({
   const allAngles = discovery.angles ?? [];
   if (allAreas.length === 0) return null;
   return (
-    <div class="space-y-3 pt-1">
-      {
-        <div class="flex flex-wrap items-center gap-1.5 text-xs">
-          <span class="text-[var(--fg-muted)] mr-1">
-            Scope{scopeSource === "last" ? " · from last run" : ""}:
-          </span>
+    <details class="space-y-3">
+      <summary class="cursor-pointer text-sm font-medium">
+        Scope · {selectedAreas.length} of {allAreas.length} {allAreas.length === 1 ? "area" : "areas"}
+        {allAngles.length > 0 &&
+          ` · ${selectedAngles.length} of ${allAngles.length} ${allAngles.length === 1 ? "angle" : "angles"}`}
+        {scopeSource === "last" && " · from last run"}
+      </summary>
+
+      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <button
+          type="button"
+          onClick={() => onPreset("all", allAreas, allAngles)}
+          class="bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
+        >
+          All
+        </button>
+        {latestRepoRun?.scoredScope && latestRepoRun.scoredScope.areas.length > 0 && (
           <button
             type="button"
-            onClick={() => onPreset("all", allAreas, allAngles)}
+            onClick={() =>
+              onPreset(
+                "last",
+                latestRepoRun.scoredScope?.areas ?? allAreas,
+                latestRepoRun.scoredScope?.angles ?? allAngles,
+              )
+            }
             class="bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
           >
-            All
+            Last run
           </button>
-          {latestRepoRun?.scoredScope && latestRepoRun.scoredScope.areas.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                onPreset(
-                  "last",
-                  latestRepoRun.scoredScope?.areas ?? allAreas,
-                  latestRepoRun.scoredScope?.angles ?? allAngles,
-                )
-              }
-              class="bg-stone-200/70 dark:bg-stone-800 px-2.5 py-0.5 hover:bg-stone-300/70 dark:hover:bg-stone-700"
-            >
-              Last run
-            </button>
-          )}
-          {latestRepoRun?.nonAScope && latestRepoRun.nonAScope.areas.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                onPreset(
-                  "non-a",
-                  latestRepoRun.nonAScope?.areas ?? allAreas,
-                  latestRepoRun.nonAScope?.angles ?? allAngles,
-                )
-              }
-              class="bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 hover:bg-warn-500/25"
-            >
-              Areas and angles without a confirmed A
-            </button>
-          )}
-        </div>
-      }
+        )}
+        {latestRepoRun?.nonAScope && latestRepoRun.nonAScope.areas.length > 0 && (
+          <button
+            type="button"
+            onClick={() =>
+              onPreset(
+                "non-a",
+                latestRepoRun.nonAScope?.areas ?? allAreas,
+                latestRepoRun.nonAScope?.angles ?? allAngles,
+              )
+            }
+            class="bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 hover:bg-warn-500/25"
+          >
+            Areas and angles without a confirmed A
+          </button>
+        )}
+      </div>
       <ScopeChips label="Areas" all={allAreas} selected={selectedAreas} onToggle={onToggleArea} />
       {allAngles.length > 0 && (
         <ScopeChips label="Angles" all={allAngles} selected={selectedAngles} onToggle={onToggleAngle} />
       )}
-    </div>
+    </details>
   );
 }
 
@@ -462,7 +464,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
   };
 
   return (
-    <main class="max-w-3xl mx-auto px-4 py-6 space-y-5">
+    <main class="max-w-xl mx-auto audit-setup">
       <div class="space-y-3 animate-enter">
         <div style={{ viewTransitionName: "eyebrow" }} class="section-label">
           {discovery.repoSlug}
@@ -547,7 +549,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
         disabled={launching || blocked}
         onClick={() => void startAudit()}
         style={{ "--i": 2 }}
-        class="animate-enter group w-full bg-live-600 hover:bg-live-700 text-[var(--surface)] py-5 text-base font-semibold flex items-center justify-center gap-3 hover: active:translate-y-0 active:scale-[0.99] disabled:opacity-60 transition duration-300"
+        class="animate-enter group w-full bg-live-600 hover:bg-live-700 text-[var(--surface)] py-5 text-base font-semibold flex items-center justify-center gap-3 active:translate-y-0 active:scale-[0.99] disabled:opacity-60 transition duration-300"
       >
         <svg
           viewBox="0 0 16 16"

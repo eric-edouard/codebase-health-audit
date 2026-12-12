@@ -384,7 +384,7 @@ export function LiveRunView({
   return (
     <div class="audit-page">
       <div class="run-summary">
-        <h1>
+        <h1 style={{ viewTransitionName: "hero" }}>
           {repoSlug} · {live.terminal ?? live.phase}
         </h1>
         <span>
