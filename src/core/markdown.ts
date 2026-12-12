@@ -40,12 +40,6 @@ function slugAnchor(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-function repoWebUrlFromCommitUrl(commitUrl: string | null | undefined): string | null {
-  if (!commitUrl) return null;
-  const idx = commitUrl.indexOf("/commit/");
-  return idx > 0 ? commitUrl.slice(0, idx) : null;
-}
-
 function fileBlobLink(repoWebUrl: string | null, sha: string, file: string, line?: number): string {
   const label = line ? `\`${file}:${line}\`` : `\`${file}\``;
   if (!repoWebUrl) return label;
@@ -347,7 +341,7 @@ export function renderRunMarkdown(
     runs: readonly RunListEntry[];
     prevRunId?: string | null;
     nextRunId?: string | null;
-    repoWebUrl?: string | null;
+    repoWebUrl: string | null;
     dashboardRelPath?: string;
   },
 ): string {
@@ -361,7 +355,7 @@ export function renderRunMarkdown(
   ].join(" · ");
   const ctx: RenderCtx = {
     sha: board.sha,
-    repoWebUrl: opts.repoWebUrl ?? repoWebUrlFromCommitUrl(board.commitUrl),
+    repoWebUrl: opts.repoWebUrl,
     currentRunId: detail.runId,
     runs: opts.runs,
     runPrefix: "./",
@@ -434,10 +428,9 @@ function renderHistoryRow(r: RunListEntry, prev: RunListEntry | undefined): stri
 export function renderDashboardMarkdown(
   runs: readonly RunListEntry[],
   latest: RunDetail,
-  opts: { repoWebUrl?: string | null; badges?: boolean },
+  opts: { repoWebUrl: string | null; badges?: boolean },
 ): string {
   const board = latest.scoreboard;
-  const repoWebUrl = opts.repoWebUrl ?? repoWebUrlFromCommitUrl(board?.commitUrl);
   const out: string[] = [`# Codebase Health — ${latest.repo}`, ""];
 
   if (opts.badges !== false) {
@@ -460,7 +453,7 @@ export function renderDashboardMarkdown(
     out.push("## Latest Matrix", "", renderMatrixTable(board, false), "");
     const ctx: RenderCtx = {
       sha: board.sha,
-      repoWebUrl,
+      repoWebUrl: opts.repoWebUrl,
       currentRunId: latest.runId,
       runs,
       runPrefix: "runs/",

@@ -147,7 +147,7 @@ export function renderReadmeBadgesBlock(opts: {
   repoWebUrl?: string | null;
   branch?: string | null;
 }): string {
-  const dir = opts.dir.replace(/^\/+|\/+$/g, "");
+  const { dir } = opts;
   const imgBase =
     opts.repoWebUrl && opts.branch ? `${opts.repoWebUrl}/raw/${opts.branch}/${dir}/badges` : `${dir}/badges`;
   const docUrl =

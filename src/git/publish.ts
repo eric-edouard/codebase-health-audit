@@ -35,10 +35,7 @@ async function prepareBranchWorktree(repo: string, dest: string, branch: string)
   if (hasLocal) {
     await runGit(repo, ["worktree", "add", "-q", dest, branch]);
     if (hasRemote) {
-      await runCommand(["git", "-C", dest, "merge", "--ff-only", `origin/${branch}`], {
-        cwd: dest,
-        timeoutMs: 15_000,
-      });
+      await runGit(dest, ["merge", "--ff-only", `origin/${branch}`]);
     }
     return;
   }
@@ -73,9 +70,8 @@ export async function publishFilesToBranch(opts: {
       await writeFile(target, content, "utf8");
     }
 
-    const baseDir = config.dir.replace(/^\/+|\/+$/g, "");
-    await runGit(workDir, ["add", "--", baseDir]);
-    const status = await runGit(workDir, ["status", "--porcelain", "--", baseDir]);
+    await runGit(workDir, ["add", "--", config.dir]);
+    const status = await runGit(workDir, ["status", "--porcelain", "--", config.dir]);
     if (!status.trim()) {
       return {
         branch: config.branch,

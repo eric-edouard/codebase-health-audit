@@ -61,7 +61,7 @@ export async function exportAndPublishRepo(opts: {
   if (!latestDetail?.scoreboard) return null;
 
   const repoWebUrl = await resolveRepoWebUrl(opts.repo);
-  const baseDir = opts.config.dir.replace(/^\/+|\/+$/g, "");
+  const baseDir = opts.config.dir;
   const targetIds = opts.all ? runs.map((r) => r.runId) : [opts.runId ?? latestEntry.runId];
 
   const { files, runsExported } = await renderRunFiles({

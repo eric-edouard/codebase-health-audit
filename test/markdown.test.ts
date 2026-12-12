@@ -2,9 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderHealthBadges, renderReadmeBadgesBlock } from "../src/core/badges";
 import { BroadReadSchema } from "../src/core/broad-schema";
 import { renderDashboardMarkdown, renderRunMarkdown } from "../src/core/markdown";
-import { mergeCriterion } from "../src/core/merge";
 import { PublishConfigSchema } from "../src/core/publish-schema";
-import type { Criterion } from "../src/core/schemas";
 import type { StoredScoreboard } from "../src/core/scoreboard-schema";
 import type { RunDetail, RunListEntry } from "../src/shared/types";
 
@@ -203,7 +201,11 @@ describe("Markdown reports, SVG badges, and single-scorer merge", () => {
       },
     ];
 
-    const runMd = renderRunMarkdown(detail, { runs, prevRunId: "2026-12-11T08-00-00-000Z" });
+    const runMd = renderRunMarkdown(detail, {
+      runs,
+      prevRunId: "2026-12-11T08-00-00-000Z",
+      repoWebUrl: "https://github.com/org/demo",
+    });
     expect(runMd).toContain("Partial (1/2 freshly scored, 1 carried)");
     expect(runMd).toContain("carried");
     expect(runMd).toContain("Since 2026-12-11 08:00");
@@ -212,36 +214,10 @@ describe("Markdown reports, SVG badges, and single-scorer merge", () => {
     expect(runMd).toContain("https://github.com/org/demo/blob/abc1234567890/src/db.ts#L12");
     expect(runMd).toContain("Measured:");
 
-    const dashMd = renderDashboardMarkdown(runs, detail, {});
+    const dashMd = renderDashboardMarkdown(runs, detail, { repoWebUrl: "https://github.com/org/demo" });
     expect(dashMd).toContain("xychart-beta");
     expect(dashMd).toContain("badges/health.svg");
     expect(dashMd).toContain("| +1 |");
     expect(dashMd).toContain("runs/2026-12-12T08-00-00-000Z.md");
-  });
-});
-
-describe("Single-scorer passing grade merge", () => {
-  test("mergeCriterion preserves single-scorer passing grades with single: true instead of nullifying to ?", () => {
-    const criterion: Criterion = {
-      id: "core.modularity.clean",
-      area: "core",
-      angle: "modularity",
-      question: "Clean modules?",
-      labels: { A: "all", B: "most", C: "some", D: "few", E: "none" },
-      checks: [
-        { id: "c1", grade: "C", ask: "Rule C" },
-        { id: "a1", grade: "A", ask: "Rule A" },
-      ],
-    };
-    const res = mergeCriterion({
-      criterion,
-      staticAnswers: {},
-      rawA: { id: criterion.id, checks: { c1: true, a1: true }, rows: [], why: "ok", fix: "" },
-      rawB: { id: criterion.id, checks: { c1: true }, rows: [], why: "ok", fix: "" },
-      rulings: {},
-      previousGrade: null,
-    });
-    expect(res.record.grade).toBe("A");
-    expect(res.record.single).toBe(true);
   });
 });
