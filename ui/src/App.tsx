@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { shortDate } from "../../src/shared/policy";
 import type { DiscoveredProvider, DiscoveryPayload, RunListEntry } from "../../src/shared/types";
 import { ConfigureView } from "./components/ConfigureView";
+import { RunWorkspace } from "./components/Explorer";
 import { LiveRunView } from "./components/LiveRunView";
 import { ReaderView } from "./components/ReaderView";
 
@@ -258,7 +259,10 @@ export function App() {
   const active = index?.activeRuns ?? [];
 
   const scoped = runs.filter((r) => !repo || r.repo === repo);
-  const result = scoped.find((r) => run === "latest" || r.runId === run);
+  const result =
+    view !== "live" || (run && run !== "latest")
+      ? scoped.find((r) => run === "latest" || r.runId === run)
+      : undefined;
   const openResult = (r: RunListEntry) => navigate({ view: "run", repo: r.repo, run: r.runId, cell: null });
   const openLive = (r: LiveRunRef) => navigate({ view: "live", repo: r.repoSlug, run: r.runId, cell: null });
   const select = useCallback((id: string | null) => navigate({ ...nav, cell: id }), [navigate, nav]);
@@ -306,40 +310,42 @@ export function App() {
           }}
         />
       )}
-      {view === "live" && repo && run && (
-        <LiveRunView
-          key={`${repo}/${run}`}
-          repoSlug={repo}
-          runId={run}
-          controls={!!index}
-          selectedCellId={cell}
-          onSelectCell={select}
-          onRun={(id, done) => {
-            const current = readUrlNav();
-            if (current.view === "live" && current.repo === repo && current.run === run)
-              navigate({ ...current, view: done ? "run" : "live", run: id }, true);
-          }}
-        />
-      )}
-      {view === "run" &&
-        (result ? (
-          <ReaderView
-            key={`${result.repo}/${result.runId}`}
-            runs={runs.filter((r) => r.repo === result.repo)}
-            selectedRun={result}
+      <RunWorkspace key={JSON.stringify([repo, run])}>
+        {view === "live" && repo && run && !result && (
+          <LiveRunView
+            key={`${repo}/${run}`}
+            repoSlug={repo}
+            runId={run}
+            controls={!!index}
             selectedCellId={cell}
             onSelectCell={select}
-            onSelectRun={openResult}
+            onRun={(id) => {
+              const current = readUrlNav();
+              if (current.view === "live" && current.repo === repo && current.run === run)
+                navigate({ ...current, run: id }, true);
+            }}
           />
-        ) : (
-          <p role="status" class="max-w-5xl mx-auto p-4">
-            {!index
-              ? "Loading results…"
-              : run
-                ? `Result unavailable for ${run}. Checking again automatically.`
-                : "No completed audits."}
-          </p>
-        ))}
+        )}
+        {(view === "run" || (view === "live" && result)) &&
+          (result ? (
+            <ReaderView
+              key={`${result.repo}/${result.runId}`}
+              runs={runs.filter((r) => r.repo === result.repo)}
+              selectedRun={result}
+              selectedCellId={cell}
+              onSelectCell={select}
+              onSelectRun={openResult}
+            />
+          ) : (
+            <p role="status" class="max-w-5xl mx-auto p-4">
+              {!index
+                ? "Loading results…"
+                : run
+                  ? `Result unavailable for ${run}. Checking again automatically.`
+                  : "No completed audits."}
+            </p>
+          ))}
+      </RunWorkspace>
     </>
   );
 }

@@ -140,29 +140,29 @@
     background-color 0.16s,
     opacity 0.16s;
 }
-.audit-square[data-grade="A"] {
+.audit-square[data-letter="A"] {
   background: #137757;
   color: white;
 }
-.audit-square[data-grade="B"] {
+.audit-square[data-letter="B"] {
   background: #16835e2e;
   color: light-dark(#136446, #7ae3bb);
 }
-.audit-square[data-grade="C"] {
+.audit-square[data-letter="C"] {
   background: #d39b2538;
   color: light-dark(#765208, #ffda77);
 }
-.audit-square[data-grade="D"] {
+.audit-square[data-letter="D"] {
   background: #df601831;
   color: light-dark(#953d0e, #ffb483);
 }
-.audit-square[data-grade="E"],
-.audit-square[data-grade="!"] {
+.audit-square[data-letter="E"],
+.audit-square[data-letter="!"] {
   background: #b23a29;
   color: white;
 }
-.audit-square[data-grade="···"],
-.audit-square[data-grade="⇄"] {
+.audit-square[data-letter="···"],
+.audit-square[data-letter="⇄"] {
   background: var(--accent);
   color: var(--surface);
 }
@@ -171,7 +171,7 @@
   outline-offset: -3px;
   opacity: 0.78;
 }
-.audit-square.dispute::after {
+.audit-square.dispute::before {
   content: "";
   position: absolute;
   right: 0;
@@ -287,5 +287,117 @@
 @media (prefers-reduced-motion: reduce) {
   .audit-square {
     transition: none;
+  }
+}
+.distribution {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.distribution button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 0 8px;
+  border-bottom: 2px solid var(--rule);
+}
+.distribution .audit-square {
+  margin: 0;
+  width: 24px;
+  height: 22px;
+}
+.distribution i {
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  height: 3px;
+  background: var(--accent);
+}
+.distribution button[aria-pressed="true"],
+.facets [aria-pressed="true"] {
+  background: var(--wash);
+  outline: 2px solid var(--accent);
+  border-radius: 5px;
+}
+.progress-strip,
+.progress-strip .run-summary,
+.progress-strip summary {
+  font-size: 12px;
+}
+.progress-strip progress {
+  flex: 1;
+  min-width: 90px;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.progress-strip .stage-track li {
+  padding: 0 6px;
+  border-top-width: 2px;
+}
+.progress-strip .stage-track {
+  margin-top: 6px;
+}
+.execution {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 22px;
+}
+.job-preview {
+  font-size: 13px;
+  padding: 10px 12px;
+  background: var(--wash);
+  border-left: 3px solid var(--accent);
+}
+.job-list {
+  max-height: 55vh;
+  overflow: auto;
+}
+.pair-row [aria-pressed="true"] {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+.pair-row strong {
+  width: 150px;
+}
+.audit-page [id^="batch-"]:focus {
+  outline: 2px solid var(--accent);
+  scroll-margin: 30px;
+}
+@media (min-width: 861px) {
+  .audit-grid .audit-square {
+    height: clamp(20px, calc((100dvh - 400px) / 18 - 4px), 26px);
+  }
+  .inspect {
+    max-height: max(380px, calc(100dvh - 340px));
+    overflow: auto;
+  }
+}
+@media (max-width: 860px) {
+  .execution {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .audit-page [role="dialog"] {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .audit-page [role="dialog"] > div {
+    width: 100%;
+    max-height: 88dvh;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+  .distribution button {
+    flex-direction: column;
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-shimmer::after {
+    display: none;
   }
 }

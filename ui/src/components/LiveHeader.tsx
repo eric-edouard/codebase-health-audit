@@ -28,21 +28,14 @@ function ModelRow({
   );
 }
 
-interface LiveHeaderProps {
-  repoSlug: string;
-  runId: string;
-  live: LiveState;
-  nowMs: number;
-  connection: string;
-}
-
 function TokensCard({ usage, running }: { usage: LiveState["usage"]; running: boolean }) {
-  if (usage?.incomplete) return <p>Usage incomplete. Some calls did not report totals.</p>;
   if (!usage) {
     return (
       <div class="glass px-4 py-3 flex items-center justify-between text-xs text-[var(--fg-muted)]">
         <span>Tokens</span>
-        <span class={running ? "animate-breathe" : ""}>waiting for first scorer…</span>
+        <span class={running ? "animate-breathe" : ""}>
+          {running ? "Waiting for usage…" : "Usage unavailable"}
+        </span>
       </div>
     );
   }
@@ -74,8 +67,17 @@ export function duration(ms: number) {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-export function LiveHeader({ repoSlug, runId, live, nowMs, connection }: LiveHeaderProps) {
-  const p = computeLiveProgress(live);
+export function Progress({
+  live,
+  nowMs,
+  events,
+}: {
+  live: LiveState;
+  nowMs: number;
+  events: LiveState["eventLog"];
+}) {
+  const phases = events.filter((e) => e.type === "phase.changed");
+  const p = computeLiveProgress(live, nowMs);
   const elapsed = live.startedAtMs ? nowMs - live.startedAtMs : null;
   const estimate = live.estimates?.totalMs;
   const graph = live.graphStats;
@@ -85,37 +87,34 @@ export function LiveHeader({ repoSlug, runId, live, nowMs, connection }: LiveHea
     ["Scorer calls", p.doneScorers, p.expectedScorers],
   ] as const;
   return (
-    <header class="space-y-4">
-      <div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-        <h1>
-          <strong>{repoSlug}</strong> / {live.resolvedRunId ?? runId}
-        </h1>
-        <span role="status">
-          {connection} {p.stalled && live.lastEventAt && "· Possibly stalled"}
-        </span>
+    <section class="progress-strip">
+      <div class="run-summary">
+        <strong>{live.terminal === "done" ? "Execution complete" : (live.terminal ?? live.phase)}</strong>
+        <progress aria-label="Execution progress" max={1} value={live.terminal === "done" ? 1 : p.ratio} />
+        {elapsed !== null && <span>Elapsed {duration(elapsed)}</span>}
+        {!live.terminal && elapsed !== null && (
+          <span>
+            {!estimate
+              ? "ETA unavailable"
+              : estimate > elapsed
+                ? `About ${duration(estimate - elapsed)} left`
+                : "Past estimate"}
+          </span>
+        )}
+        {live.terminal && live.lastEventAt && (
+          <span>Ended {new Date(live.lastEventAt).toLocaleTimeString()}</span>
+        )}
+        {p.stalled && live.lastEventAt && <span>Possibly stalled</span>}
+        {counts.map(
+          ([label, n, total]) =>
+            total > 0 && (
+              <span key={label}>
+                {label} finished {n}/{total}
+              </span>
+            ),
+        )}
       </div>
-      <div class="flex flex-wrap justify-between items-end gap-2">
-        <div aria-live="polite">
-          <h2 class="text-3xl font-semibold capitalize">
-            {live.terminal ?? (live.phase === "done" ? "Finishing" : live.phase)}
-          </h2>
-          <p>{live.phaseDetail}</p>
-        </div>
-        <div class="text-sm tabular-nums">
-          {elapsed !== null && <>Elapsed {duration(elapsed)} · </>}
-          {live.terminal && live.lastEventAt
-            ? `Ended ${new Date(live.lastEventAt).toLocaleString()}`
-            : p.activityAgeMs !== null
-              ? `Last event ${duration(p.activityAgeMs)} ago`
-              : "Awaiting first event"}
-          {!!estimate && !live.terminal && <p class="muted">Estimated total {duration(estimate)}</p>}
-        </div>
-      </div>
-      {live.runError && (
-        <p role="alert" class="text-bad-700 dark:text-bad-300">
-          {live.runError}
-        </p>
-      )}
+      {!live.terminal && <p class="muted">{live.phaseDetail}</p>}
       <ol class="stage-track" aria-label="Recorded stages">
         {live.stages.map((s, i) => (
           <li key={s.phase + i} aria-current={s.endedAtMs === undefined ? "step" : undefined}>
@@ -130,31 +129,22 @@ export function LiveHeader({ repoSlug, runId, live, nowMs, connection }: LiveHea
                   {graph.fileCount} files, {graph.edgeCount} edges, {graph.cycleCount} cycles
                 </p>
               )}
-              {live.eventLog
-                .filter(
-                  (e) =>
-                    e.type === "phase.changed" && e.phase === s.phase && Date.parse(e.at) === s.startedAtMs,
-                )
-                .map((e) => e.type === "phase.changed" && <p key={e.at}>{e.detail}</p>)}
+              {phases
+                .filter((e) => e.phase === s.phase && Date.parse(e.at) === s.startedAtMs)
+                .map((e) => (
+                  <p key={e.at}>{e.detail}</p>
+                ))}
             </details>
           </li>
         ))}
       </ol>
-      <div class="flex flex-wrap gap-4 text-sm tabular-nums">
-        {counts.map(
-          ([label, n, total]) =>
-            total > 0 && (
-              <label key={label} class="grow">
-                {label} finished{" "}
-                <strong>
-                  {n}/{total}
-                </strong>
-                <progress class="block w-full h-2" value={n} max={total} />
-              </label>
-            ),
-        )}
-      </div>
-      {p.failedScorers > 0 && <p role="status">{p.failedScorers} scorer calls failed</p>}
+    </section>
+  );
+}
+
+export function Diagnostics({ live, nowMs, partial }: { live: LiveState; nowMs: number; partial: boolean }) {
+  return (
+    <>
       <details>
         <summary>Models and usage</summary>
         <div class="grid md:grid-cols-2 gap-2">
@@ -163,15 +153,14 @@ export function LiveHeader({ repoSlug, runId, live, nowMs, connection }: LiveHea
             <ModelRow label="Scorer B" model={live.models?.scorerB} />
             {live.models?.broad && <ModelRow label="Broad" model={live.models.broad} />}
           </div>
-          {Object.values(live.jobs).some((j) => j.status === "failed") ? (
-            <p>Failed call usage may be unknown.</p>
-          ) : (
+          <div>
+            {partial && <p>Partial usage · some calls lack totals</p>}
             <TokensCard usage={live.usage} running={!live.terminal} />
-          )}
+          </div>
         </div>
       </details>
       <Measurements items={Object.values(live.measurements)} nowMs={nowMs} />
-    </header>
+    </>
   );
 }
 function Measurements({ items, nowMs }: { items: LiveState["measurements"][string][]; nowMs: number }) {

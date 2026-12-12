@@ -3,8 +3,17 @@ import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
 import type { AuditEvent, RunDetail } from "../../../src/shared/types";
 
 type Call = Extract<AuditEvent, { type: "checker.done" | "broad.done" | "scorer.done" }>;
-function failedCall(e: AuditEvent): e is Call {
-  return (e.type === "broad.done" || e.type === "scorer.done" || e.type === "checker.done") && e.ok === false;
+function isCall(e: AuditEvent): e is Call {
+  return e.type === "broad.done" || e.type === "scorer.done" || e.type === "checker.done";
+}
+
+export function partialUsage(events: AuditEvent[]) {
+  return events.some(
+    (e) =>
+      isCall(e) &&
+      !("reused" in e && e.reused) &&
+      (!e.usage || e.usage.incomplete || (e.ok === false && !e.usage.inputTokens && !e.usage.outputTokens)),
+  );
 }
 function broadStatus({ scoreboard, events = [], broadMeta, broadRead }: RunDetail) {
   const inherited = broadMeta?.carriedFromRunId;
@@ -53,19 +62,19 @@ export function coverage(detail: RunDetail) {
     scoreboard?.coverage ??
     done?.coverage ??
     auditCoverage(scoreboard?.criteria ?? [], events, done?.unruled ?? checker.unruled, [], 0, missingBroad);
-  const calls = events.filter(failedCall);
+  const calls = events.filter(isCall).filter((e) => e.ok === false);
   const failures = calls.map(
     (e) => `${e.type === "broad.done" ? "Broad Read" : e.key} failed${e.error ? ` · ${e.error}` : ""}`,
   );
   const error = events.find((e) => e.type === "run.failed");
   if (error) failures.push(error.error);
-  const unknownUsage =
-    summary.unknownUsage ||
-    !!scoreboard?.usage?.total.incomplete ||
-    calls.some(
-      ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
-    );
+  const unknownUsage = summary.unknownUsage || !!scoreboard?.usage?.total.incomplete || partialUsage(events);
+  const failedTools = new Set([
+    ...(detail.staticDossier?.tools ?? []).filter((t) => t.status === "failed").map((t) => t.tool),
+    ...events.flatMap((e) => (e.type === "static.tool.done" && e.status === "failed" ? [e.tool] : [])),
+  ]);
   return {
+    failedTools: [...failedTools],
     decisions: decisionSummary(summary.decisions),
     missing: summary.ungraded,
     excluded: summary.excluded,
@@ -74,7 +83,7 @@ export function coverage(detail: RunDetail) {
     broad,
     checker,
     unresolved: summary.unruled,
-    incomplete: summary.incomplete || !!error || missingBroad || !scoreboard,
+    incomplete: failedTools.size > 0 || summary.incomplete || !!error || missingBroad || !scoreboard,
   };
 }
 

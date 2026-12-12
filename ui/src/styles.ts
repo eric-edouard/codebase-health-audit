@@ -37,15 +37,17 @@ export function modalBackdropKeyDown(onClose: () => void) {
 
 export function useDialogFocus(onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialogRef.current?.focus();
-    const onKey = modalBackdropKeyDown(onClose);
+    const onKey = modalBackdropKeyDown(() => close.current());
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
       previous?.focus();
     };
-  }, [onClose]);
+  }, []);
   return dialogRef;
 }

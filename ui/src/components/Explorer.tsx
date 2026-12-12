@@ -1,8 +1,46 @@
-import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
-import type { JobLive } from "../../../src/shared/live-progress";
+import { type ComponentChildren, createContext } from "preact";
+import { useContext, useState } from "preact/hooks";
+import { GRADES } from "../../../src/core/grades";
+import type { ExecutionJob } from "./executionJobs";
 
 export type Panel = "Explorer" | "Improvements" | "Execution";
+function useSelection() {
+  const [panel, selectPanel] = useState<Panel>("Explorer");
+  const [query, search] = useState("");
+  const [angle, filter] = useState("");
+  const [grade, choose] = useState("");
+  const [hover, inspect] = useState("");
+  const [pinned, pin] = useState("");
+  const [job, pickJob] = useState("");
+  const [queue, setQueue] = useState("All");
+  return {
+    panel,
+    selectPanel,
+    query,
+    search,
+    angle,
+    filter,
+    grade,
+    choose,
+    hover,
+    inspect,
+    pinned,
+    pin,
+    job,
+    pickJob,
+    queue,
+    setQueue,
+  };
+}
+const Selection = createContext<ReturnType<typeof useSelection> | null>(null);
+export function RunWorkspace({ children }: { children: ComponentChildren }) {
+  return <Selection.Provider value={useSelection()}>{children}</Selection.Provider>;
+}
+export function useWorkspace() {
+  const local = useSelection();
+  return useContext(Selection) ?? local;
+}
+
 export function Panels({ panel, select }: { panel: Panel; select: (p: Panel) => void }) {
   return (
     <nav class="panel-nav" aria-label="Run views">
@@ -66,10 +104,28 @@ function Grid({
                     key={t.id}
                     data-cell={t.id}
                     data-grade={t.label}
+                    data-letter={t.label}
+                    disabled={!matches.has(t.id)}
+                    onKeyDown={(e) => {
+                      const direction = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
+                      if (!direction) return;
+                      e.preventDefault();
+                      const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
+                      const buttons = Array.from(
+                        e.currentTarget.closest("table")?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+                      ).filter((b) => !b.disabled);
+                      const route = vertical
+                        ? buttons.filter((b) => (b.parentElement as HTMLTableCellElement).cellIndex === i + 1)
+                        : buttons;
+                      route[route.indexOf(e.currentTarget) + direction]?.focus();
+                    }}
                     aria-label={`${area}, ${t.angle}, ${subject(t.id)}, ${t.status}`}
                     aria-current={current?.id === t.id ? "true" : undefined}
                     class={[
                       "audit-square",
+                      t.provisional || ["Scoring", "Static check", "Cross-checking"].includes(t.status)
+                        ? "live-shimmer"
+                        : /^[A-E?]$/.test(t.label) && "animate-settle",
                       t.provisional && "provisional",
                       t.disputed && "dispute",
                       t.carried && "carried",
@@ -94,17 +150,19 @@ function Grid({
 }
 
 export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) => void }) {
-  const [query, search] = useState("");
-  const [angle, filter] = useState("");
-  const [hover, inspect] = useState("");
-  const [pinned, pin] = useState("");
+  const { query, search, angle, filter, hover, inspect, pinned, pin, grade, choose } = useWorkspace();
+  const distribution = groupRows(
+    tiles.filter((t) => !t.provisional),
+    (t) => t.label,
+  );
   const needle = query.trim().toLowerCase();
   const shown = tiles.filter(
     (t) =>
+      (!grade || (!t.provisional && grade === t.label)) &&
       (!angle || angle === t.angle) &&
       [t.id, subject(t.id), t.area, t.question, t.status].join(" ").toLowerCase().includes(needle),
   );
-  const current = tiles.find((t) => t.id === pinned) ?? shown.find((t) => t.id === hover) ?? shown[0];
+  const current = shown.find((t) => t.id === pinned) ?? shown.find((t) => t.id === hover) ?? shown[0];
   if (!tiles.length)
     return (
       <p role="status" class="audit-empty">
@@ -114,12 +172,38 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
   return (
     <section class="explorer">
       <div class="min-w-0">
+        <section class="distribution" aria-label="Settled grades">
+          {[...GRADES, "?"].map((g) => {
+            const count = distribution.get(g)?.length ?? 0;
+            return (
+              <button
+                key={g}
+                type="button"
+                aria-pressed={grade === g}
+                disabled={!count && grade !== g}
+                onClick={() => choose(grade === g ? "" : g)}
+              >
+                <span class="audit-square" data-letter={g}>
+                  {g}
+                </span>
+                {count}
+                <i style={{ width: `${(count / tiles.length) * 100}%` }} />
+              </button>
+            );
+          })}
+        </section>
         <div class="facets">
           <input
             type="search"
             aria-label="Find a criterion"
             placeholder="Find an area or criterion"
             value={query}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && shown[0]) {
+                pin(shown[0].id);
+                open(shown[0].id);
+              }
+            }}
             onInput={(e) => search(e.currentTarget.value)}
           />
           <select aria-label="Filter by angle" value={angle} onChange={(e) => filter(e.currentTarget.value)}>
@@ -133,6 +217,7 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
           <button
             type="button"
             onClick={() => {
+              choose("");
               search("");
               filter("");
               pin("");
@@ -158,6 +243,7 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
           <span>? · Ungraded</span>
           <span>Dashed · Provisional</span>
           <span>Corner · Disagreement</span>
+          <span>! · Execution failed</span>
           <span>Faded · Carried or filtered</span>
         </div>
       </div>
@@ -168,13 +254,13 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
               <strong>{subject(current.id)}</strong>
               <button
                 type="button"
-                aria-pressed={!!pinned}
+                aria-pressed={current.id === pinned}
                 onClick={() => {
                   inspect(current.id);
-                  pin(pinned ? "" : current.id);
+                  pin(current.id === pinned ? "" : current.id);
                 }}
               >
-                {pinned ? "Unpin" : "Pin"}
+                {current.id === pinned ? "Unpin" : "Pin"}
               </button>
             </div>
             <p class="text-sm muted">{current.status}</p>
@@ -191,9 +277,21 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
   );
 }
 
-export function Pairs({ jobs, focus }: { jobs: JobLive[]; focus: (key: string) => void }) {
+export function Pairs({
+  jobs,
+  focus,
+  preview,
+  selected,
+}: {
+  jobs: ExecutionJob[];
+  focus: (key: string) => void;
+  preview: (key: string) => void;
+  selected?: string;
+}) {
   const groups = groupRows(
-    jobs.filter((j) => j.kind === "scorer"),
+    jobs
+      .filter((j) => j.kind === "scorer")
+      .sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true })),
     (j) => j.area ?? "Other",
   );
   if (!groups.size) return <p class="muted">No scorer calls recorded.</p>;
@@ -205,7 +303,9 @@ export function Pairs({ jobs, focus }: { jobs: JobLive[]; focus: (key: string) =
         const pairs = groupRows(list, (j) => j.key.replace(/:[ab]$/, ""));
         return (
           <div key={area} class="pair-row">
-            <strong>{area}</strong>
+            <strong>
+              {area} · {list.filter((j) => j.status === "done" || j.status === "failed").length}/{list.length}
+            </strong>
             {Array.from(pairs, ([id, pair]) => (
               <div key={id}>
                 {(["a", "b"] as const).map((slot) => {
@@ -216,6 +316,9 @@ export function Pairs({ jobs, focus }: { jobs: JobLive[]; focus: (key: string) =
                     <button
                       type="button"
                       key={slot}
+                      aria-pressed={selected === job.key}
+                      onMouseEnter={() => preview(job.key)}
+                      onFocus={() => preview(job.key)}
                       title={label}
                       aria-label={label}
                       data-status={job.status}
@@ -234,7 +337,7 @@ export function Pairs({ jobs, focus }: { jobs: JobLive[]; focus: (key: string) =
   );
 }
 
-function groupRows<T>(items: T[], key: (item: T) => string) {
+export function groupRows<T>(items: T[], key: (item: T) => string) {
   const result = new Map<string, T[]>();
   for (const item of items) {
     const name = key(item);

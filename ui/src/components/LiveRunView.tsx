@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Grade } from "../../../src/core/grades";
 import { type CellLive, initialLiveState, type JobLive } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatTokens, runLimitUrl } from "../../../src/shared/policy";
+import type { AuditEvent } from "../../../src/shared/types";
 import { clauseTextClass, gradeBadgeClass } from "../styles";
-import { Explorer, Pairs, type Panel, Panels } from "./Explorer";
+import { partialUsage } from "./coverage";
+import { Explorer, groupRows, Pairs, Panels, useWorkspace } from "./Explorer";
+import { type ExecutionJob, executionJobs } from "./executionJobs";
 import { LiveCellModal, liveStatusLabel, ScorerStatusPills } from "./LiveCellModal";
-import { duration, LiveHeader } from "./LiveHeader";
+import { Diagnostics, duration, Progress } from "./LiveHeader";
 import { followRun } from "./liveStream";
 
 interface LiveRunViewProps {
@@ -150,7 +153,7 @@ function ActiveJobsSection({
   nowMs,
   highlightedKeys,
 }: {
-  jobList: JobLive[];
+  jobList: ExecutionJob[];
   nowMs: number;
   highlightedKeys: ReadonlySet<string>;
 }) {
@@ -159,19 +162,18 @@ function ActiveJobsSection({
     <section class="space-y-3">
       <h2 class="section-label">Jobs</h2>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {jobList.map((j, i) => {
+        {jobList.map((j) => {
           const running = j.status === "running" || j.status === "retrying";
           const highlighted = highlightedKeys.has(j.key);
           return (
             <div
               key={j.key}
               id={`job-${j.key}`}
-              style={{ "--i": i }}
-              class={`glass p-4 space-y-3 animate-enter scroll-mt-6 transition-shadow duration-300 ${
+              class={`glass p-4 space-y-3 scroll-mt-6 transition-shadow duration-300 ${
                 highlighted ? "ring-2 ring-live-500" : ""
               }`}
             >
-              <div class="flex items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-sm font-medium">
                     {j.key} <span class="text-xs font-normal text-[var(--fg-muted)]">({j.model})</span>
@@ -192,8 +194,9 @@ function ActiveJobsSection({
                   {j.expectedMs && ` · Estimated ${duration(j.expectedMs)}`}
                 </p>
               )}
-              {j.status === "done" && j.usage && (
+              {j.usage && (
                 <div class="text-[11px] font-mono text-[var(--fg-muted)]">
+                  {j.usage.incomplete && "Partial · "}
                   {formatTokens(j.usage.inputTokens)} in
                   {j.usage.cachedInputTokens > 0
                     ? ` · ${formatTokens(j.usage.cachedInputTokens)} cached`
@@ -216,7 +219,7 @@ function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string]
   return (
     <section class="space-y-3">
       <h2 class="section-label">Static Linters</h2>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {toolList.map((t, i) => (
           <div key={t.tool} style={{ "--i": i }} class="glass p-4 space-y-1.5 animate-enter">
             <div class="flex items-center justify-between">
@@ -226,8 +229,8 @@ function StaticToolsSection({ toolList }: { toolList: LiveState["tools"][string]
               >
                 {t.status === "running"
                   ? "running…"
-                  : t.status === "skipped"
-                    ? "skipped"
+                  : t.status !== "done"
+                    ? t.status
                     : `${t.findingCount ?? 0} hits · ${((t.durationMs ?? 0) / 1000).toFixed(1)}s`}
               </span>
             </div>
@@ -329,13 +332,20 @@ export function LiveRunView({
   onSelectCell,
   onRun,
 }: LiveRunViewProps) {
-  const [panel, selectPanel] = useState<Panel>("Explorer");
-  const [live, setLive] = useState(initialLiveState);
+  const { panel, selectPanel, pickJob, setQueue } = useWorkspace();
+  const [{ live, evidence }, update] = useState({ live: initialLiveState(), evidence: [] as AuditEvent[] });
   const [connection, setConnection] = useState("Connecting…");
   const callback = useRef(onRun);
   callback.current = onRun;
   useEffect(
-    () => followRun(repoSlug, runId, setLive, setConnection, (id, done) => callback.current(id, done)),
+    () =>
+      followRun(
+        repoSlug,
+        runId,
+        (live, evidence) => update({ live, evidence }),
+        setConnection,
+        (id, done) => callback.current(id, done),
+      ),
     [repoSlug, runId],
   );
   const [clock, setNowMs] = useState(() => Date.now());
@@ -344,6 +354,8 @@ export function LiveRunView({
 
   useEffect(() => () => clearTimeout(highlightTimerRef.current ?? undefined), []);
   const focusJobs = (primaryKey: string, keys: string[]) => {
+    pickJob(primaryKey);
+    setQueue("All");
     selectPanel("Execution");
     onSelectCell(null);
     setHighlightedKeys(new Set(keys));
@@ -361,7 +373,7 @@ export function LiveRunView({
   }, [live.terminal]);
 
   const nowMs = live.terminal && live.lastEventAt ? Date.parse(live.lastEventAt) : clock;
-  const { cells, jobs, eventLog } = live;
+  const { cells, jobs } = live;
   const cellList = Object.values(cells);
   const graded = cellList.filter((c) => c.grade).length;
 
@@ -374,7 +386,9 @@ export function LiveRunView({
         <h1>
           {repoSlug} · {live.terminal ?? live.phase}
         </h1>
-        <span>{connection}</span>
+        <span>
+          {connection} · {live.resolvedRunId ?? runId}
+        </span>
         <strong>
           {graded} / {cellList.length} graded
         </strong>
@@ -383,7 +397,8 @@ export function LiveRunView({
           {jobList.filter((j) => j.status === "failed").length} failed
         </button>
       </div>
-      {live.runError && panel !== "Execution" && <p role="alert">{live.runError}</p>}
+      <Progress events={evidence} live={live} nowMs={nowMs} />
+      {live.runError && <p role="alert">{live.runError}</p>}
       <Panels panel={panel} select={selectPanel} />
       {panel === "Explorer" && (
         <LiveExplorer live={live} nowMs={nowMs} onSelectCell={onSelectCell} focusJobs={focusJobs} />
@@ -394,11 +409,10 @@ export function LiveRunView({
           repoSlug={repoSlug}
           runId={runId}
           live={live}
+          evidence={evidence}
           nowMs={nowMs}
-          connection={connection}
-          controls={controls}
+          controls={controls && connection === "Connected"}
           highlightedKeys={highlightedKeys}
-          focusJobs={focusJobs}
         />
       )}
       {selectedCell && (
@@ -410,11 +424,7 @@ export function LiveRunView({
           activeSlots={live.activeSlots}
           expectedChunks={live.chunksByArea[selectedCell.area] ?? 1}
           nowMs={nowMs}
-          cellEvents={eventLog.filter(
-            (e) =>
-              ("criterionId" in e && e.criterionId === selectedCell.criterionId) ||
-              ("area" in e && e.area === selectedCell.area),
-          )}
+          cellEvents={evidence}
           onFocusJobs={focusJobs}
           onClose={() => onSelectCell(null)}
         />
@@ -423,71 +433,147 @@ export function LiveRunView({
   );
 }
 
-function Execution({
+export function Execution({
   repoSlug,
   runId,
   live,
   nowMs,
-  connection,
   controls,
-  highlightedKeys,
-  focusJobs,
+  evidence,
+  highlightedKeys = new Set<string>(),
+  partial = false,
 }: Pick<LiveRunViewProps, "repoSlug" | "runId" | "controls"> & {
   live: LiveState;
   nowMs: number;
-  connection: string;
-  highlightedKeys: Set<string>;
-  focusJobs: (id: string, keys: string[]) => void;
+  evidence: AuditEvent[];
+  highlightedKeys?: Set<string>;
+  partial?: boolean;
 }) {
-  const { tools, jobs, eventLog } = live;
-  const toolList = Object.values(tools);
-  const jobList = Object.values(jobs);
-  const current = jobList.filter((j) => j.status !== "done" || highlightedKeys.has(j.key));
-  const completed = jobList.filter((j) => j.status === "done" && !highlightedKeys.has(j.key));
+  const { tools, eventLog } = live;
+  const toolList = Object.values(tools).sort(
+    (a, b) => Number(b.status === "failed") - Number(a.status === "failed"),
+  );
+  const jobList = executionJobs(live, evidence);
   const providers = Object.values(live.providers);
+  const { queue, setQueue, job, pickJob } = useWorkspace();
+  const [hover, preview] = useState("");
+  const failed = jobList.filter((j) => j.status === "failed");
+  const pending = jobList.filter(
+    (j) => j.status === "queued" || j.status === "running" || j.status === "retrying",
+  );
+  const completed = jobList.filter((j) => j.status === "done");
+  const groups = {
+    All: [...failed, ...pending, ...completed],
+    Pending: pending,
+    Failed: failed,
+    Checkers: jobList.filter((j) => j.kind === "checker"),
+  };
+  const visible = groups[queue as keyof typeof groups] ?? groups.All;
+  const selected = visible.find((j) => j.key === job) ?? visible.find((j) => j.key === hover) ?? visible[0];
+  const incomplete = partial || !!live.usage?.incomplete || partialUsage(evidence);
   return (
-    <>
-      <LiveHeader repoSlug={repoSlug} runId={runId} live={live} nowMs={nowMs} connection={connection} />
-      <Pairs jobs={jobList} focus={(id) => focusJobs(id, [id])} />
-      {providers.map((state) => (
-        <ProviderLimit
-          key={state.provider}
-          state={state}
-          nowMs={nowMs}
-          disabled={
-            !controls ||
-            connection !== "Connected" ||
-            runId === "latest" ||
-            !["scoring", "checking"].includes(live.phase)
-          }
-          url={runLimitUrl(repoSlug, runId)}
-        />
-      ))}
-      {!providers.length && (
-        <p class="muted text-sm">
-          Limits require a worker reporting provider queues during scoring or checking.
-        </p>
-      )}
-      <ActiveJobsSection jobList={current} nowMs={nowMs} highlightedKeys={highlightedKeys} />
-      {completed.length > 0 && (
-        <details>
-          <summary>Completed jobs ({completed.length})</summary>
-          <ActiveJobsSection jobList={completed} nowMs={nowMs} highlightedKeys={highlightedKeys} />
-        </details>
-      )}
-      <StaticToolsSection toolList={toolList} />
-
-      <details class="text-xs text-[var(--fg-muted)]">
-        <summary class="cursor-pointer select-none">Recent activity ({eventLog.length} events)</summary>
-        <div class="mt-2 max-h-48 overflow-y-auto glass p-3 font-mono space-y-1">
-          {eventLog.map((e, i) => (
-            <div key={`${e.at}-${i}`} class="break-all">
-              {e.at.slice(11, 19)} {e.type} {JSON.stringify(e)}
-            </div>
+    <div class="execution">
+      <div class="space-y-3 min-w-0">
+        <div class="facets">
+          {Object.entries(groups).map(([name, list]) => (
+            <button
+              type="button"
+              key={name}
+              aria-pressed={queue === name}
+              onClick={() => {
+                setQueue(name);
+                pickJob("");
+                preview("");
+              }}
+            >
+              {name} ({list.length})
+            </button>
           ))}
         </div>
-      </details>
-    </>
+        {failed.length > 0 && (
+          <p role="status">
+            {failed.length} failed · {failed[0]?.key} · {failed[0]?.detail}
+          </p>
+        )}
+        {selected && (
+          <div class="job-preview">
+            <button
+              type="button"
+              class="float-right"
+              aria-pressed={!!job}
+              onClick={() => pickJob(job ? "" : selected.key)}
+            >
+              {job ? "Unpin" : "Pin"}
+            </button>
+            <strong>
+              {selected.key} · {selected.status}
+            </strong>
+            <p>
+              {selected.model} · {selected.detail}
+            </p>
+            {selected.durationMs != null && duration(selected.durationMs)}
+          </div>
+        )}
+        <Pairs
+          jobs={visible}
+          selected={selected?.key}
+          preview={preview}
+          focus={(key) => {
+            preview(key);
+            pickJob(job === key ? "" : key);
+          }}
+        />
+        <div class="job-list">
+          <ActiveJobsSection jobList={visible} nowMs={nowMs} highlightedKeys={highlightedKeys} />
+        </div>
+      </div>
+      <div class="space-y-3 min-w-0">
+        {incomplete && <p role="status">Partial usage · recorded totals may exclude calls.</p>}
+        <Diagnostics live={live} nowMs={nowMs} partial={incomplete} />
+        <details open>
+          <summary>Calls by model and account</summary>
+          {Array.from(
+            groupRows(jobList, (j) => j.model || "Unknown model"),
+            ([model, list]) => (
+              <p class="text-sm" key={model}>
+                {model} · {list.length} calls · {list.filter((j) => j.status === "failed").length} failed
+              </p>
+            ),
+          )}
+        </details>
+        {providers.map((state) => (
+          <ProviderLimit
+            key={state.provider}
+            state={state}
+            nowMs={nowMs}
+            disabled={
+              !controls ||
+              !!live.terminal ||
+              runId === "latest" ||
+              !["scoring", "checking"].includes(live.phase)
+            }
+            url={runLimitUrl(repoSlug, runId)}
+          />
+        ))}
+        {!providers.length && (
+          <p class="muted text-sm">
+            Limits require a worker reporting provider queues during scoring or checking.
+          </p>
+        )}
+        <StaticToolsSection toolList={toolList} />
+
+        <details class="text-xs text-[var(--fg-muted)]">
+          <summary class="cursor-pointer select-none">Recent activity ({eventLog.length} events)</summary>
+          <div class="mt-2 max-h-48 overflow-y-auto glass p-3 font-mono space-y-1">
+            {eventLog.map((e, i) => (
+              <div key={`${e.at}-${i}`} class="break-all">
+                {e.at.slice(11, 19)} {e.type} {JSON.stringify(e)}
+              </div>
+            ))}
+          </div>
+        </details>
+      </div>
+    </div>
   );
 }
 function Attention({

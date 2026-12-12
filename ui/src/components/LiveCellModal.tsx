@@ -284,24 +284,35 @@ export function LiveCellModal({
           </div>
         )}
 
-        <div class="space-y-2">
-          <div class="section-label">Live Events ({cellEvents.length})</div>
-          <div class="max-h-48 overflow-y-auto bg-stone-100/80 dark:bg-stone-950/60 p-3 font-mono text-[11px] text-stone-600 dark:text-stone-400 space-y-1">
-            {cellEvents.length === 0 ? (
-              <div>Waiting for events on this cell…</div>
-            ) : (
-              cellEvents.map((e, i) => (
-                <div key={`${e.at}-${i}`} class="truncate">
-                  {e.at.slice(11, 19)} {e.type}
-                  {"state" in e && e.state ? ` · ${e.state}` : ""}
-                  {"model" in e && e.model ? ` · ${e.model}` : ""}
-                  {"detail" in e && e.detail ? ` · ${e.detail}` : ""}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+        <EvidenceTimeline events={cellEvents} id={cell.criterionId} />
       </div>
     </div>
+  );
+}
+
+export function EvidenceTimeline({ events, id }: { events: AuditEvent[]; id: string }) {
+  const steps = events.filter((e) => e.type === "cell.state" && e.criterionId === id);
+  return (
+    <details open>
+      <summary>Evidence timeline ({steps.length})</summary>
+      {!steps.length && <p>No criterion events recorded.</p>}
+      <ol class="max-h-48 overflow-y-auto text-xs space-y-2">
+        {steps.map(
+          (e, i) =>
+            e.type === "cell.state" && (
+              <li key={e.at + i}>
+                <time>{new Date(e.at).toLocaleTimeString()}</time> · {e.state}
+                {e.grade ? ` · ${e.grade}` : e.provisionalGrade && ` provisional ${e.provisionalGrade}`}
+                {e.detail && <p>{e.detail}</p>}
+                {e.clauses?.map((c) => (
+                  <span class="mr-3" key={c.id}>
+                    {c.id} · {c.status}
+                  </span>
+                ))}
+              </li>
+            ),
+        )}
+      </ol>
+    </details>
   );
 }

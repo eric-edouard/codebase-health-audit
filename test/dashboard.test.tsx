@@ -153,3 +153,49 @@ test("missing evidence settles as ungraded and clears a provisional letter", () 
     expect(final.grade).toBeNull();
   }
 });
+
+import { executionJobs } from "../ui/src/components/executionJobs";
+
+test("queued pairs follow declared chunk slots and disappear when the plan is uncertain or terminal", () => {
+  const split = {
+    type: "area.split" as const,
+    area: "server",
+    at: "2026-12-12T10:00:00Z",
+    totalTokens: 10,
+    chunks: [{ id: "server#1", fileCount: 1, tokens: 10 }],
+  };
+  const state = applyLiveEvent(initialLiveState(), split);
+  state.activeSlots = ["a", "b"];
+  state.expectedScorerCalls = 2;
+  const failed = applyLiveEvent(state, {
+    type: "scorer.done",
+    key: "server#1:a",
+    area: "server",
+    slot: "a",
+    at: split.at,
+    ok: false,
+    durationMs: 10,
+  });
+  expect(executionJobs(failed, [split]).map((j) => [j.key, j.status])).toEqual([
+    ["server#1:a", "failed"],
+    ["server#1:b", "queued"],
+  ]);
+  expect(executionJobs({ ...failed, terminal: "failed" }, [split])).toEqual(Object.values(failed.jobs));
+  expect(executionJobs({ ...failed, expectedScorerCalls: 1 }, [split])).toEqual(Object.values(failed.jobs));
+  expect(executionJobs(failed, [])).toEqual(Object.values(failed.jobs));
+});
+
+test("missing usage and failed tools stay visible even with a complete scoreboard", () => {
+  const detail = {
+    scoreboard: {
+      criteria: [{ grade: "A" }],
+      coverage: auditCoverage([{ grade: "A" }], [], 0, [], 0, false),
+    },
+    events: [
+      { type: "static.tool.done", tool: "lint", status: "failed", findingCount: 0 },
+      { type: "scorer.done", key: "app:a", ok: true },
+    ],
+    staticDossier: { tools: [{ tool: "lint", status: "failed" }] },
+  } as unknown as RunDetail;
+  expect(coverage(detail)).toMatchObject({ unknownUsage: true, failedTools: ["lint"], incomplete: true });
+});
