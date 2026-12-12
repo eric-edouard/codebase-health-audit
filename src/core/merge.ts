@@ -61,6 +61,11 @@ function settlePair(
   return { merged: null, proven: null };
 }
 
+// Archived disputes stored only a boolean. New ones retain the verified source in settlement.
+function disputeFailure(decision: Rulings[string] | undefined) {
+  return typeof decision === "boolean" ? decision : decision?.failure;
+}
+
 function settleClause(
   criterionId: string,
   clauseId: string,
@@ -85,11 +90,12 @@ function settleClause(
   }
   if ((aVal === false) !== (bVal === false)) {
     const key = `${criterionId}|${clauseId}|${aVal === false ? "a" : "b"}`;
-    if (!(key in rulings)) {
+    const decision = disputeFailure(rulings[key]);
+    if (decision === undefined) {
       unruled.push(key);
       return { merged: null, proven: null };
     }
-    if (rulings[key]) return { merged: false, proven: false };
+    if (decision) return { merged: false, proven: false };
     // A rebuttal cannot establish compliance without a positive observation.
     if (aVal !== true && bVal !== true) {
       unruled.push(key);
@@ -140,9 +146,11 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     const combined = dedupeQuotes([
       ...(slotA?.quotesByClause[check.id] ?? []),
       ...(slotB?.quotesByClause[check.id] ?? []),
+      ...["a", "b", "missing"].flatMap((slot) => {
+        const ruling = rulings[`${criterion.id}|${check.id}|${slot}`];
+        return typeof ruling === "object" && (ruling.failure || slot === "missing") ? [ruling.quote] : [];
+      }),
     ]);
-    const recovered = rulings[`${criterion.id}|${check.id}|missing`];
-    if (typeof recovered === "object") combined.push(recovered.quote);
     if (combined.length > 0) quotesByClause[check.id] = combined;
   }
 

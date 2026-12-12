@@ -93,6 +93,42 @@ test("a refuted lone accusation is unknown and samples cannot prove universal co
   expect(verifyRuling(claim, "failure", { ...quote, text: "madeUp" })).toBeUndefined();
   expect(verifyRuling({ ...claim, mode: "any" }, "compliance", quote)).toEqual({ failure: false, quote });
 });
+test("a positive vote never turns a sample into universal or global proof", () => {
+  const quote = { file: "proof.ts", text: "bounded()" };
+  const claim = {
+    slot: "a" as const,
+    mode: "all" as const,
+    positive: true,
+    criterionId: c.id,
+    clauseId: "reads",
+    key: "core.query|reads|a",
+    ask: "bounded?",
+    why: "",
+    quotes: [quote],
+  };
+  const global = { ...claim, mode: "global" as const };
+  expect(checkerPlan([global, claim]).skipped).toEqual([global.key]);
+  expect(verifyRuling(global, "compliance", quote)).toBeUndefined();
+  expect(verifyRuling(claim, "compliance", quote)).toBeUndefined();
+  expect(verifyRuling({ ...claim, mode: "any" }, "failure", quote)).toBeUndefined();
+  expect(verifyRuling({ ...claim, mode: "any" }, "compliance", quote)).toEqual({ failure: false, quote });
+  const grade = first(raw.grades);
+  for (const failure of [true, false]) {
+    const ruling = verifyRuling({ ...claim, complete: !failure }, failure ? "failure" : "compliance", quote);
+    if (!ruling) throw new Error("missing proof");
+    const { record } = mergeCriterion({
+      criterion,
+      staticAnswers: {},
+      rawA: grade,
+      rawB: { ...grade, checks: { reads: true } },
+      rulings: { [claim.key]: ruling },
+      previousGrade: null,
+    });
+    expect(record.checks.reads).toBe(!failure);
+    if (failure) expect(record.quotesByClause.reads).toContainEqual(quote);
+    else expect(record.quotesByClause.reads).not.toContainEqual(quote);
+  }
+});
 async function fixture(fn: (dir: string) => Promise<void>) {
   const dir = await mkdtemp(join(tmpdir(), "audit-evidence-"));
   try {
@@ -374,6 +410,28 @@ test("checker retrieves late in-scope evidence and distinguishes bounded samples
       positive: false,
       quotes: [{ file: "../outside", text: "secret" }],
     };
+    await writeFile(join(dir, "wide.ts"), `first()\n${"x".repeat(26000)}\nsecond(   end )`);
+    const cited = first(
+      await resolveQuoteLines(
+        [
+          {
+            ...claim,
+            quotes: [
+              { file: "wide.ts", text: "first()" },
+              { file: "wide.ts", text: "second( end )" },
+            ],
+          },
+        ],
+        dir,
+        [{ ...task, files: ["wide.ts"] }],
+      ),
+    );
+    expect(cited.complete).toBe(false);
+    expect(cited.quotes.map((q) => q.text).join(" ")).toContain("second(   end )");
+    expect(cited.quotes[0]?.text).toContain("first()");
+    expect(cited.quotes.reduce((sum, q) => sum + q.text.length + q.file.length + 32, 0)).toBeLessThanOrEqual(
+      24000,
+    );
     const context = {
       "archive-copy-worker.ts": "copyArchiveFile(input)",
       "backup.test.ts": "expect(copyArchiveFile).toHaveBeenCalled()",

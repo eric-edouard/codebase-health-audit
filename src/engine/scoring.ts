@@ -346,7 +346,7 @@ async function runCheckerBatch(
     "Check implementation and tests separately. A test import does not prove a production dependency. Look for existing delegated work and complementary tests across files. Rule only on the stated check, not unrelated work.",
     "Review each claim's clause requirement, reasoning, and verbatim code quotes below.",
     "Use failure only with a proven violation. Use compliance only with affirmative proof. Missing evidence, incomplete scope, unsupported claims and uncertainty are insufficient. Use only the supplied scope and witnesses. Do not use tools.",
-    'Every ruling requires exact proof from its own supplied files. For all, one counterexample suffices. For any, one positive witness suffices. Other missing conclusions require complete context. Complete means every unresolved file is supplied. Chunks already unanimously covered in the non-decisive direction are listed in observations. Never infer absence from excerpts. Return strict JSON: { "rulings": { "<key>": "failure" | "compliance" | "insufficient" }, "proof": {"<key>":{"file":"path","text":"exact source"}} }',
+    'Every ruling requires exact proof from its own supplied files. For all, one counterexample suffices. For any, one positive witness suffices. All other conclusions require complete context, even when a scorer voted yes. Complete means every unresolved file is supplied. Chunks already unanimously covered in the non-decisive direction are listed in observations. Never infer absence from excerpts. Return strict JSON: { "rulings": { "<key>": "failure" | "compliance" | "insufficient" }, "proof": {"<key>":{"file":"path","text":"exact source"}} }',
     JSON.stringify(job.batch),
   ].join("\n\n");
 
@@ -369,7 +369,7 @@ async function runCheckerBatch(
       const ruling = verifyRuling(claim, res.data.rulings[claim.key], res.data.proof?.[claim.key]);
       if (ruling === undefined) continue;
       allRulings[claim.key] = ruling;
-      if (typeof ruling === "boolean" ? ruling : ruling.failure) confirmed++;
+      if (ruling.failure) confirmed++;
       else refuted++;
     }
   }

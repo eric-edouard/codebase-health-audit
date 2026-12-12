@@ -6,29 +6,53 @@ import type { Quote } from "../core/schemas";
 import type { AreaChunkTask } from "./scoring";
 
 function rankSource(file: string, text: string, terms: string[], claim: DisputedClaim) {
-  const needle = claim.quotes.find((q) => q.file === file && findQuoteLine(text, q.text))?.text;
+  const witnesses = claim.quotes.flatMap((q) => {
+    if (q.file !== file) return [];
+    const line = findQuoteLine(text, q.text);
+    if (!line) return [];
+    const offset = text.indexOf(q.text);
+    return [{ text: q.text, offset: offset >= 0 ? offset : text.split("\n", line - 1).join("\n").length }];
+  });
   const lower = text.toLowerCase();
   const hits = terms.filter((t) => lower.includes(t));
-  const offset = needle
-    ? Math.max(0, text.indexOf(needle))
-    : Math.max(0, lower.indexOf(hits.sort((a, b) => b.length - a.length)[0] ?? ""));
-  const rank = (needle ? 100 : 0) + hits.length + terms.filter((t) => file.toLowerCase().includes(t)).length;
-  return { file, text, rank, offset };
+  const offset = Math.max(0, lower.indexOf(hits.sort((a, b) => b.length - a.length)[0] ?? ""));
+  const rank = hits.length + terms.filter((t) => file.toLowerCase().includes(t)).length;
+  return { file, text, rank, offset, witnesses };
 }
 function evidenceWindow(candidates: ReturnType<typeof rankSource>[]) {
   // An excerpt can prove a witness, never that we examined every file.
-  const complete = candidates.reduce((n, c) => n + c.text.length + c.file.length + 32, 0) <= 24000;
+  const budget = 24000;
+  const complete = candidates.reduce((n, c) => n + c.text.length + c.file.length + 32, 0) <= budget;
   const quotes: (Quote & { testFile: boolean })[] = [];
-  for (const { file, text, offset } of candidates.sort(
-    (a, b) => b.rank - a.rank || a.file.localeCompare(b.file),
-  )) {
-    const start = complete ? 0 : Math.max(0, offset - 450);
-    quotes.push({
-      file,
-      testFile: testFile.test(file),
-      text: complete ? text : text.slice(start, start + 3000),
-    });
-    if (!complete && quotes.length === 8) break;
+  const ranked = candidates.sort((a, b) => b.rank - a.rank || a.file.localeCompare(b.file));
+  let remaining = budget;
+  function add(file: string, text: string) {
+    const cost = text.length + file.length + 32;
+    if (cost > remaining || (!complete && !text)) return;
+    quotes.push({ file, testFile: testFile.test(file), text });
+    remaining -= cost;
+  }
+  if (complete) {
+    for (const { file, text } of ranked) add(file, text);
+    return { quotes, complete };
+  }
+  // Reserve space for both scorers, including distant citations in the same file.
+  const count = ranked.reduce((n, c) => n + c.witnesses.length, 0);
+  const width = Math.min(3000, Math.floor(budget / Math.max(1, count)));
+  for (const { file, text, witnesses } of ranked) {
+    for (const witness of witnesses) {
+      if (quotes.some((q) => q.file === file && findQuoteLine(q.text, witness.text))) continue;
+      const size = Math.max(width - file.length - 32, witness.text.length);
+      const start = Math.max(0, witness.offset - Math.min(450, Math.floor((size - witness.text.length) / 2)));
+      const excerpt = text.slice(start, start + size);
+      if (findQuoteLine(excerpt, witness.text)) add(file, excerpt);
+    }
+  }
+  for (const { file, text, offset } of ranked) {
+    if (quotes.length >= 8) break;
+    if (quotes.some((q) => q.file === file)) continue;
+    const start = Math.max(0, offset - 450);
+    add(file, text.slice(start, start + Math.min(3000, Math.max(0, remaining - file.length - 32))));
   }
   return { quotes, complete };
 }
@@ -54,7 +78,7 @@ export async function resolveQuoteLines(
     const files = [...new Set(chunks.flatMap((t) => t.files))];
     if (!files.length) continue;
     const terms = [...new Set(`${claim.clauseId} ${claim.ask}`.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [])];
-    const candidates: { file: string; text: string; rank: number; offset: number }[] = [];
+    const candidates: ReturnType<typeof rankSource>[] = [];
     for (const file of files) {
       let text = cache.get(file);
       if (text === undefined) {

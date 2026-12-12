@@ -83,7 +83,7 @@ export interface DisputedClaim {
 
 // Dispatch and settlement must agree about what a packet can establish.
 export function permitsRuling(claim: DisputedClaim, failure: boolean) {
-  if (claim.slot !== "missing") return failure ? claim.mode === "all" || !!claim.complete : claim.positive;
+  if (!failure && claim.slot !== "missing" && !claim.positive) return false;
   return !!claim.complete || (failure ? claim.mode === "all" : claim.mode === "any");
 }
 
@@ -96,5 +96,5 @@ export function verifyRuling(claim: DisputedClaim, decision: string | undefined,
     !claim.quotes.some((q) => q.file === quote.file && findQuoteLine(q.text, quote.text))
   )
     return;
-  return claim.slot === "missing" ? { failure, quote: { file: quote.file, text: quote.text } } : failure;
+  return { failure, quote: { file: quote.file, text: quote.text } };
 }
