@@ -94,7 +94,7 @@ describe("import edge extraction and LLM JSON parsing", () => {
       await writeFile(join(dir, "a.ts"), 'import { b } from "./b";\n');
       await writeFile(join(dir, "b.ts"), "export const b = 1;\n");
       const edges = await extractImportEdges(dir, ["a.ts", "b.ts"]);
-      expect(edges).toEqual([{ from: "a.ts", to: "b.ts" }]);
+      expect(edges).toEqual([{ from: "a.ts", to: "b.ts", line: 1, kind: "runtime", test: false }]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -221,7 +221,7 @@ describe("UI HTTP server security and static clause evaluation", () => {
     };
     const res = evaluateStaticClauses(map, dossier);
     expect(res["core-structure"]?.["biome-clean"]).toBe(true);
-    expect(res["core-structure"]?.["oxlint-clean"]).toBeUndefined();
+    expect(res["core-structure"]?.["oxlint-clean"]).toBeNull();
   });
 
   test("CLI exits non-zero on unknown model ID and UI bundle exists", async () => {
@@ -782,7 +782,7 @@ describe("Resilient grades and measured criteria", () => {
         },
       ],
     });
-    const outcomes = await evaluateMeasuredCriteria(map, process.cwd());
+    const { outcomes } = await evaluateMeasuredCriteria(map, process.cwd());
     expect(outcomes["core.size-cap"]).toEqual({
       grade: "B",
       measured: { value: 2, command: "echo 2", max: { A: 0, B: 2, C: 5, D: 10, E: 20 } },

@@ -48,6 +48,7 @@ const ClauseCheckSchema = z
     staticRule: z.string().min(1).optional(),
   })
   .strict();
+export type ProbeEvidence = Record<string, { status: string; locations: string[] }>;
 export type ClauseCheck = z.infer<typeof ClauseCheckSchema>;
 
 const CriterionSchema = z
@@ -115,8 +116,11 @@ export const MapSchema = z
     { message: "Every criterion area must reference a declared area key" },
   );
 export const GeneratedMapSchema = MapSchema.refine(
-  (m) => m.criteria.every((c) => c.checks?.every((ch) => ch.mode)),
-  "Generated checks require explicit all, any or global modes",
+  (m) =>
+    !m.setup &&
+    !m.inbox.length &&
+    m.criteria.every((c) => !c.measured && c.checks?.every((ch) => ch.mode && !ch.probe && !ch.measured)),
+  "Generated checks require explicit modes and cannot supply commands",
 );
 export type HealthMap = z.infer<typeof MapSchema>;
 

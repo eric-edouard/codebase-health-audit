@@ -1,8 +1,11 @@
 {
   "repo": "codebase-health-audit",
+  "setup": "bun install --frozen-lockfile --ignore-scripts",
   "exclude": ["node_modules/**", "ui/dist/**"],
   "hubs": ["src/core/schemas.ts", "src/static/exec.ts"],
   "inbox": [
+    {"command": "bunx fallow dead-code --format json", "why": "Check an unused dependency alone against finding exit codes.", "from": "https://github.com/eric-edouard/codebase-health-audit/pull/59"},
+    {"command": "rg -n \"answers\\[c.id\\] = row|row\\[ch.id\\] = null\" src/engine", "why": "Verify that evidence collection owns its results and never mutates caller inputs.", "from": "https://github.com/eric-edouard/codebase-health-audit/pull/59"},
     {
       "command": "rg -n 'supportsBroad|CLI_BUILDERS' src",
       "why": "Check actual outgoing tool declarations with an isolated local provider before allowing a CLI for evidence-only Broad Read. Feature flags alone can leave tools enabled.",

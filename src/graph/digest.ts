@@ -1,4 +1,7 @@
 export interface GraphEdge {
+  kind?: "type" | "runtime" | "dynamic" | "require";
+  line?: number;
+  test?: boolean;
   from: string;
   to: string;
 }

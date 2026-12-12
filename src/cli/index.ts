@@ -90,6 +90,7 @@ program
   .option("--effort <level>", "Override thinking effort (low|medium|high)")
   .option("--areas <list>", "Comma-separated area keys to audit (row filter)")
   .option("--angles <list>", "Comma-separated angle names to audit (column filter)")
+  .option("--trusted-probes", "Execute reviewed repository probe commands as evidence hints")
   .option("--static-only", "Run only the ephemeral static engine (0 LLM tokens)")
   .option(
     "--skeptic-only",
@@ -114,6 +115,7 @@ program
         areas?: string;
         angles?: string;
         staticOnly?: boolean;
+        trustedProbes?: boolean;
         skepticOnly?: boolean;
         publish?: boolean;
         runsDir?: string;
@@ -142,6 +144,7 @@ program
         ref: opts.ref,
         runsDir: opts.runsDir,
         staticOnly: opts.staticOnly,
+        trustedProbes: opts.trustedProbes,
         skepticOnly: opts.skepticOnly,
         noPublish: opts.publish === false,
         map,

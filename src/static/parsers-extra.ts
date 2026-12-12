@@ -3,15 +3,11 @@ import type { StaticFinding } from "../core/schemas";
 import { BiomeReportSchema, FallowDeadCodeSchema, OxlintReportSchema, parseJsonSafe } from "./parsers";
 
 const FallowDupesSchema = z.object({
-  clone_groups: z
-    .array(
-      z.object({
-        instances: z
-          .array(z.object({ file: z.string().min(1), start_line: z.number().optional() }))
-          .default([]),
-      }),
-    )
-    .default([]),
+  clone_groups: z.array(
+    z.object({
+      instances: z.array(z.object({ file: z.string().min(1), start_line: z.number().optional() })).min(2),
+    }),
+  ),
 });
 
 const RuffReportSchema = z.array(
@@ -88,9 +84,14 @@ export function parseSwiftLintFindings(stdout: string): StaticFinding[] {
 }
 
 const TOOL_REPORT_SCHEMAS: Record<string, z.ZodTypeAny> = {
-  biome: BiomeReportSchema,
-  oxlint: OxlintReportSchema,
-  fallow: FallowDeadCodeSchema,
+  biome: BiomeReportSchema.extend({ diagnostics: BiomeReportSchema.shape.diagnostics.removeDefault() }),
+  oxlint: OxlintReportSchema.extend({ diagnostics: OxlintReportSchema.shape.diagnostics.removeDefault() }),
+  fallow: FallowDeadCodeSchema.required().extend({
+    unused_files: FallowDeadCodeSchema.shape.unused_files.removeDefault(),
+    unused_exports: FallowDeadCodeSchema.shape.unused_exports.removeDefault(),
+    unused_types: FallowDeadCodeSchema.shape.unused_types.removeDefault(),
+    boundary_violations: FallowDeadCodeSchema.shape.boundary_violations.removeDefault(),
+  }),
   "fallow-dupes": FallowDupesSchema,
   ruff: RuffReportSchema,
   swiftlint: SwiftLintReportSchema,
@@ -104,10 +105,24 @@ export function validateToolJsonSchema(
   const schema = TOOL_REPORT_SCHEMAS[tool];
   if (!schema) return { ok: true };
   const res = schema.safeParse(rawJson);
-  if (res.success) return { ok: true };
+  if (res.success) {
+    if (
+      tool === "fallow-dupes" &&
+      Number((rawJson as { clone_groups_omitted?: number }).clone_groups_omitted) > 0
+    )
+      return { ok: false, error: "Incomplete duplicate report" };
+    return { ok: true };
+  }
   const first = res.error.issues[0];
   return {
     ok: false,
     error: `schema mismatch: ${first?.path.join(".") || "root"} ${first?.message ?? "invalid"}`,
   };
+}
+
+// Call only after report validation. Fallow also counts categories outside our four rules.
+export function validToolExit(tool: string, code: number | null, findings: number) {
+  if (code === 0) return true;
+  if (tool === "swiftlint") return code === 2 && findings > 0;
+  return code === 1 && (tool === "fallow" || findings > 0);
 }

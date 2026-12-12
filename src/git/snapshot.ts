@@ -1,11 +1,17 @@
-import { existsSync, rmSync } from "node:fs";
-import { rm, symlink } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { lstat, readFile, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { registerShutdownHook, runCommand, runCommandSync } from "../static/exec";
 
 const BINARY_OR_VENDORED_EXTS = new Set([
   ".onnx",
   ".bin",
+  ".m4a",
+  ".caf",
+  ".aiff",
+  ".flac",
+  ".aac",
+  ".mp4a",
   ".wav",
   ".mp3",
   ".mp4",
@@ -58,6 +64,18 @@ function isExcludedAsset(path: string): boolean {
 
 export function filterSourceFiles(files: readonly string[]): string[] {
   return files.filter((f) => !isExcludedAsset(f));
+}
+
+// Extensionless fixtures and symlinks must not leak bytes outside the snapshot into prompts.
+export async function snapshotSources(repo: string, tracked: string[]) {
+  const files: string[] = [],
+    omitted: string[] = [];
+  for (const path of filterSourceFiles(tracked)) {
+    const file = join(repo, path);
+    if (!(await lstat(file)).isFile() || (await readFile(file)).includes(0)) omitted.push(path);
+    else files.push(path);
+  }
+  return { files, omitted };
 }
 
 export async function runGit(repo: string, args: readonly string[]): Promise<string> {
@@ -124,11 +142,6 @@ export async function createWorktreeSnapshot(repo: string, dest: string, sha: st
   activeWorktrees.set(dest, repo);
   try {
     await runGit(repo, ["worktree", "add", "-q", "--detach", dest, sha]);
-    const srcNodeModules = join(repo, "node_modules");
-    const destNodeModules = join(dest, "node_modules");
-    if (existsSync(srcNodeModules) && !existsSync(destNodeModules)) {
-      await symlink(srcNodeModules, destNodeModules, "dir").catch(() => {});
-    }
   } catch (err) {
     activeWorktrees.delete(dest);
     throw err;
