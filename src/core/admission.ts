@@ -7,61 +7,60 @@ export function hostPressure(memoryLevel: number, load: number[], cpus: number):
 }
 
 /** One FIFO per provider. Only successful calls admitted after a cooldown grow the window. */
-export class Admission {
-  private waiting: Array<() => void> = [];
-  private active = 0;
-  private window = Infinity;
-  private until = 0;
-  private cause: Backoff | null = null;
-  private pressure: Pressure = null;
-  private requested: number | null = null;
-  private hostLimit = Infinity;
+export function createAdmission() {
+  const waiting: Array<() => void> = [];
+  let active = 0;
+  let window = Infinity;
+  let until = 0;
+  let lastCause: Backoff | null = null;
+  let host: Pressure = null;
+  let requestedLimit: number | null = null;
+  let hostLimit = Infinity;
 
-  configure(requested: number | null, pressure: Pressure, demand: number) {
-    this.requested = requested;
-    if (!pressure) this.hostLimit = Infinity;
-    else if (!this.pressure) this.hostLimit = Math.max(1, Math.floor((this.active || demand) / 2));
-    this.pressure = pressure;
+  function configure(requested: number | null, pressure: Pressure, demand: number) {
+    requestedLimit = requested;
+    if (!pressure) hostLimit = Infinity;
+    else if (!host) hostLimit = Math.max(1, Math.floor((active || demand) / 2));
+    host = pressure;
   }
 
-  enqueue(start: () => void) {
-    this.waiting.push(start);
+  function enqueue(start: () => void) {
+    waiting.push(start);
   }
 
-  finish(now: number, started: number, ok: boolean, cause?: Backoff) {
+  function finish(now: number, started: number, ok: boolean, cause?: Backoff) {
     if (cause) {
-      this.window = Math.max(1, Math.floor(Math.min(this.active, this.window) / 2));
-      this.until = now + 2000;
-      this.cause = cause;
-    } else if (ok && started >= this.until) {
-      this.window++;
+      window = Math.max(1, Math.floor(Math.min(active, window) / 2));
+      until = now + 2000;
+      lastCause = cause;
+    } else if (ok && started >= until) {
+      window++;
     }
-    this.active--;
+    active--;
   }
 
-  pump(now: number) {
-    const ceiling = Math.min(this.requested ?? Infinity, this.hostLimit, this.window);
-    const limit = now < this.until ? 0 : ceiling;
-    while (this.waiting.length && this.active < limit) {
-      this.active++;
-      this.waiting.shift()?.();
+  function reason(limit: number) {
+    if (!Number.isFinite(limit)) return null;
+    if (limit === 0 || limit === window) return lastCause;
+    if (limit === hostLimit) return host;
+    return "user" as const;
+  }
+
+  function pump(now: number) {
+    const ceiling = Math.min(requestedLimit ?? Infinity, hostLimit, window);
+    const limit = now < until ? 0 : ceiling;
+    while (waiting.length && active < limit) {
+      active++;
+      waiting.shift()?.();
     }
     return {
-      active: this.active,
-      queued: this.waiting.length,
-      requested: this.requested,
+      active,
+      queued: waiting.length,
+      requested: requestedLimit,
       limit: Number.isFinite(limit) ? limit : null,
-      reason:
-        now < this.until
-          ? this.cause
-          : !Number.isFinite(limit)
-            ? null
-            : limit === this.hostLimit
-              ? this.pressure
-              : limit === this.window
-                ? this.cause
-                : ("user" as const),
-      backoffUntil: now < this.until ? this.until : null,
+      reason: reason(limit),
+      backoffUntil: now < until ? until : null,
     };
   }
+  return { configure, enqueue, finish, pump };
 }

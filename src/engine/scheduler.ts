@@ -3,7 +3,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { Admission, type Backoff, hostPressure } from "../core/admission";
+import { type Backoff, createAdmission, hostPressure } from "../core/admission";
 import type { EventLog } from "./events";
 
 export const LimitSchema = z.number().int().positive().safe().nullable();
@@ -39,7 +39,7 @@ function pressure() {
 
 /** Scoped to one run, including the transition from scoring to checking. */
 export class Scheduler {
-  private queues = new Map<string, { queue: Admission; previous?: string }>();
+  private queues = new Map<string, { queue: ReturnType<typeof createAdmission>; previous?: string }>();
   constructor(
     private dir: string,
     private events: EventLog,
@@ -49,7 +49,7 @@ export class Scheduler {
     const demand = new Map<string, number>();
     for (const job of jobs) {
       const provider = providerOf(job);
-      if (!this.queues.has(provider)) this.queues.set(provider, { queue: new Admission() });
+      if (!this.queues.has(provider)) this.queues.set(provider, { queue: createAdmission() });
       demand.set(provider, (demand.get(provider) ?? 0) + 1);
     }
     const refresh = () => {

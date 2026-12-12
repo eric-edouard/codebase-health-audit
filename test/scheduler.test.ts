@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Admission, hostPressure } from "../src/core/admission";
+import { createAdmission, hostPressure } from "../src/core/admission";
 import { MapSchema } from "../src/core/schemas";
 import { EventLog } from "../src/engine/events";
 import { Scheduler } from "../src/engine/scheduler";
@@ -12,7 +12,7 @@ import { startUiServer } from "../src/server";
 import { applyLiveEvent, computeLiveProgress, initialLiveState } from "../src/shared/live-progress";
 
 test("all healthy work starts, pressure and manual reductions drain without cancellation", () => {
-  const q = new Admission();
+  const q = createAdmission();
   const order: number[] = [];
   const add = (n: number) => q.enqueue(() => order.push(n));
   for (let i = 0; i < 14; i++) add(i);
