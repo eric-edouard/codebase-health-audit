@@ -87,11 +87,14 @@ export function Progress({
     ["Scorer calls", p.doneScorers, p.expectedScorers],
   ] as const;
   return (
-    <section class="progress-strip">
+    <details class="progress-strip" open={!live.terminal}>
+      <summary>
+        {live.terminal === "done" ? "Execution complete" : (live.terminal ?? live.phase)}
+        {elapsed !== null && ` · ${duration(elapsed)}`} · {live.stages.length} stages
+      </summary>
       <div class="run-summary">
-        <strong>{live.terminal === "done" ? "Execution complete" : (live.terminal ?? live.phase)}</strong>
         <progress aria-label="Execution progress" max={1} value={live.terminal === "done" ? 1 : p.ratio} />
-        {elapsed !== null && <span>Elapsed {duration(elapsed)}</span>}
+
         {!live.terminal && elapsed !== null && (
           <span>
             {!estimate
@@ -138,7 +141,7 @@ export function Progress({
           </li>
         ))}
       </ol>
-    </section>
+    </details>
   );
 }
 

@@ -632,6 +632,7 @@ function LiveExplorer({
           angle: cell.angle,
           question: cell.detail ?? "",
           label: tileLabel(...args) || "·",
+          checks: cell.clauses ?? [],
           status: liveStatusLabel(...args),
           provisional: !!cell.provisionalGrade && !cell.grade,
           disputed: cell.clauses?.some((c) => c.status === "disputed"),

@@ -253,64 +253,57 @@ function ReaderHeader({
 }) {
   const usage = selectedRun?.usage?.total;
   return (
-    <header class="space-y-2">
-      <div class="flex flex-wrap items-start justify-between gap-4">
-        <div class="space-y-2 animate-enter">
-          <div class="section-label">{selectedRun.repo}</div>
-          <h1
-            style={{ viewTransitionName: "hero" }}
-            class="text-3xl font-semibold tracking-[-0.035em] tabular-nums"
-          >
-            {selectedRun.passing}
-            <span class="text-stone-400 dark:text-stone-600 font-normal"> / {selectedRun.counted}</span>
-            <span class="ml-3 text-lg font-medium tracking-normal text-[var(--fg-muted)]">
-              {selectedRun.coverage?.decisions ? "certified B or better" : "B or better from saved grades"}
-            </span>
-          </h1>
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--fg-muted)] tabular-nums">
-            {selectedRun.commitUrl ? (
-              <a
-                href={selectedRun.commitUrl}
-                target="_blank"
-                rel="noreferrer"
-                class="font-mono text-[var(--fg)] underline decoration-stone-300 dark:decoration-stone-600 underline-offset-4 hover:decoration-current"
-              >
-                {selectedRun.sha.slice(0, 9)}
-              </a>
-            ) : (
-              <span class="font-mono">{selectedRun.sha.slice(0, 9)}</span>
-            )}
-            <span>{shortDate(selectedRun.at)}</span>
-            {comparison && (
-              <span
-                class={
-                  comparison.passingDelta >= 0
+    <header class="result-heading run-summary">
+      <h1>{selectedRun.repo}</h1>
+      <div class="result-score">
+        <strong>{selectedRun.passing}</strong> / {selectedRun.counted}
+        <span>
+          {selectedRun.coverage?.decisions ? "certified B or better" : "B or better from saved grades"}
+        </span>
+      </div>
+      <span class="ml-auto">{shortDate(selectedRun.at)}</span>
+      <GraphifyButton />
+      <details>
+        <summary>History, comparison and usage{unknownUsage && usage ? " (partial)" : ""}</summary>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--fg-muted)] tabular-nums">
+          {selectedRun.commitUrl ? (
+            <a
+              href={selectedRun.commitUrl}
+              target="_blank"
+              rel="noreferrer"
+              class="font-mono text-[var(--fg)] underline decoration-stone-300 dark:decoration-stone-600 underline-offset-4 hover:decoration-current"
+            >
+              {selectedRun.sha.slice(0, 9)}
+            </a>
+          ) : (
+            <span class="font-mono">{selectedRun.sha.slice(0, 9)}</span>
+          )}
+
+          {comparison && (
+            <span
+              class={
+                comparison.passingDelta === 0
+                  ? "muted"
+                  : comparison.passingDelta > 0
                     ? "text-good-600 dark:text-good-300"
                     : "text-bad-600 dark:text-bad-300"
-                }
-              >
-                {comparison.passingDelta >= 0 ? `+${comparison.passingDelta}` : comparison.passingDelta}{" "}
-                across {comparison.comparable} comparable grades vs baseline ({comparison.improved.length} ↑ ·{" "}
-                {comparison.regressed.length} ↓)
-              </span>
-            )}
-            {usage && (
-              <span
-                title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
-              >
-                {unknownUsage && "Partial usage · "}
-                {formatTokens(usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens)} in ·{" "}
-                {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
-              </span>
-            )}
-          </div>
+              }
+            >
+              {comparison.passingDelta > 0 ? `+${comparison.passingDelta}` : comparison.passingDelta} across{" "}
+              {comparison.comparable} comparable grades vs baseline ({comparison.improved.length} ↑ ·{" "}
+              {comparison.regressed.length} ↓)
+            </span>
+          )}
+          {usage && (
+            <span
+              title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
+            >
+              {unknownUsage && "Partial usage · "}
+              {formatTokens(usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens)} in ·{" "}
+              {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
+            </span>
+          )}
         </div>
-        <div class="flex items-center gap-2 animate-enter" style={{ "--i": 1 }}>
-          <GraphifyButton />
-        </div>
-      </div>
-      <details>
-        <summary>Run history</summary>
         <RunTimeline runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />
       </details>
     </header>
@@ -345,6 +338,7 @@ function SavedExplorer({
         angle: c.angle,
         question: c.question,
         label: c.grade ?? "?",
+        checks: Object.entries(c.checks).map(([id, result]) => ({ id, status: clauseLabel(result) })),
         status: [
           c.stale ? "Stale" : c.trend === "carried" ? "Carried" : "Fresh",
           c.grade ?? "Ungraded",
@@ -461,8 +455,9 @@ export function ReaderView({
         unknownUsage={report?.unknownUsage ?? true}
         onSelectRun={onSelectRun}
       />
-      {recorded && <Progress events={detail?.events ?? []} live={recorded} nowMs={ended} />}
+
       {report && <Summary report={report} criteria={criteria} selectPanel={selectPanel} />}
+      {recorded && <Progress events={detail?.events ?? []} live={recorded} nowMs={ended} />}
       <Panels panel={panel} select={selectPanel} />
       {loadError && <p role="alert">Failed to load run details: {loadError}</p>}
       {loading && <p role="status">Loading audit…</p>}
@@ -789,13 +784,15 @@ function Summary({
       </strong>
       <span>{criteria.filter((c) => c.counted && isPassing(c.grade)).length} raw A/B grades in scope</span>
       <details>
-        <summary>Decision breakdown</summary>
-        {report.decisions}
+        <summary>Decision breakdown and Broad Read</summary>
+        <p>{report.decisions}</p>
+        <p>Broad Read {report.broad}</p>
       </details>
-      <span>Broad Read {report.broad}</span>
       {report.incomplete && (
         <button type="button" onClick={() => selectPanel("Execution")}>
-          Incomplete · {report.failures.length} failed calls · {report.failedTools.length} failed tools
+          Incomplete · {report.missing} ungraded · {report.failures.length} failed{" "}
+          {report.failures.length === 1 ? "call" : "calls"} · {report.failedTools.length} failed{" "}
+          {report.failedTools.length === 1 ? "tool" : "tools"}
         </button>
       )}
     </div>

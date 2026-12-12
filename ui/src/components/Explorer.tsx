@@ -61,6 +61,7 @@ interface Tile {
   question: string;
   label: string;
   status: string;
+  checks: readonly { id: string; status: string }[];
   provisional?: boolean;
   disputed?: boolean;
   carried?: boolean;
@@ -113,10 +114,12 @@ function Square({
       type="button"
       data-cell={t.id}
       data-grade={t.label}
-      data-letter={t.label}
       disabled={dimmed}
       onKeyDown={moveInGrid}
-      aria-label={`${t.area}, ${t.angle}, ${subject(t.id)}, ${t.status}`}
+      aria-label={[
+        `${t.area}, ${t.angle}, ${subject(t.id)}, ${t.status}`,
+        ...t.checks.map((c) => `${c.id} ${c.status}`),
+      ].join(", ")}
       aria-current={selected ? "true" : undefined}
       class={[
         "audit-square",
@@ -134,7 +137,16 @@ function Square({
       onFocus={() => inspect(t.id)}
       onClick={() => open(t.id)}
     >
-      {t.label}
+      <span class="grade-face" data-letter={t.label}>
+        {t.label}
+      </span>
+      {t.checks.length > 0 && (
+        <span class="check-strip" aria-hidden="true">
+          {t.checks.map((c) => (
+            <i key={c.id} data-check={c.status} title={`${c.id} · ${c.status}`} />
+          ))}
+        </span>
+      )}
     </button>
   );
 }
@@ -235,7 +247,7 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
                 disabled={!count && grade !== g}
                 onClick={() => choose(grade === g ? "" : g)}
               >
-                <span class="audit-square" data-letter={g}>
+                <span class="grade-face" data-letter={g}>
                   {g}
                 </span>
                 {count}
@@ -291,6 +303,14 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
           open={open}
         />
         <div class="audit-key">
+          <span class="check-key">
+            Checks <i data-check="pass" /> Pass <i data-check="fail" /> Fail <i data-check="unscored" /> Open{" "}
+            {tiles.some((t) => t.checks.some((c) => c.status === "running" || c.status === "disputed")) && (
+              <>
+                <i data-check="running" /> Running <i data-check="disputed" /> Disputed
+              </>
+            )}
+          </span>
           <span>A B · Pass</span>
           <span>C D E · Below B</span>
           <span>? · Ungraded</span>
