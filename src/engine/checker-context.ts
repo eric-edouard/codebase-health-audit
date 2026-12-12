@@ -34,7 +34,8 @@ function evidenceWindow(candidates: ReturnType<typeof rankSource>[]) {
 }
 // Skip only chunks both scorers already established in the non-decisive direction.
 function needsReview(claim: DisputedClaim, t: AreaChunkTask) {
-  if (!t.criteria.some((c) => c.id === claim.criterionId)) return false;
+  if (!t.criteria.some((c) => c.id === claim.criterionId && c.checks?.some((ch) => ch.id === claim.clauseId)))
+    return false;
   if (claim.slot !== "missing") return true;
   const seen = claim.observations?.find((o) => o.chunk === t.chunkId);
   const settled = claim.mode === "all";

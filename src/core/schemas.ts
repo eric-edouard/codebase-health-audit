@@ -34,20 +34,39 @@ export function checkMode(ch: { mode?: CheckMode }): CheckMode {
   return ch.mode ?? "all";
 }
 
+const CommandSchema = z.object({ command: z.string().trim().min(1), slow: z.boolean().optional() }).strict();
 const ClauseCheckSchema = z
   .object({
     id: SafeClauseKeySchema,
     grade: TierSchema,
     ask: z.string().min(1),
     mode: ModeSchema.optional(),
-    measured: z.object({ command: z.string().min(1), slow: z.boolean().optional() }).optional(),
+    inventory: z
+      .object({
+        directories: z.array(z.string().regex(/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/)).min(1),
+        minimum: z.number().int().positive(),
+      })
+      .strict()
+      .optional(),
+    sources: z.array(z.string().trim().min(1)).min(1).optional(),
+    measured: CommandSchema.optional(),
     probe: z
-      .object({ command: z.string().min(1) })
+      .union([CommandSchema, z.object({ commands: z.array(CommandSchema).min(1).max(16) }).strict()])
       .nullable()
       .optional(),
     staticRule: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (ch) => !ch.sources || (ch.mode === "global" && !ch.measured && !ch.staticRule && !ch.inventory),
+    "Source bundles require a global judgment",
+  )
+  .refine(
+    (ch) =>
+      !ch.inventory ||
+      (!ch.measured && !ch.staticRule && ch.inventory.minimum <= new Set(ch.inventory.directories).size),
+    "Inventory needs distinct directory candidates and no other rule",
+  );
 export type ProbeEvidence = Record<string, { status: string; locations: string[] }>;
 export type ClauseCheck = z.infer<typeof ClauseCheckSchema>;
 
@@ -62,6 +81,7 @@ const CriterionSchema = z
     measured: z
       .object({
         command: z.string().min(1),
+        verify: z.string().trim().min(1).optional(),
         max: z.record(GradeSchema, z.number().int()),
       })
       .optional(),
@@ -119,7 +139,11 @@ export const GeneratedMapSchema = MapSchema.refine(
   (m) =>
     !m.setup &&
     !m.inbox.length &&
-    m.criteria.every((c) => !c.measured && c.checks?.every((ch) => ch.mode && !ch.probe && !ch.measured)),
+    m.criteria.every(
+      (c) =>
+        !c.measured &&
+        c.checks?.every((ch) => ch.mode && !ch.probe && !ch.measured && !ch.sources && !ch.inventory),
+    ),
   "Generated checks require explicit modes and cannot supply commands",
 );
 export type HealthMap = z.infer<typeof MapSchema>;

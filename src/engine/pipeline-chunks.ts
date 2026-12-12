@@ -52,6 +52,28 @@ function unanswered(group: HealthMap["criteria"], answers: Record<string, Record
   }));
 }
 
+function groupId(count: number, key: string, next: () => string) {
+  return count === 1 ? key : next();
+}
+function fitsScope(paths: string[], packed: { fileCount: number; approxTokens: number }, budget: number) {
+  return paths.length > 0 && packed.fileCount === paths.length && packed.approxTokens <= budget;
+}
+function groupQuestions(criteria: HealthMap["criteria"], index: Awaited<ReturnType<typeof indexInputs>>) {
+  const groups = new Map<string[], HealthMap["criteria"]>();
+  for (const c of criteria) {
+    const parts = Map.groupBy(
+      c.checks ?? [],
+      (ch) => index.bundles.get(`${c.id}|${ch.id}`) ?? index.scopes.get(c.id),
+    );
+    for (const [files, checks] of parts) {
+      if (!files) throw new Error(`Missing input scope for ${c.id}`);
+      const group = groups.get(files) ?? [];
+      group.push({ ...c, checks });
+      groups.set(files, group);
+    }
+  }
+  return groups;
+}
 export async function prepareAreaChunks(
   srcDir: string,
   runDir: string,
@@ -87,7 +109,7 @@ export async function prepareAreaChunks(
     const criteria = map.criteria.filter(
       (c) => c.area === area.key && c.checks?.some((ch) => !Object.hasOwn(opts.answers[c.id] ?? {}, ch.id)),
     );
-    const groups = Map.groupBy(criteria, (c) => index.scopes.get(c.id));
+    const groups = groupQuestions(unanswered(criteria, opts.answers), index);
     const chunks: { id: string; fileCount: number; tokens: number }[] = [];
     const workspace = area.key === WORKSPACE_AREA;
     const pack = (files: string[], criteria: HealthMap["criteria"], chunkId: string) =>
@@ -123,19 +145,17 @@ export async function prepareAreaChunks(
         budget,
       });
     };
-    const packGroup = async (paths: string[], group: HealthMap["criteria"]) => {
-      const questions = unanswered(group, opts.answers);
+    const packGroup = async (paths: string[], questions: HealthMap["criteria"]) => {
       const idFor = () => `${area.key}#${chunks.length + 1}`;
-      const wholeId = groups.size === 1 ? area.key : idFor();
+      const wholeId = groupId(groups.size, area.key, idFor);
       // Check actual fit including rubric and findings before falling back to graph partitions.
       const whole = await pack(paths, questions, wholeId);
-      const fits = whole.fileCount === paths.length && whole.approxTokens <= budget;
-      if (fits) {
+      if (fitsScope(paths, whole, budget)) {
         await record(wholeId, paths, whole, questions);
         return;
       }
       const { blocked, assigned } = localQuestions(questions);
-      Object.assign(gaps, blocked);
+      for (const [id, row] of Object.entries(blocked)) gaps[id] = { ...gaps[id], ...row };
       if (!assigned.length) return;
       const sized = await Promise.all(
         paths.map(async (path) => ({ path, tokens: Math.ceil((await stat(join(srcDir, path))).size / 4) })),
@@ -150,7 +170,7 @@ export async function prepareAreaChunks(
       }
     };
 
-    for (const [paths, group] of groups) if (paths?.length) await packGroup(paths, group);
+    for (const [paths, group] of groups) await packGroup(paths, group);
     chunksByArea[area.key] = chunks;
     if (chunks.length)
       events.emit({

@@ -748,3 +748,123 @@ fi
     });
     expect(log.filter((e) => e.type === "scorer.done").map((e) => e.omitted)).toEqual([["z"], ["z"]]);
   }));
+
+import { evaluateStaticClauses } from "../src/engine/static-clauses";
+import { summarizeGraph } from "../src/graph/digest";
+
+test("resolve literal package exports and retain runtime imports alongside type imports", () =>
+  fixture(async (dir) => {
+    await mkdir(join(dir, "lib"));
+    const files = {
+      "lib/package.json": JSON.stringify({
+        name: "@app/lib",
+        exports: { ".": "./entry.ts", "./api": "./api.ts", "./conditional": { default: "./private.ts" } },
+      }),
+      "lib/entry.ts": "export const v=1",
+      "lib/api.ts": "export type T=number",
+      "lib/private.ts": "",
+      "a.ts":
+        'import type { V } from "@app/lib"; import {v} from "@app/lib"; import type { T } from "@app/lib/api"; import "@app/lib/private"; import "@app/lib/conditional";',
+      "a.test.ts": 'import "@app/lib";',
+    };
+    for (const [file, body] of Object.entries(files)) await writeFile(join(dir, file), body);
+    const gaps: string[] = [];
+    const edges = await extractImportEdges(dir, Object.keys(files), gaps);
+    expect(edges).toHaveLength(3);
+    expect(gaps).toHaveLength(2);
+    expect(summarizeGraph(edges, () => null).callersByFile).toEqual({ "lib/entry.ts": ["a.ts"] });
+  }));
+
+test("an excluded lockfile invalidates both the row and the prompt cache", () =>
+  fixture(async (dir) => {
+    await writeFile(join(dir, "a.ts"), "export {}");
+    const build = async (v: string) => {
+      await writeFile(join(dir, "bun.lock"), v);
+      return indexInputs(dir, ["a.ts"], [], map, dossier, "same", undefined, ["a.ts", "bun.lock"]);
+    };
+    const a = await build("1"),
+      b = await build("2");
+    expect(a.inputs[c.id]).not.toBe(b.inputs[c.id]);
+    expect(a.closure(["a.ts"])).not.toBe(b.closure(["a.ts"]));
+  }));
+
+test("a failing verifier blocks stored zeroes and shared slow probes run once", () =>
+  fixture(async (dir) => {
+    const verify = "echo verified >> count; exit 1";
+    const slow = { command: "echo native >> runs", slow: true };
+    const measured = { command: "echo 0", verify, max: { A: 0, B: 2, C: 5, D: 10, E: 15 } };
+    const m = MapSchema.parse({
+      ...map,
+      criteria: [
+        { ...c, checks: undefined, measured },
+        { ...c, id: "core.other", checks: undefined, measured },
+        {
+          ...c,
+          id: "core.probes",
+          checks: c.checks.map((q, i) => ({
+            ...q,
+            probe: i ? slow : { commands: [slow, { command: "true" }] },
+          })),
+        },
+      ],
+    });
+    const events = new EventLog(join(dir, "events.jsonl"));
+    const result = await evaluateMeasuredCriteria(m, dir, events, true, true);
+    expect(result.outcomes).toEqual({});
+    expect(await readFile(join(dir, "count"), "utf8")).toBe("verified\n");
+    expect(await readFile(join(dir, "runs"), "utf8")).toBe("native\n");
+    expect((await events.readAll()).some((e) => e.type === "measurement" && e.timeoutMs === 600000)).toBe(
+      true,
+    );
+    expect(GeneratedMapSchema.safeParse(m).success).toBe(false);
+  }));
+
+test("bind global proof separately and reserve a gap if any required file is missing", () =>
+  fixture(async (dir) => {
+    const paths = ["a.ts", "b.ts"];
+    for (const file of paths) await writeFile(join(dir, file), "export {}");
+    const route = async (sources: string[], tracked = paths) => {
+      const m = MapSchema.parse({
+        ...map,
+        criteria: [{ ...criterion, checks: [c.checks[0], c.checks[1], { ...c.checks[2], sources }] }],
+      });
+      expect(GeneratedMapSchema.safeParse(m).success).toBe(false);
+      const index = await indexInputs(dir, paths, [], m, dossier, "abc", undefined, tracked);
+      return prepareAreaChunks(dir, dir, paths, [], m, dossier, new EventLog(join(dir, "events.jsonl")), {
+        index,
+        answers: {},
+      });
+    };
+    const { tasks } = await route(["b.ts"]);
+    expect(tasks.map((t) => t.files)).toEqual([["a.ts"], ["b.ts"]]);
+    const parts = tasks.map((t) => first(t.criteria));
+    const g = first(raw.grades);
+    expect(
+      combineEvidence(
+        criterion,
+        [
+          { ...g, checks: { reads: true, cursor: false } },
+          { ...g, checks: { links: true } },
+        ],
+        parts,
+      )?.checks,
+    ).toEqual({ reads: true, cursor: false, links: true });
+    const missing = await route(["b.ts", "absent.ts"]);
+    expect(missing.tasks).toHaveLength(1);
+    expect(missing.gaps[c.id]).toEqual({ links: null });
+    const partial = await route(["*.ts"], [...paths, "excluded.ts"]);
+    expect(partial.gaps[c.id]).toEqual({ links: null });
+  }));
+
+test("directory inventories count distinct tracked paths only", () => {
+  const inventory = { directories: ["x", "y"], minimum: 2 };
+  const m = MapSchema.parse({
+    ...map,
+    criteria: [{ ...c, checks: [c.checks[0], c.checks[1], { ...c.checks[2], inventory }] }],
+  });
+  const check = (files?: string[]) => evaluateStaticClauses(m, dossier, files)[c.id]?.links;
+  expect(check()).toBeNull();
+  expect(check(["x/a", "x/b", "yy/c"])).toBe(false);
+  expect(check(["x/a", "y/b"])).toBe(true);
+  expect(GeneratedMapSchema.safeParse(m).success).toBe(false);
+});

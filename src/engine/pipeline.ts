@@ -342,6 +342,7 @@ async function collectEvidence(
   ctx: Awaited<ReturnType<typeof initRunContext>>,
   activeMap: HealthMap | undefined,
   scopedTracked: string[],
+  allTracked: string[],
   opts: RunOptions,
 ) {
   const ready = await prepareDependencies(ctx.fullMap ? activeMap : undefined, ctx.srcDir, ctx.events);
@@ -354,7 +355,7 @@ async function collectEvidence(
     ctx.events,
   );
   const staticByCriterion = activeMap
-    ? evaluateStaticClauses(activeMap, ready ? staticDossier : { ...staticDossier, tools: [] })
+    ? evaluateStaticClauses(activeMap, ready ? staticDossier : { ...staticDossier, tools: [] }, allTracked)
     : {};
   const measured =
     activeMap && ctx.fullMap
@@ -370,13 +371,15 @@ async function prepareRunArtifacts(
   opts: RunOptions,
   ctx: Awaited<ReturnType<typeof initRunContext>>,
   runsDir: string,
+  planOnly = false,
 ) {
   const sha = await resolveHeadSha(opts.repo, opts.ref ?? "HEAD");
   const commitUrl = await resolveCommitUrl(opts.repo, sha);
   const estimates = await estimateRunTimings(runsDir, ctx.slug, ctx.runId);
   emitRunStart(ctx.events, ctx.scopedOpts, { runId: ctx.runId, slug: ctx.slug, sha, commitUrl, estimates });
   await createWorktreeSnapshot(opts.repo, ctx.srcDir, sha);
-  const { files: tracked, omitted } = await snapshotSources(ctx.srcDir, await listTrackedFiles(ctx.srcDir));
+  const allTracked = await listTrackedFiles(ctx.srcDir);
+  const { files: tracked, omitted } = await snapshotSources(ctx.srcDir, allTracked);
   const requested = await resolveActiveMap(
     opts,
     ctx.filteredInitMap,
@@ -393,7 +396,7 @@ async function prepareRunArtifacts(
   const scopedTracked = selection?.included ?? tracked;
   emitQueued(ctx.events, runOpts);
   const { ready, probes, staticDossier, edges, graphSummary, staticByCriterion, measuredOutcomes } =
-    await collectEvidence(ctx, activeMap, scopedTracked, opts);
+    await collectEvidence(ctx, activeMap, scopedTracked, allTracked, opts);
   ctx.events.emit({
     type: "phase.changed",
     at: new Date().toISOString(),
@@ -406,7 +409,16 @@ async function prepareRunArtifacts(
     runOpts.maxTokensPerChunk,
   );
   const index = whole
-    ? await indexInputs(ctx.srcDir, scopedTracked, edges, whole, staticDossier, sha, selection?.scopes)
+    ? await indexInputs(
+        ctx.srcDir,
+        scopedTracked,
+        edges,
+        whole,
+        staticDossier,
+        sha,
+        selection?.scopes,
+        allTracked,
+      )
     : undefined;
   const { chunksByArea, tasks, gaps } = await prepareAreaChunks(
     ctx.srcDir,
@@ -417,7 +429,7 @@ async function prepareRunArtifacts(
     staticDossier,
     ctx.events,
     {
-      staticOnly: runOpts.staticOnly,
+      staticOnly: runOpts.staticOnly && !planOnly,
       maxTokensPerChunk: effectiveMaxTokens,
       index,
       answers: staticByCriterion,
@@ -430,6 +442,7 @@ async function prepareRunArtifacts(
     commitUrl,
     whole,
     omitted,
+    gaps,
     ready,
     probes,
     full,
@@ -457,7 +470,7 @@ async function saveEvidence(
     join(runDir, "evidence.json"),
     JSON.stringify({
       sha,
-      engine: "2.0.0/evidence-v3",
+      engine: "2.0.0/evidence-v4",
       runtime: Bun.version,
       map: full,
       selected: activeMap?.criteria.map((c) => c.id),
@@ -470,10 +483,13 @@ async function saveEvidence(
       models: [opts.scorerA, opts.scorerB, opts.broadModel].map(
         (m) => m && { id: m.model.id, provider: m.model.provider, effort: m.effort },
       ),
+      gaps: prepared.gaps,
       assignments: tasks.map((t) => ({
         chunk: t.chunkId,
+        tokens: t.tokens,
         files: t.files,
         criteria: t.criteria.map((c) => c.id),
+        checks: t.criteria.flatMap((c) => c.checks?.map((ch) => `${c.id}|${ch.id}`) ?? []),
         dependencyHash: t.dependencyHash,
       })),
     }),
@@ -590,11 +606,49 @@ async function maybePublishRun(
 /** Run an end-to-end codebase health audit inside an isolated git worktree with zero repo pollution. */
 export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   const startedAt = performance.now();
+  return withSnapshot(opts, async (ctx, runsDir) => {
+    if (!opts.staticOnly && opts.broadModel) requireBroadSupport(opts.broadModel);
+    return executePipelineBody(opts, ctx, runsDir, startedAt);
+  });
+}
+
+// Uses the production planner but never enters scoring, settlement, history or publishing.
+export async function planEvidence(input: {
+  repo: string;
+  map: HealthMap;
+  runsDir: string;
+  maxTokensPerChunk: number;
+  trustedProbes?: boolean;
+}) {
+  if (!Number.isSafeInteger(input.maxTokensPerChunk) || input.maxTokensPerChunk < 20000)
+    throw new Error("Expected a budget of at least 20000 tokens");
+  const opts = { ...input, staticOnly: true, noPublish: true };
+  return withSnapshot(opts, async (ctx, runsDir) => {
+    const prepared = await prepareRunArtifacts(opts, ctx, runsDir, true);
+    await saveEvidence(ctx.runDir, opts, prepared);
+    return {
+      runDir: ctx.runDir,
+      sha: prepared.sha,
+      packets: prepared.tasks.length,
+      overBudgetPackets: prepared.tasks
+        .filter((t) => t.tokens > input.maxTokensPerChunk)
+        .map((t) => t.chunkId),
+      estimatedInputPerScorer: prepared.tasks.reduce((n, t) => n + t.tokens, 0),
+      blockedChecks: Object.values(prepared.gaps).reduce((n, row) => n + Object.keys(row).length, 0),
+      excludedCriteria: prepared.excluded.length,
+      setupReady: prepared.ready,
+    };
+  });
+}
+
+async function withSnapshot<T>(
+  opts: RunOptions,
+  run: (ctx: Awaited<ReturnType<typeof initRunContext>>, runsDir: string) => Promise<T>,
+) {
   const ctx = await initRunContext(opts);
   const runsDir = opts.runsDir ?? defaultRunsDir();
   try {
-    if (!opts.staticOnly && opts.broadModel) requireBroadSupport(opts.broadModel);
-    return await executePipelineBody(opts, ctx, runsDir, startedAt);
+    return await run(ctx, runsDir);
   } catch (err) {
     ctx.events.emit({
       type: "run.failed",

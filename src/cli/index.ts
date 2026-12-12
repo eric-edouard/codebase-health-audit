@@ -10,7 +10,7 @@ import { PublishConfigSchema } from "../core/publish-schema";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
-import { runAuditPipeline } from "../engine/pipeline";
+import { planEvidence, runAuditPipeline } from "../engine/pipeline";
 import { exportAndPublishRepo } from "../engine/publish";
 import { summarizeRunEvents } from "../engine/status";
 import {
@@ -76,6 +76,26 @@ program
           `Broad=${recommended.broad?.model.id ?? "none"}`,
       );
     }
+  });
+
+program
+  .command("plan <repo>")
+  .description("Prepare local evidence and estimate prompt cost without model calls or publishing")
+  .requiredOption("--out <dir>", "Private output directory outside audit history")
+  .option("--tokens <count>", "Input budget per packet", "150000")
+  .option("--trusted-probes", "Execute reviewed repository probes")
+  .action(async (repoArg: string, opts: { out: string; tokens: string; trustedProbes?: boolean }) => {
+    const repo = resolve(repoArg);
+    const map = await loadRepoMap(repo);
+    if (!map) throw new Error("Planning requires docs/health/map.json");
+    const result = await planEvidence({
+      repo,
+      map,
+      runsDir: resolve(opts.out),
+      maxTokensPerChunk: Number(opts.tokens),
+      trustedProbes: opts.trustedProbes,
+    });
+    console.log(JSON.stringify(result, null, 2));
   });
 
 program
