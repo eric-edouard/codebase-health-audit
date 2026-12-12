@@ -196,9 +196,10 @@ function gapReasons(input: MergeCriterionInput, merged: SlotResult["answers"]) {
     else if (ch.measured) gaps[ch.id] = "Measurement unavailable";
     else if (ch.inventory) gaps[ch.id] = "Missing file inventory";
     else if (ch.id in input.staticAnswers)
-      gaps[ch.id] = ch.sources
-        ? "Required sources missing or over budget"
-        : "Complete scope exceeds prompt budget";
+      gaps[ch.id] =
+        ch.sources || input.criterion.reviewSources
+          ? "Required sources missing or over budget"
+          : "Complete scope exceeds prompt budget";
     else gaps[ch.id] = unresolved(input, ch.id);
   }
   return gaps;

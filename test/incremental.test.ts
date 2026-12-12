@@ -960,6 +960,10 @@ test("declared scopes keep their own tests without bringing in external callers"
   }));
 test("planning separates exact-letter gaps, decision blockers and unavailable measurements", () => {
   const keys = new Set([`${c.id}|reads`, `${c.id}|cursor`]);
+  expect(planningCoverage(map, {}, {}, [...keys, ...keys, ...keys])).toMatchObject({
+    assignedChecks: 2,
+    splitChecks: 2,
+  });
   expect(planningCoverage(map, {}, {}, keys).blockedOnlyAtA).toEqual([c.id]);
   keys.delete(`${c.id}|cursor`);
   expect(planningCoverage(map, { [c.id]: { cursor: null } }, {}, keys).blockedThroughB).toEqual([c.id]);
@@ -971,3 +975,67 @@ test("planning separates exact-letter gaps, decision blockers and unavailable me
       .blockedThroughB,
   ).toEqual([c.id]);
 });
+
+test("explicit evidence stays complete, shared and independent of unrelated area changes", () =>
+  fixture(async (dir) => {
+    const paths = ["a.ts", "owner.ts", "owner.test.ts", "contract.ts"];
+    for (const file of paths) await writeFile(join(dir, file), "export {}");
+    const reviewSources = { include: ["owner*.ts", "contract.ts"], exclude: ["*.test.ts"] };
+    const m = MapSchema.parse({
+      ...map,
+      areas: [{ key: "core", scope: ["absent/**"] }],
+      criteria: [
+        { ...c, reviewSources },
+        { ...c, id: "core.other", reviewSources },
+      ],
+    });
+    expect(GeneratedMapSchema.safeParse(m).success).toBe(false);
+    expect(MapSchema.safeParse({ ...map, criteria: [{ ...criterion, reviewSources }] }).success).toBe(false);
+    const route = async (included = paths, tracked = paths) => {
+      const selection = selectScope(m, included);
+      expect(selection.map.criteria).toHaveLength(2);
+      expect(selection.excluded).toEqual([]);
+      const index = await indexInputs(
+        dir,
+        included,
+        [{ from: "owner.test.ts", to: "owner.ts" }],
+        m,
+        dossier,
+        "abc",
+        selection.scopes,
+        tracked,
+      );
+      const packed = await prepareAreaChunks(
+        dir,
+        dir,
+        included,
+        [],
+        m,
+        dossier,
+        new EventLog(join(dir, "events.jsonl")),
+        { index, answers: {} },
+      );
+      return { ...packed, hash: index.inputs[c.id], issues: index.issues };
+    };
+    const full = await route();
+    expect(full.issues).toEqual([]);
+    expect(full.tasks).toHaveLength(1);
+    expect(first(full.tasks).files).toEqual(["contract.ts", "owner.ts"]);
+    expect(first(full.tasks).criteria).toHaveLength(2);
+    await writeFile(join(dir, "a.ts"), "changed");
+    expect((await route()).hash).toBe(full.hash);
+    await writeFile(join(dir, "owner.ts"), "changed");
+    expect((await route()).hash).not.toBe(full.hash);
+    const missing = paths.slice(0, -1);
+    expect((await route(missing, missing)).issues[0]?.missing).toEqual(["contract.ts"]);
+    expect((await route(missing)).issues[0]?.excludedCount).toBe(1);
+    for (const absent of [
+      await route(missing),
+      await route(missing, missing),
+      await route(paths, [...paths, "owner-hidden.ts"]),
+    ]) {
+      expect(absent.tasks).toHaveLength(0);
+      expect(absent.gaps[c.id]).toEqual({ reads: null, cursor: null, links: null });
+      expect(absent.hash).not.toBe(full.hash);
+    }
+  }));

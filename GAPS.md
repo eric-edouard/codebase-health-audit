@@ -22,6 +22,14 @@ The independent TypeScript and Bun comparison matched 14,086 unique pairs on thi
 | Cost and scheduling | Archived eligibility replay kept 20 recorded rulings and dropped 334 of 528 claims. Repacking reduced 36 batches to 14 under old routing and 13 with balancing. The replay assumed nonempty excerpts and fixed decisions. | Measure real latency, memory, retry cost, throughput and correct answers per dollar. Do not extrapolate model behavior, change provider limits or promise savings from batch counts. |
 | Presentation | Historical boards may lack decision and freshness details. A reused Broad Read may describe another revision. | Preserve provenance and gaps in any dashboard redesign (#57). Keep Broad Read optional and separate from grading. |
 
+## What the pilot established
+
+The saved pilot had 15 supported B decisions out of 22 and 13 exact letters, two with only one source. All 22 unresolved checker decisions were explicit abstentions. Neither scorer completion nor assigning every question predicts independent agreement.
+
+The revised pilot plan has no unassigned questions or splits. On the larger selection, 194 questions still cross packet boundaries and 17 A checks lack complete evidence. Explicit file sets can omit a new owner even when every pattern matches. Recheck scope against changed code, especially SDK-owned disposal, error logging, runtime behavior and cross-module guarantees. Do not certify these from passing probes.
+
+Use a new bounded pilot only after authorization. Require 21 of 22 supported B decisions, 20 exact grades, no false passes on the control cases and a separate count of single-source letters. Check observed time and cost before considering a full run.
+
 ## Validation before spending
 
 1. Start with synthetic fixtures. Run `bun test test/incremental.test.ts test/scheduler.test.ts`. For a local run saved by this version with a map, use `HEALTH_REPLAY_DIR=/absolute/run/directory bun test test/replay.test.ts`. This checks settlement against the board using reduced inputs. It cannot validate the truth of the original observations. Keep private artifacts out of Git.

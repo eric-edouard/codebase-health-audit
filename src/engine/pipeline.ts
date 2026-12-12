@@ -18,7 +18,7 @@ import {
 } from "../git/snapshot";
 import { requireBroadSupport, runBroadRead } from "./broad";
 import { EventLog } from "./events";
-import { indexInputs, planningCoverage, selectScope } from "./inputs";
+import { EVIDENCE_VERSION, indexInputs, planningCoverage, selectScope } from "./inputs";
 import { generateAutoMap } from "./mapper";
 import { filterMapScope, prepareAreaChunks, runStaticAndGraph } from "./pipeline-chunks";
 import {
@@ -446,6 +446,8 @@ async function prepareRunArtifacts(
     ready,
     probes,
     full,
+    sourceIssues:
+      index?.issues.filter((issue) => activeMap?.criteria.some((c) => c.id === issue.criterionId)) ?? [],
     excluded: selection?.excluded ?? [],
     activeMap,
     runOpts,
@@ -474,7 +476,8 @@ async function saveEvidence(
     join(runDir, "evidence.json"),
     JSON.stringify({
       sha,
-      engine: "2.0.0/evidence-v4",
+      engine: EVIDENCE_VERSION,
+      sourceIssues: prepared.sourceIssues,
       runtime: Bun.version,
       map: full,
       selected: activeMap?.criteria.map((c) => c.id),
@@ -630,7 +633,7 @@ export async function planEvidence(input: {
   return withSnapshot(opts, async (ctx, runsDir) => {
     const prepared = await prepareRunArtifacts(opts, ctx, runsDir, true);
     await saveEvidence(ctx.runDir, opts, prepared);
-    const assignments = new Set(prepared.tasks.flatMap((t) => assignedChecks(t.criteria)));
+    const assignments = prepared.tasks.flatMap((t) => assignedChecks(t.criteria));
     return {
       ...planningCoverage(
         prepared.activeMap ?? input.map,
@@ -648,6 +651,7 @@ export async function planEvidence(input: {
         .map((t) => t.chunkId),
       estimatedInputPerScorer: prepared.tasks.reduce((n, t) => n + t.tokens, 0),
       blockedChecks: Object.values(prepared.gaps).reduce((n, row) => n + Object.keys(row).length, 0),
+      sourceIssues: prepared.sourceIssues,
       excludedCriteria: prepared.excluded.length,
       setupReady: prepared.ready,
     };

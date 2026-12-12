@@ -72,7 +72,8 @@ Map file `docs/health/map.json`:
 
 ## Evidence
 
-- A criterion can narrow its area with `scope` globs. Directly importing tests stay in scope.
+- A criterion can narrow its area with `scope` globs. Directly importing tests stay in scope unless disabled.
+- In a supplied map, `reviewSources: { "include": ["src/**", "test/contract.ts"], "exclude": ["src/**/*.test.ts"] }` replaces the area files for a scored criterion. Name all relevant owners and tests. Each include must match after local exclusions. Missing or repository-excluded inputs block the assignment. No tests are added implicitly. A global check's own `sources` overrides this list.
 - Use `mode: "all"` (default) for universal constraints, `"any"` for existence and `"global"` for cross-file decisions. Every failure and every any/global witness needs verbatim source. An unknown chunk prevents universal approval. Global checks require the complete assigned scope in one packet. Oversized scopes remain explicit gaps.
 - A checker can confirm a violation, prove compliance or leave a question unresolved. Missing checks can be settled by verified source evidence. Incomplete samples can only establish a counterexample or an existential witness.
 - A clause can use `staticRule` or a trusted `measured: {command, slow?}` gate. Use only a gate that decides that exact clause. Identical commands share a result after optional map setup. Exit 0 passes, exit 1 with a path and line violation fails. Other outcomes remain unknown. Timeouts are 10 seconds or 600 for slow gates.

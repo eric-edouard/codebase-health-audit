@@ -80,6 +80,7 @@ export function criterionHash(criterion: Criterion): string {
   const payload = {
     question: criterion.question,
     scope: criterion.scope,
+    reviewSources: criterion.reviewSources,
     measured: criterion.measured,
     labels: orderedLabels,
     checks: criterion.checks
