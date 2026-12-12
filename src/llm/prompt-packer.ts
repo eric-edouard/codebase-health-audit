@@ -77,7 +77,7 @@ export async function packForceFedPrompt(opts: {
   const areaKey = opts.criteria[0]?.area ?? opts.chunkId.split("#")[0] ?? opts.chunkId;
   const sections: string[] = [
     `# Codebase Health Audit — Area Chunk: ${opts.chunkId}`,
-    "All source files for this chunk are embedded below. Do NOT run shell commands or search tools; judge directly from the embedded code and quote verbatim.",
+    "All source files for this chunk are embedded below. Do NOT run shell commands or search tools; judge directly from the embedded code and quote verbatim. For split areas, judge each clause strictly against the files embedded in THIS chunk: answer true when no file here violates the clause — the engine merges all chunks with AND so any violation in another chunk will fail it.",
     "",
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
     formatOutputTemplate(areaKey),
