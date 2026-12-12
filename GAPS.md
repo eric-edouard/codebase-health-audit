@@ -1,0 +1,22 @@
+# Audit limits and next checks
+
+The engine can reject weak evidence and avoid work that cannot produce a ruling. A higher score or lower bill still requires independent validation.
+
+## What remains
+
+| Gap | Evidence and impact | Next check |
+| --- | --- | --- |
+| Whole-scope questions | In one archived run, 203 of 204 scorer jobs succeeded but only 49 of 209 criteria got letters. Of 508 unresolved checks, 306 were split globals, 152 other double unknowns, 42 negative versus unknown, and 8 disagreements. Splitting alone blocked 98 letters. | Define a complete evidence route per question. Narrow scopes only where justified. Use an explicit inventory, a verified test or a reviewed measurable rule for large scopes. Keep genuine global gaps open. |
+| Behavior and runtime | A 60-case diagnostic found 33 line-based cases, 7 tree witnesses and 20 open cases. A 24 KB excerpt found all required lines in 8 of 33, rising to 12 at 96 KB. | Link implementation to executable assertions. Validate failures and passes separately. Do not raise context limits or convert probes to grades on this evidence. |
+| Imports and native code | Workspace manifests recovered all 84 reference aliases. Matching 7,320 pairs by count leaves 28 unresolved references and does not establish precision. Fallow remains useful for discovery. | Check actual edge identities, dynamic resolution, platform variants and Swift build settings. No absence claims from a partial graph. Defer Graphify and new graph services until they beat this baseline on held-out cases including overhead. |
+| Commands and trust | The example map bound 202 probes to 51 commands. Six direct measurements returned values. A broken tool configuration can still leave a machine without evidence. | Review commands, setup, version and output semantics. Inspect failures and timeouts. Setup has 120 seconds. Probes require explicit CLI opt-in. Generated maps cannot authorize setup or measurements. A temporary checkout does not sandbox commands. |
+| History and reuse | Only six criterion hashes matched between two recent maps. Archived formats omit some raw inputs. Exact partial reuse in a simulation saved only $4.67 of $131.69 in scorer usage. | Compare current, supported letters with matching hashes. Keep the legacy counted field until a versioned migration (#23). Check changed manifests, imports and deletions. Unresolved dependencies can still limit invalidation. Defer broader caching. |
+| Cost and scheduling | Archived eligibility replay kept 20 recorded rulings and dropped 334 of 528 claims. Repacking reduced 36 batches to 14 under old routing and 13 with balancing. The replay assumed nonempty excerpts and fixed decisions. | Measure real latency, memory, retry cost, throughput and correct answers per dollar. Do not extrapolate model behavior, change provider limits or promise savings from batch counts. |
+| Presentation | Historical boards may lack decision and freshness details. A reused Broad Read may describe another revision. | Preserve provenance and gaps in any dashboard redesign (#57). Keep Broad Read optional and separate from grading. |
+
+## Validation before spending
+
+1. Start with synthetic fixtures. Run `bun test test/incremental.test.ts test/scheduler.test.ts`. For a local run saved by this version with a map, use `HEALTH_REPLAY_DIR=/absolute/run/directory bun test test/replay.test.ts`. This checks settlement against the board using reduced inputs. It cannot validate the truth of the original observations. Keep private artifacts out of Git.
+2. Freeze development and independent holdout sets of 30 criteria each at the same revision. Cover imports, inventory, gates, behavior and whole-scope reasoning with known passes, failures and legitimate unknowns. Record witnesses, negative search scope and tool versions. Keep labels out of selection.
+3. Block paid work while required tools fail, any active question lacks a viable route, impossible checker requests remain, unsupported passes appear or known failures disappear. Obtain approval for a bounded pilot with a healthy control. Fix the model pair, effort and retries. Measure repeat agreement separately from correctness.
+4. Proposed expansion targets are 95% exact letters and 98% supported B decisions across the declared scope, zero hidden exclusions and zero unsupported passes. A small pilot can reject a design but cannot certify these rates. Keep missing evidence visible even if targets are missed.

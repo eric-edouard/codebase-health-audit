@@ -8,8 +8,8 @@ import {
 } from "../shared/policy";
 import type { BroadMeta, RunDetail, RunListEntry } from "../shared/types";
 import type { BroadRead, CutCandidate } from "./broad-schema";
-import { GRADES, type Grade } from "./grades";
-import { gradeIndex, isPassing, passSummary } from "./ladder";
+import { certified, GRADES, type Grade, needsRecheck } from "./grades";
+import { gradeIndex, passSummary } from "./ladder";
 import type { Lineage } from "./lineage-schema";
 import type { StaticDossier } from "./schemas";
 import type { MergedCriterion, StoredScoreboard } from "./scoreboard-schema";
@@ -94,7 +94,7 @@ function renderMatrixTable(board: StoredScoreboard, linkAnchors: boolean): strin
   const rows = areaKeys.map((area) => {
     const areaItems = board.criteria.filter((c) => c.area === area);
     const counted = areaItems.filter((c) => c.counted);
-    const passing = counted.filter((c) => isPassing(c.grade)).length;
+    const passing = counted.filter((c) => certified(c)).length;
     const cells = presentAngles.map((angle) =>
       summarizeCell(
         areaItems.filter((c) => c.angle === angle),
@@ -221,13 +221,16 @@ function renderCriterionBody(c: MergedCriterion, ctx: RenderCtx): string[] {
   const flags = [
     c.stale ? "stale, requires reassessment" : c.trend === "carried" ? "carried from previous run" : null,
     c.disputed ? "disputed between scorers" : null,
-    c.single ? "single-scorer" : null,
+    c.single ? "single-source grade" : null,
+    c.threshold && `B threshold ${c.threshold}`,
     c.previous && c.grade && c.previous !== c.grade ? `${c.previous} → ${c.grade}` : null,
   ].filter(Boolean);
   const out: string[] = [
     `**${c.id}** — ${c.question}${flags.length > 0 ? ` _(${flags.join(" · ")})_` : ""}`,
     "",
   ];
+  for (const [key, reason] of Object.entries(c.gaps ?? {}))
+    out.push(`- ${escCell(key)} · ${escCell(reason)}`);
   if (c.measured) {
     const ladderStr = GRADES.filter((g) => g in (c.measured?.max ?? {}))
       .map((g) => `${g} ≤ ${c.measured?.max[g]}`)
@@ -266,8 +269,8 @@ function renderCellsBreakdown(board: StoredScoreboard, ctx: RenderCtx): string[]
     byArea.set(c.area, list);
   }
   for (const [area, items] of byArea) {
-    const nonA = items.filter((c) => c.grade !== "A");
-    const passingA = items.filter((c) => c.grade === "A");
+    const nonA = items.filter(needsRecheck);
+    const passingA = items.filter((c) => !needsRecheck(c));
     out.push(`### ${area}`, "");
     const seenAnchors = new Set<string>();
     const emitCriteria = (list: readonly MergedCriterion[]) => {
@@ -428,9 +431,7 @@ function renderTrendChart(runs: readonly RunListEntry[]): string[] {
   ];
 }
 
-function renderHistoryRow(r: RunListEntry, prev: RunListEntry | undefined): string {
-  const delta = prev ? r.passing - prev.passing : null;
-  const deltaStr = delta === null ? "—" : delta > 0 ? `+${delta}` : String(delta);
+function renderHistoryRow(r: RunListEntry): string {
   const shaCell = r.commitUrl ? `[\`${r.sha.slice(0, 7)}\`](${r.commitUrl})` : `\`${r.sha.slice(0, 7)}\``;
   const areaTotal = Object.keys(r.areas).length;
   const scoredAreas = r.scoredScope?.areas.length ?? 0;
@@ -441,7 +442,7 @@ function renderHistoryRow(r: RunListEntry, prev: RunListEntry | undefined): stri
     : r.usage
       ? formatCostUsd(r.usage.total.costUsd, r.usage.total.estimated)
       : "—";
-  return `| ${shortDate(r.at)} | ${shaCell} | ${r.coverage?.incomplete ? "Incomplete · " : ""}**${r.passing}/${r.counted}** | ${deltaStr} | ${scope} | ${cost} | [View](runs/${r.runId}.md) |`;
+  return `| ${shortDate(r.at)} | ${shaCell} | ${r.coverage?.incomplete ? "Incomplete · " : ""}**${r.passing}/${r.counted}** | ${scope} | ${cost} | [View](runs/${r.runId}.md) |`;
 }
 
 /** Render the repository's living `docs/health/README.md` dashboard with badges, trend chart, latest matrix, and full history table. */
@@ -483,9 +484,9 @@ export function renderDashboardMarkdown(
   out.push(
     "## Audit History",
     "",
-    "| Date (UTC) | Commit | Passing | Delta | Scope | Cost | Report |",
-    "| --- | --- | :---: | :---: | --- | :---: | --- |",
-    ...runs.map((r, i) => renderHistoryRow(r, runs[i + 1])),
+    "| Date (UTC) | Commit | Passing | Scope | Cost | Report |",
+    "| --- | --- | :---: | --- | :---: | --- |",
+    ...runs.map(renderHistoryRow),
     "",
   );
   return `${out.join("\n").trimEnd()}\n`;

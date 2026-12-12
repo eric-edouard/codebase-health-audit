@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { scopeFindings } from "../core/batches";
 import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
+import { scopeFindings } from "../core/scope";
 import { runCommand, runPool } from "./exec";
 import {
   detectLanguages,

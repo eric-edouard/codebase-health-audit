@@ -1,4 +1,4 @@
-import type { Grade } from "./grades";
+import { type Grade, isPassing } from "./grades";
 import { allFailingClauses, criterionHash, gradeIndex, ladder } from "./ladder";
 import { dedupeQuotes, extractQuotesByClause } from "./quotes";
 import type { Criterion, Quote, RawScore } from "./schemas";
@@ -100,6 +100,29 @@ function settleClause(
   return settlePair(aVal, bVal);
 }
 
+function support(
+  input: MergeCriterionInput,
+  grade: Grade | null,
+  merged: SlotResult["answers"],
+  proven: SlotResult["answers"],
+): Pick<MergedCriterion, "threshold" | "gaps"> {
+  const checks = input.criterion.checks ?? [];
+  if (!checks.length)
+    return grade
+      ? { threshold: isPassing(grade) ? "met" : "below" }
+      : { threshold: "uncertain", gaps: { measurement: "Measurement unavailable" } };
+  const gaps = gapReasons(input, merged);
+  const ids = checks.filter((ch) => ch.grade !== "A").map((ch) => ch.id);
+  const threshold = ids.some((id) => proven[id] === false)
+    ? "below"
+    : ids.every((id) => proven[id] === true)
+      ? "met"
+      : ids.every((id) => merged[id] != null)
+        ? "single"
+        : "uncertain";
+  return { threshold, gaps };
+}
+
 export function mergeCriterion(input: MergeCriterionInput): { record: MergedCriterion; unruled: string[] } {
   const { criterion, staticAnswers, rawA, rawB, rulings, previousGrade } = input;
   const checks = criterion.checks ?? [];
@@ -145,6 +168,7 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
       trend: computeTrend(previousGrade, grade),
       disputed,
       single,
+      ...support(input, grade, merged, proven),
       checks: merged,
       ...(input.measuredOutcome ? { measured: input.measuredOutcome.measured } : {}),
       failingClauses: allFailingClauses(checks, merged).map((c) => ({ id: c.id, tier: c.grade, ask: c.ask })),
@@ -154,4 +178,18 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
       b: slotB,
     },
   };
+}
+
+function gapReasons(input: MergeCriterionInput, merged: SlotResult["answers"]) {
+  const gaps: Record<string, string> = {};
+  for (const ch of input.criterion.checks ?? []) {
+    if (merged[ch.id] !== null) continue;
+    if (ch.staticRule) gaps[ch.id] = "Static tool unavailable";
+    else if (ch.measured) gaps[ch.id] = "Measurement unavailable";
+    else if (ch.id in input.staticAnswers) gaps[ch.id] = "Complete scope exceeds prompt budget";
+    else if (input.rawA?.checks[ch.id] != null && input.rawB?.checks[ch.id] != null)
+      gaps[ch.id] = "Scorers disagree";
+    else gaps[ch.id] = "Insufficient evidence";
+  }
+  return gaps;
 }

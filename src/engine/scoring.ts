@@ -9,13 +9,14 @@ import {
   DEFAULT_MAX_CHUNK_TOKENS,
   type RawScore,
   RawScoreSchema,
+  scoreSchema,
 } from "../core/schemas";
 import type { TokenUsage } from "../core/usage";
-import { emptyUsage } from "../core/usage";
+import { addUsage, emptyUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
 import { runPool } from "../static/exec";
-import { resolveQuoteLines } from "./checker-context";
+import { checkerPlan, resolveQuoteLines } from "./checker-context";
 import type { EventLog } from "./events";
 import { evidenceKey } from "./inputs";
 import { emitProvisionalCellEvents } from "./pipeline-settle";
@@ -30,6 +31,7 @@ export interface AreaChunkTask {
   fileCount: number;
   tokens: number;
   prompt: string;
+  retryPrompt?: (ids: Set<string>) => string;
   criteria: Criterion[];
 }
 
@@ -129,18 +131,59 @@ function reduceJobs(jobs: ScorerJob[], slot: "a" | "b"): ScoredSlotData {
   };
 }
 
-async function runSingleScorerJob(
+interface ScoringContext {
+  scheduler: Scheduler;
+  reuseDir?: string;
+  answers: Record<string, Record<string, boolean | null>>;
+  srcDir: string;
+  runDir: string;
+  events: EventLog;
+  onUsage?: (modelId: string, usage: TokenUsage) => void;
+}
+
+function omittedIds(task: AreaChunkTask, score: RawScore) {
+  return task.criteria.flatMap((c) => {
+    const matches = score.grades.filter((g) => g.id === c.id);
+    return matches.length === 1 ? [] : [c.id];
+  });
+}
+async function repairAssignments(
   job: ScorerJob,
-  ctx: {
-    scheduler: Scheduler;
-    reuseDir?: string;
-    answers: Record<string, Record<string, boolean | null>>;
-    srcDir: string;
-    runDir: string;
-    events: EventLog;
-    onUsage?: (modelId: string, usage: TokenUsage) => void;
-  },
-): Promise<void> {
+  ctx: ScoringContext,
+  score: RawScore,
+  attempt: number,
+  schema: typeof RawScoreSchema,
+) {
+  const ids = new Set(omittedIds(job.task, score));
+  if (!ids.size || !job.task.retryPrompt) return;
+  const key = `${job.task.chunkId}:${job.slot}`;
+  ctx.events.emit({
+    type: "scorer.retry",
+    at: new Date().toISOString(),
+    key,
+    attempt,
+    error: `Missing or duplicate criteria: ${[...ids].join(", ")}`,
+  });
+  const res = await invokeLlmJson({
+    selected: job.selected,
+    acquire: () => ctx.scheduler.acquire(job.selected.model.provider),
+    prompt: job.task.retryPrompt(ids),
+    schema,
+    singleAttempt: true,
+  });
+  if (res.ok) {
+    score.grades = score.grades
+      .filter((g) => !ids.has(g.id))
+      .concat(res.data.grades.filter((g) => ids.has(g.id)));
+    score.defects.push(...res.data.defects.filter((d) => ids.has(d.criterion)));
+  }
+  return res;
+}
+
+function assignmentError(omitted: string[]) {
+  return omitted.length ? `Missing assignments: ${omitted.join(", ")}` : undefined;
+}
+async function runSingleScorerJob(job: ScorerJob, ctx: ScoringContext): Promise<void> {
   const { events, srcDir, runDir, onUsage } = ctx;
   const key = `${job.task.chunkId}:${job.slot}`;
   const start = () => {
@@ -168,7 +211,13 @@ async function runSingleScorerJob(
     }
   };
   const name = `evidence-${job.slot}-${evidenceKey(job.task, job.selected)}.json`;
-  const prior = ctx.reuseDir ? await priorScore(join(ctx.reuseDir, name)) : undefined;
+  const cached = ctx.reuseDir ? await priorScore(join(ctx.reuseDir, name)) : undefined;
+  const prior = cached && !omittedIds(job.task, cached).length ? cached : undefined;
+  const dropped: { id: string; issues: string[] }[] = [];
+  const schema = scoreSchema((id, issues) => {
+    dropped.push({ id: job.task.criteria.some((c) => c.id === id) ? id : "unknown", issues });
+  });
+  let attempt = 1;
   job.reused = !!prior;
   if (prior) start();
   const res = prior
@@ -178,12 +227,17 @@ async function runSingleScorerJob(
         onStart: start,
         acquire: () => ctx.scheduler.acquire(job.selected.model.provider),
         prompt: job.task.prompt,
-        schema: RawScoreSchema,
-        onRetry: (attempt, error) => {
+        schema,
+        onRetry: (n, error) => {
+          attempt = n;
           events.emit({ type: "scorer.retry", at: new Date().toISOString(), key, attempt, error });
         },
       });
-  if (!prior) onUsage?.(job.selected.model.id, res.usage);
+  const repair =
+    res.ok && !prior ? await repairAssignments(job, ctx, res.data, attempt + 1, schema) : undefined;
+  const usage = repair ? addUsage(res.usage, repair.usage) : res.usage;
+  const omitted = res.ok ? omittedIds(job.task, res.data) : job.task.criteria.map((c) => c.id);
+  if (!prior) onUsage?.(job.selected.model.id, usage);
   if (res.ok) {
     const sources = new Map(
       await runPool(job.task.files, 8, async (f) => [f, await readFile(join(srcDir, f), "utf8")] as const),
@@ -206,16 +260,20 @@ async function runSingleScorerJob(
     area: job.task.area,
     slot: job.slot,
     reused: job.reused,
-    ok: res.ok,
-    durationMs: res.durationMs,
-    usage: res.usage,
-    ...(res.ok ? { gradeCount: res.data.grades.length } : { error: res.error }),
+    ok: res.ok && !omitted.length,
+    omitted,
+    dropped,
+    durationMs: res.durationMs + (repair?.durationMs ?? 0),
+    usage,
+    gradeCount: job.score?.grades.length,
+    error: res.ok ? assignmentError(omitted) : res.error,
   });
 }
 
 /** Run dual-provider scorers in parallel across all area chunks with live cell + scorer events. */
 export async function runDualScorers(opts: {
   tasks: readonly AreaChunkTask[];
+  originals?: Map<string, Criterion>;
   scorerA: SelectedModel;
   scorerB: SelectedModel;
   forceSlot?: "a" | "b";
@@ -248,7 +306,7 @@ export async function runDualScorers(opts: {
       const slotA = reduceJobs(area, "a"),
         slotB = reduceJobs(area, "b");
       emitProvisionalCellEvents(
-        job.task.criteria,
+        job.task.criteria.map((c) => opts.originals?.get(c.id) ?? c),
         answers,
         slotA,
         slotB,
@@ -285,8 +343,8 @@ async function runCheckerBatch(
     "You are an independent cross-model checker verifying disputed architecture claims from another model.",
     "Check implementation and tests separately. A test import does not prove a production dependency. Look for existing delegated work and complementary tests across files. Rule only on the stated check, not unrelated work.",
     "Review each claim's clause requirement, reasoning, and verbatim code quotes below.",
-    "Use failure only with a proven violation. Use compliance only with affirmative proof. Missing evidence, incomplete scope, unsupported claims and uncertainty are insufficient. For missing checks combine all supplied observations, never infer global compliance from a sample. Do not use tools.",
-    'Every ruling requires exact proof from its own supplied files. For all, one counterexample suffices. For any, one positive witness suffices. For missing checks other conclusions including global require complete context. Complete means every unresolved file is supplied. Chunks already unanimously covered in the non-decisive direction are listed in observations. Never infer absence from excerpts. Return strict JSON: { "rulings": { "<key>": "failure" | "compliance" | "insufficient" }, "proof": {"<key>":{"file":"path","text":"exact source"}} }',
+    "Use failure only with a proven violation. Use compliance only with affirmative proof. Missing evidence, incomplete scope, unsupported claims and uncertainty are insufficient. Use only the supplied scope and witnesses. Do not use tools.",
+    'Every ruling requires exact proof from its own supplied files. For all, one counterexample suffices. For any, one positive witness suffices. Other missing conclusions require complete context. Complete means every unresolved file is supplied. Chunks already unanimously covered in the non-decisive direction are listed in observations. Never infer absence from excerpts. Return strict JSON: { "rulings": { "<key>": "failure" | "compliance" | "insufficient" }, "proof": {"<key>":{"file":"path","text":"exact source"}} }',
     JSON.stringify(job.batch),
   ].join("\n\n");
 
@@ -344,6 +402,7 @@ export async function runCrossCheckers(opts: {
   scheduler: Scheduler;
   claims: readonly DisputedClaim[];
   tasks: readonly AreaChunkTask[];
+  originals?: Map<string, Criterion>;
   scorerA: SelectedModel;
   scorerB: SelectedModel;
   srcDir: string;
@@ -359,15 +418,26 @@ export async function runCrossCheckers(opts: {
       type: "phase.changed",
       at: new Date().toISOString(),
       phase: "checking",
+      skippedClaims: opts.claims.map((c) => c.key),
       detail: `Skipped cross-check for ${opts.claims.length} disputed clause(s): scorers share provider/CLI (${opts.scorerA.model.cli})`,
     });
     return {};
   }
   const enriched = await resolveQuoteLines(opts.claims, opts.srcDir, opts.tasks);
 
+  const { queues, skipped } = checkerPlan(enriched);
+  const absent = opts.claims.filter((c) => !enriched.some((item) => item.key === c.key)).map((c) => c.key);
+  if (skipped.length || absent.length)
+    opts.events.emit({
+      type: "phase.changed",
+      phase: "checking",
+      at: new Date().toISOString(),
+      detail: `Skipped ${skipped.length + absent.length} claims without admissible proof`,
+      skippedClaims: [...skipped, ...absent],
+    });
   const jobs: { key: string; model: SelectedModel; batch: DisputedClaim[] }[] = [];
   for (const slot of ["a", "b"] as const) {
-    const forSlot = enriched.filter((c) => c.slot === slot);
+    const forSlot = queues[slot];
     const checker = slot === "a" ? opts.scorerB : opts.scorerA;
     for (let i = 0; i < forSlot.length; i += 15) {
       jobs.push({

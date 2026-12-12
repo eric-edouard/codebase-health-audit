@@ -4,6 +4,10 @@ Standalone, framework-agnostic **CLI + local web UI** for auditing any codebase'
 
 Ships with an optional thin agent skill ([skills/codebase-health-audit/SKILL.md](skills/codebase-health-audit/SKILL.md)) so AI coding agents can launch the UI and wake up automatically via `codebase-health wait`.
 
+## Reading results
+
+Passing counts require evidence through B. The exact letter can still be unknown when A is unresolved. A single-source letter alone cannot certify a pass. Use `--static-only --no-publish` for a local mechanical check. Review supplied map commands before running them. See [coverage limits and validation gates](GAPS.md).
+
 ## Features
 
 - **Zero machine or repo pollution:** never installs global packages or modifies the target repo's `package.json`, lockfiles, or `node_modules`. Audits run against a clean detached git worktree snapshot with unified `SIGINT`/`SIGTERM`/`SIGHUP` cleanup. Optional GitHub Markdown history & SVG status badges publish only when opted in via `docs/health/publish.json`, inside a separate temporary worktree on a dedicated branch (default `health-reports`).

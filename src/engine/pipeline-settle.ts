@@ -1,7 +1,8 @@
 import { buildFixPackets } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
 import type { DisputedClaim } from "../core/evidence";
-import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
+import { certified } from "../core/grades";
+import { areaPassRatio, criterionHash, ladder } from "../core/ladder";
 import type { Rulings } from "../core/merge";
 import { type MeasuredOutcome, mergeCriterion } from "../core/merge";
 import { type ClauseCheck, type Criterion, checkMode, type HealthMap } from "../core/schemas";
@@ -20,10 +21,11 @@ export function mergeAllCriteria(
   measuredOutcomes: Record<string, MeasuredOutcome> = {},
   prevBoard?: StoredScoreboard | null,
 ): { merged: MergedCriterion[]; unruled: string[] } {
-  const prevGradeById = new Map((prevBoard?.criteria ?? []).map((c) => [c.id, c.grade]));
+  const prevById = new Map((prevBoard?.criteria ?? []).map((c) => [c.id, c]));
   const merged: MergedCriterion[] = [];
   const allUnruled: string[] = [];
   for (const criterion of map?.criteria ?? []) {
+    const prev = prevById.get(criterion.id);
     const res = mergeCriterion({
       criterion,
       staticAnswers: staticByCriterion[criterion.id] ?? {},
@@ -31,7 +33,7 @@ export function mergeAllCriteria(
       rawA: slotA.byCriterion.get(criterion.id) ?? null,
       rawB: slotB.byCriterion.get(criterion.id) ?? null,
       rulings,
-      previousGrade: prevGradeById.get(criterion.id) ?? null,
+      previousGrade: prev && prev.hash === criterionHash(criterion) && !prev.stale ? prev.grade : null,
     });
     merged.push(res.record);
     allUnruled.push(...res.unruled);
@@ -177,14 +179,14 @@ export function buildDisputedClaims(
       criterionId,
       clauseId,
       ask,
-      slot: slot === "missing" ? "a" : slot,
+      slot,
       mode: checkMode(ch ?? {}),
       observations: slots[0]?.chunks?.get(criterionId)?.map(({ chunk, answers }, i) => ({
         chunk,
         a: answers[clauseId] ?? null,
         b: slots[1]?.chunks?.get(criterionId)?.[i]?.answers[clauseId] ?? null,
       })),
-      missing: slot === "missing",
+
       positive: record?.a?.answers[clauseId] === true || record?.b?.answers[clauseId] === true,
       why: slot === "missing" ? grades.map((g) => g.why).join("\n") : (slotData?.why ?? ""),
       quotes: evidence,
@@ -235,6 +237,8 @@ export async function carryForwardUntouched(
       return {
         ...carried,
         stale: true,
+        threshold: "uncertain" as const,
+        gaps: { inputs: "Changed inputs require reassessment" },
         previous: c.stale ? c.previous : c.grade,
         grade: null,
         checks: {},
@@ -266,7 +270,7 @@ export function assembleScoreboard(opts: {
     areaKeys.map((key) => [key, areaPassRatio(opts.merged.filter((c) => c.area === key))]),
   );
   const counted = opts.merged.filter((c) => c.counted);
-  const passing = counted.filter((c) => isPassing(c.grade)).length;
+  const passing = counted.filter((c) => certified(c)).length;
   const packets = buildFixPackets(opts.merged, opts.map?.hubs ?? [], opts.callersByFile);
 
   const scoreboard: StoredScoreboard = {

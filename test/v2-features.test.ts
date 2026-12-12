@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BroadReadSchema } from "../src/core/broad-schema";
+import { isPassing, needsRecheck } from "../src/core/grades";
 import { mergeCriterion } from "../src/core/merge";
 import { MapSchema, RawScoreSchema } from "../src/core/schemas";
 import type { StoredScoreboard } from "../src/core/scoreboard-schema";
@@ -155,6 +156,21 @@ describe("suitabilityWarnings, compareScoreboards, and UI HTTP server", () => {
     expect(cmp.passingDelta).toBe(1);
     expect(cmp.improved).toHaveLength(1);
     expect(cmp.regressed).toHaveLength(0);
+    for (const mutation of [
+      { hash: "different" },
+      { single: true },
+      { stale: true },
+      { trend: "carried" as const },
+      { grade: null },
+    ]) {
+      const changed = compareScoreboards("r1", base, "r2", {
+        ...head,
+        criteria: [{ ...first, ...mutation }],
+      });
+      expect(changed.comparable).toBe(0);
+      expect(changed.unchanged).toBe(0);
+      expect(changed.passingDelta).toBe(0);
+    }
   });
 });
 
@@ -466,6 +482,32 @@ describe("Deterministic architecture & a11y gates", () => {
     ).toBe(false);
   });
 
+  test("shared passing and recheck rules cover single-source and stale grades", async () => {
+    expect([isPassing("A"), isPassing("B"), isPassing("C"), isPassing(null)]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(needsRecheck({ grade: "A" })).toBe(false);
+    for (const row of [
+      { grade: "A", single: true },
+      { grade: "A", stale: true },
+      { grade: null },
+      { grade: "B" },
+    ] as const)
+      expect(needsRecheck(row)).toBe(true);
+    const files = ["src/**/*.ts", "ui/src/**/*.tsx", "ui/src/**/*.ts"].flatMap((pattern) => [
+      ...new Bun.Glob(pattern).scanSync(process.cwd()),
+    ]);
+    expect(files).toContain("src/core/grades.ts");
+    expect(files).toContain("ui/src/components/CellModal.tsx");
+    for (const file of files) {
+      const content = await Bun.file(file).text();
+      if (file !== "src/core/grades.ts") expect(content).not.toMatch(/grade === "A" \|\| .*grade === "B"/);
+      expect(content).not.toMatch(/single-source letter/i);
+    }
+  });
   test("runAuditPipeline emits run.failed on bad ref and UI components forbid bare outline-none", async () => {
     const tmpRuns = await mkdtemp(join(tmpdir(), "health-fail-"));
     try {

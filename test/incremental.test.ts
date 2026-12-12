@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { scopeFindings } from "../src/core/batches";
 import { combineEvidence, validateEvidence, verifyRuling } from "../src/core/evidence";
 import { mergeCriterion } from "../src/core/merge";
 import { MapSchema, RawScoreSchema, StaticDossierSchema } from "../src/core/schemas";
+import { scopeFindings } from "../src/core/scope";
 import type { SelectedModel } from "../src/discovery/tiers";
 import { EventLog } from "../src/engine/events";
 import { evidenceKey, indexInputs } from "../src/engine/inputs";
@@ -36,6 +36,7 @@ function first<T>(items: T[]): T {
   return items[0];
 }
 const criterion = first(map.criteria);
+const local = { ...criterion, checks: criterion.checks?.filter((ch) => ch.mode !== "global") };
 const dossier = StaticDossierSchema.parse({ generatedAt: "now", languages: [], tools: [], findings: [] });
 const raw = RawScoreSchema.parse({
   area: "core",
@@ -60,8 +61,9 @@ test("validate each chunk before reduction, including the first and out-of-scope
     [good, g],
     [g, good],
   ])
-    expect(combineEvidence(criterion, order)?.checks).toEqual(g.checks);
-  expect(combineEvidence(criterion, [good, undefined])?.checks.reads).toBeNull();
+    expect(combineEvidence(local, order)?.checks).toEqual({ reads: null, cursor: true });
+  expect(() => combineEvidence(criterion, [good, g])).toThrow("Global");
+  expect(combineEvidence(local, [good, undefined])?.checks.reads).toBeNull();
 });
 test("a refuted lone accusation is unknown and samples cannot prove universal compliance", () => {
   const row = mergeCriterion({
@@ -75,12 +77,12 @@ test("a refuted lone accusation is unknown and samples cannot prove universal co
   expect(row.record.grade).toBeNull();
   const quote = { file: "a.ts", text: "cursor()" };
   const claim = {
-    slot: "a" as const,
+    slot: "missing" as const,
     mode: "all" as const,
     ask: "bounded?",
     why: "",
     quotes: [quote],
-    missing: true,
+
     positive: false,
     criterionId: c.id,
     clauseId: "reads",
@@ -139,6 +141,11 @@ test("scope, dependency invalidation, preflight and exact partial reuse without 
     ];
     const index = () => indexInputs(dir, paths, edges, map, dossier, "abc");
     const before = await index();
+    await writeFile(join(dir, "package.json"), "{}");
+    const configured = async () => indexInputs(dir, [...paths, "package.json"], edges, map, dossier, "abc");
+    const previous = (await configured()).inputs[c.id];
+    await writeFile(join(dir, "package.json"), '{"type":"module"}');
+    expect((await configured()).inputs[c.id]).not.toBe(previous);
     expect(before.scopes.get(c.id)).toEqual(["a.test.ts", "a.ts"]);
     await writeFile(join(dir, "c.ts"), "changed");
     expect((await index()).inputs[c.id]).not.toBe(before.inputs[c.id]);
@@ -248,7 +255,7 @@ import { checkMode, GeneratedMapSchema } from "../src/core/schemas";
 import { addUsage, emptyUsage } from "../src/core/usage";
 import { recommendModels } from "../src/discovery/tiers";
 import { runBroadRead } from "../src/engine/broad";
-import { resolveQuoteLines } from "../src/engine/checker-context";
+import { checkerPlan, resolveQuoteLines } from "../src/engine/checker-context";
 import { selectScope } from "../src/engine/inputs";
 import { summarizeRunEvents } from "../src/engine/status";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
@@ -328,17 +335,15 @@ test("legacy maps default visibly, generated modes required, empty and excluded 
   const g = first(raw.grades);
   const yes = { ...g, checks: { reads: true, cursor: true, links: true } };
   const no = { ...g, checks: { reads: false, cursor: false, links: false } };
-  expect(combineEvidence(criterion, [yes, undefined])?.checks).toEqual({
+  expect(combineEvidence(local, [yes, undefined])?.checks).toEqual({
     reads: null,
     cursor: true,
-    links: null,
   });
-  expect(combineEvidence(criterion, [no, undefined])?.checks).toEqual({
+  expect(combineEvidence(local, [no, undefined])?.checks).toEqual({
     reads: false,
     cursor: null,
-    links: null,
   });
-  expect(combineEvidence(criterion, [no, yes])?.checks).toEqual({ reads: false, cursor: true, links: null });
+  expect(combineEvidence(local, [no, yes])?.checks).toEqual({ reads: false, cursor: true });
 });
 
 test("checker retrieves late in-scope evidence and distinguishes bounded samples from full coverage", () =>
@@ -361,11 +366,11 @@ test("checker retrieves late in-scope evidence and distinguishes bounded samples
       key: "k",
       criterionId: c.id,
       clauseId: "cursor",
-      slot: "a" as const,
+      slot: "missing" as const,
       mode: "any" as const,
       ask: "cursor exists?",
       why: "",
-      missing: true,
+
       positive: false,
       quotes: [{ file: "../outside", text: "secret" }],
     };
@@ -398,7 +403,7 @@ test("checker retrieves late in-scope evidence and distinguishes bounded samples
     expect(verifyRuling(sample, "compliance", witness)).toEqual({ failure: false, quote: witness });
     expect(verifyRuling(sample, "failure", witness)).toBeUndefined();
     expect(verifyRuling({ ...sample, mode: "global" }, "compliance", witness)).toBeUndefined();
-    expect(verifyRuling({ ...sample, missing: false }, "failure")).toBeUndefined();
+    expect(verifyRuling({ ...sample, slot: "a" }, "failure")).toBeUndefined();
     const review = first(
       await resolveQuoteLines(
         [{ ...claim, mode: "all", observations: [{ chunk: "one", a: true, b: true }] }],
@@ -650,3 +655,96 @@ test("tool finding exits differ from failures", () => {
   expect(validToolExit("swiftlint", 2, 0)).toBe(false);
   expect(validToolExit("biome", 2, 1)).toBe(false);
 });
+
+test("B decisions stay independent of exact letters and single-source support", () => {
+  const g = first(raw.grades);
+  const yes = { ...g, checks: { reads: true, cursor: true, links: true } };
+  const merge = (a: typeof g, b: typeof g | null) =>
+    mergeCriterion({ criterion, staticAnswers: {}, rawA: a, rawB: b, rulings: {}, previousGrade: null })
+      .record;
+  const partial = merge(
+    { ...yes, checks: { ...yes.checks, links: null } },
+    { ...yes, checks: { ...yes.checks, links: null } },
+  );
+  const solo = merge(yes, null);
+  const below = merge(g, g);
+  expect(partial.grade).toBeNull();
+  expect(solo.grade).toBe("A");
+  expect(
+    auditCoverage(
+      [partial, solo, below, { ...solo, stale: true }, { ...partial, trend: "carried" }],
+      [],
+      0,
+      [],
+      0,
+      false,
+    ).decisions,
+  ).toMatchObject({ met: 2, single: 1, below: 1, uncertain: 1, stale: 1, fresh: 3, carried: 1 });
+});
+test("only admissible cases reach the checker and missing cases fill spare capacity", () => {
+  const sample = {
+    key: "x",
+    slot: "missing" as const,
+
+    mode: "global" as const,
+    criterionId: c.id,
+    clauseId: "links",
+    positive: false,
+    quotes: [{ file: "a.ts", text: "cursor()" }],
+    ask: "?",
+    why: "",
+  };
+  const plan = checkerPlan([
+    sample,
+    ...Array.from({ length: 194 }, (_, i) => ({ ...sample, key: String(i), complete: true })),
+  ]);
+  expect(plan.skipped).toEqual(["x"]);
+  expect(plan.queues.a.length + plan.queues.b.length).toBe(194);
+  expect(Math.ceil(plan.queues.a.length / 15) + Math.ceil(plan.queues.b.length / 15)).toBe(13);
+  expect(Math.abs(plan.queues.a.length - plan.queues.b.length)).toBeLessThanOrEqual(15);
+});
+test("one targeted retry preserves good assignments and reports omissions after repair", () =>
+  fixture(async (dir) => {
+    await writeFile(join(dir, "a.ts"), "cursor()");
+    const events = new EventLog(join(dir, "events.jsonl"));
+    const extra = ["x", "y", "z"].map((id) => ({ ...criterion, id }));
+    const grid = { ...map, criteria: [criterion, ...extra] };
+    const { tasks } = await prepareAreaChunks(dir, dir, ["a.ts"], [], grid, dossier, events, {
+      answers: {},
+      index: await indexInputs(dir, ["a.ts"], [], grid, dossier, "abc"),
+    });
+    const task = first(tasks);
+    const subset = task.retryPrompt?.(new Set(["x"]));
+    expect(subset).toContain('"id": "x"');
+    expect(subset).not.toContain(c.id);
+    const repaired = { ...raw, grades: extra.slice(0, 2).map((x) => ({ ...first(raw.grades), id: x.id })) };
+    const cli = join(dir, "codex");
+    await writeFile(
+      cli,
+      `#!/bin/sh
+if grep -Fq '"id": "core.query"';then
+echo '${JSON.stringify({ ...raw, grades: [...raw.grades, { id: "x" }] })}'
+else
+echo '${JSON.stringify(repaired)}'
+fi
+`,
+      { mode: 0o755 },
+    );
+    const fake = { ...model, model: { ...model.model, cli, env: { PATH: `${dir}:/bin:/usr/bin` } } };
+    const result = await runDualScorers({
+      tasks,
+      scorerA: fake,
+      scorerB: fake,
+      srcDir: dir,
+      runDir: dir,
+      events,
+    });
+    expect([...result.slotA.byCriterion.keys()].sort()).toEqual([c.id, "x", "y"]);
+    const log = await events.readAll();
+    expect(log.filter((e) => e.type === "scorer.retry")).toHaveLength(2);
+    expect(log.find((e) => e.type === "scorer.done")?.dropped?.[0]).toMatchObject({
+      id: "x",
+      issues: expect.arrayContaining(["checks (invalid_type)"]),
+    });
+    expect(log.filter((e) => e.type === "scorer.done").map((e) => e.omitted)).toEqual([["z"], ["z"]]);
+  }));

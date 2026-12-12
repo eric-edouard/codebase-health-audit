@@ -4,7 +4,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { z } from "zod";
 import { type BroadRead, BroadReadSchema } from "../core/broad-schema";
-import { gradeIndex, isPassing } from "../core/ladder";
+import { certified, needsRecheck } from "../core/grades";
+import { gradeIndex } from "../core/ladder";
 import { type PublishConfig, PublishConfigSchema } from "../core/publish-schema";
 import { type HealthMap, MapSchema, StaticDossierSchema } from "../core/schemas";
 import { GraphSummarySchema, type StoredScoreboard, StoredScoreboardSchema } from "../core/scoreboard-schema";
@@ -79,9 +80,9 @@ export async function listRuns(
         return null;
       }
       const counted = board.criteria.filter((c) => c.counted);
-      const passing = counted.filter((c) => isPassing(c.grade)).length;
+      const passing = counted.filter((c) => certified(c)).length;
       const fresh = board.criteria.filter((c) => c.trend !== "carried");
-      const nonA = board.criteria.filter((c) => c.grade !== "A");
+      const nonA = board.criteria.filter(needsRecheck);
       return {
         runId,
         repo,
@@ -267,12 +268,29 @@ export function compareScoreboards(
   const baseById = new Map(base.criteria.map((c) => [c.id, c]));
   const improved: RunComparison["improved"] = [];
   const regressed: RunComparison["regressed"] = [];
+  let passingDelta = 0,
+    comparable = 0;
   let unchanged = 0;
 
   for (const c of head.criteria) {
     if (!c.counted) continue;
     const prev = baseById.get(c.id);
-    if (!prev || prev.grade === c.grade) {
+    if (
+      !prev?.counted ||
+      prev.hash !== c.hash ||
+      prev.stale ||
+      c.stale ||
+      !prev.grade ||
+      !c.grade ||
+      prev.single ||
+      c.single ||
+      prev.trend === "carried" ||
+      c.trend === "carried"
+    )
+      continue;
+    comparable++;
+    passingDelta += Number(certified(c)) - Number(certified(prev));
+    if (prev.grade === c.grade) {
       unchanged++;
       continue;
     }
@@ -285,9 +303,6 @@ export function compareScoreboards(
     }
   }
 
-  const basePassing = base.criteria.filter((c) => c.counted && (c.grade === "A" || c.grade === "B")).length;
-  const headPassing = head.criteria.filter((c) => c.counted && (c.grade === "A" || c.grade === "B")).length;
-
   return {
     baseRunId: baseId,
     headRunId: headId,
@@ -295,7 +310,8 @@ export function compareScoreboards(
     headSha: head.sha,
     baseCommitUrl: base.commitUrl,
     headCommitUrl: head.commitUrl,
-    passingDelta: headPassing - basePassing,
+    comparable,
+    passingDelta,
     improved,
     regressed,
     unchanged,

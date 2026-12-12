@@ -1,4 +1,4 @@
-import { auditCoverage } from "../../../src/core/coverage";
+import { auditCoverage, decisionSummary } from "../../../src/core/coverage";
 import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
 import type { AuditEvent, RunDetail } from "../../../src/shared/types";
 
@@ -66,6 +66,7 @@ export function coverage(detail: RunDetail) {
       ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
     );
   return {
+    decisions: decisionSummary(summary.decisions),
     missing: summary.ungraded,
     excluded: summary.excluded,
     failures,
@@ -78,6 +79,10 @@ export function coverage(detail: RunDetail) {
 }
 
 export function missingReason(c: MergedCriterion) {
+  if (c.gaps && Object.keys(c.gaps).length)
+    return Object.entries(c.gaps)
+      .map(([id, reason]) => `${id} · ${reason}`)
+      .join("; ");
   const unanswered = Object.keys(c.checks).filter((id) => c.checks[id] === null);
   if (!unanswered.length) return "No grade recorded. Reason unknown.";
   const disputed = unanswered.filter(

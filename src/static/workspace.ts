@@ -3,7 +3,10 @@ import { dirname, join } from "node:path";
 import type { StaticFinding } from "../core/schemas";
 
 const TS_EXT_RE = /\.[cm]?[jt]sx?$/i;
-const TEST_PATH_RE = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$/i;
+
+import { testFile } from "../core/quotes";
+
+const skipSource = (file: string) => testFile.test(file) || /\.d\.[cm]?[jt]sx?$/i.test(file);
 const TYPE_DECL_RE = /^\s*(?:export\s+)?(?:interface|type)\s+([A-Z][A-Za-z0-9_]{5,})\b/;
 const COMMON_TYPE_NAMES = new Set([
   "Options",
@@ -29,7 +32,7 @@ function sourceRootOf(relPath: string): string {
 function collectTsSourceRoots(trackedFiles: readonly string[]): string[] {
   const raw = new Set<string>();
   for (const file of trackedFiles) {
-    if (!TS_EXT_RE.test(file) || TEST_PATH_RE.test(file)) continue;
+    if (!TS_EXT_RE.test(file) || skipSource(file)) continue;
     if (/(?:^|\/)(?:vite|vitest|jest|tailwind|postcss|eslint)\.config\.[cm]?[jt]s$/i.test(file)) continue;
     const root = sourceRootOf(file);
     if (root !== ".") raw.add(root);
@@ -139,7 +142,7 @@ async function checkGatingCoverage(
     const missing = missingGatesForRoot(root, trackedFiles, tsconfigDirs, checkCmd);
     if (missing.length > 0) {
       const sampleFile =
-        trackedFiles.find((f) => f.startsWith(`${root}/`) && TS_EXT_RE.test(f) && !TEST_PATH_RE.test(f)) ??
+        trackedFiles.find((f) => f.startsWith(`${root}/`) && TS_EXT_RE.test(f) && !skipSource(f)) ??
         (pkgRaw ? "package.json" : `${root}/`);
       findings.push({
         tool: "gating",
@@ -197,7 +200,7 @@ async function checkDuplicateTypes(
 ): Promise<StaticFinding[]> {
   const byName = new Map<string, { file: string; line: number; root: string }[]>();
   for (const rel of trackedFiles) {
-    if (!TS_EXT_RE.test(rel) || TEST_PATH_RE.test(rel)) continue;
+    if (!TS_EXT_RE.test(rel) || skipSource(rel)) continue;
     const text = await readFile(join(repoDir, rel), "utf8").catch(() => null);
     if (text) scanFileTypeDecls(rel, text, byName);
   }

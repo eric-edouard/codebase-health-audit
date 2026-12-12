@@ -216,7 +216,7 @@ program
       }
       const sign = cmp.passingDelta >= 0 ? "+" : "";
       console.log(
-        `${baseId} (${cmp.baseSha.slice(0, 8)}) → ${headId} (${cmp.headSha.slice(0, 8)}): ${sign}${cmp.passingDelta} passing`,
+        `${baseId} (${cmp.baseSha.slice(0, 8)}) → ${headId} (${cmp.headSha.slice(0, 8)}): ${sign}${cmp.passingDelta} passing across ${cmp.comparable} comparable grades`,
       );
       for (const i of cmp.improved) console.log(`  ↑ ${i.id}: ${i.from} → ${i.to}`);
       for (const r of cmp.regressed) console.log(`  ↓ ${r.id}: ${r.from} → ${r.to}`);
