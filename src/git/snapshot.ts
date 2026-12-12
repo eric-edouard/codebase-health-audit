@@ -60,7 +60,7 @@ export function filterSourceFiles(files: readonly string[]): string[] {
   return files.filter((f) => !isExcludedAsset(f));
 }
 
-async function git(repo: string, args: readonly string[]): Promise<string> {
+export async function runGit(repo: string, args: readonly string[]): Promise<string> {
   const res = await runCommand(["git", "-C", repo, ...args], { cwd: repo, timeoutMs: 30_000 });
   if (res.exitCode !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${res.stderr.trim() || res.stdout.trim()}`);
@@ -68,28 +68,38 @@ async function git(repo: string, args: readonly string[]): Promise<string> {
   return res.stdout.trim();
 }
 
+export function trackActiveWorktree(dest: string, repo: string): void {
+  activeWorktrees.set(dest, repo);
+}
+
+export function untrackActiveWorktree(dest: string): void {
+  activeWorktrees.delete(dest);
+}
+
 export async function resolveHeadSha(repo: string, ref = "HEAD"): Promise<string> {
-  return git(repo, ["rev-parse", "--verify", `${ref}^{commit}`]);
+  return runGit(repo, ["rev-parse", "--verify", `${ref}^{commit}`]);
 }
 
 export async function listTrackedFiles(repo: string, sha?: string): Promise<string[]> {
-  const out = sha ? await git(repo, ["ls-tree", "-r", "--name-only", sha]) : await git(repo, ["ls-files"]);
+  const out = sha
+    ? await runGit(repo, ["ls-tree", "-r", "--name-only", sha])
+    : await runGit(repo, ["ls-files"]);
   return out.split(/\r?\n/).filter(Boolean);
 }
 
-/** Convert origin remote URL + commit SHA into a 1-click browser commit URL (GitHub/GitLab), stripping any embedded credentials. */
-function buildCommitUrl(remoteUrl: string, sha: string): string | null {
+/** Convert origin remote URL into a clean HTTPS repo URL, stripping any embedded credentials. */
+function buildRepoWebUrl(remoteUrl: string): string | null {
   const trimmed = remoteUrl.trim().replace(/\.git$/, "");
   const ssh = trimmed.match(/^git@([^:]+):(.+)$/);
   if (ssh?.[1] && ssh[2]) {
-    return `https://${ssh[1]}/${ssh[2]}/commit/${sha}`;
+    return `https://${ssh[1]}/${ssh[2]}`;
   }
   if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
     try {
       const u = new URL(trimmed);
       u.username = "";
       u.password = "";
-      return `${u.toString().replace(/\/$/, "")}/commit/${sha}`;
+      return u.toString().replace(/\/$/, "");
     } catch {
       return null;
     }
@@ -97,19 +107,23 @@ function buildCommitUrl(remoteUrl: string, sha: string): string | null {
   return null;
 }
 
-export async function resolveCommitUrl(repo: string, sha: string): Promise<string | null> {
+export async function resolveRepoWebUrl(repo: string): Promise<string | null> {
   try {
-    const remote = await git(repo, ["remote", "get-url", "origin"]);
-    return buildCommitUrl(remote, sha);
+    return buildRepoWebUrl(await runGit(repo, ["remote", "get-url", "origin"]));
   } catch {
     return null;
   }
 }
 
+export async function resolveCommitUrl(repo: string, sha: string): Promise<string | null> {
+  const base = await resolveRepoWebUrl(repo);
+  return base ? `${base}/commit/${sha}` : null;
+}
+
 export async function createWorktreeSnapshot(repo: string, dest: string, sha: string): Promise<void> {
   activeWorktrees.set(dest, repo);
   try {
-    await git(repo, ["worktree", "add", "-q", "--detach", dest, sha]);
+    await runGit(repo, ["worktree", "add", "-q", "--detach", dest, sha]);
     const srcNodeModules = join(repo, "node_modules");
     const destNodeModules = join(dest, "node_modules");
     if (existsSync(srcNodeModules) && !existsSync(destNodeModules)) {

@@ -33,7 +33,7 @@ export function buildGraphifyHtml(repo: string, runsDir: string, repoSlug: strin
     let created = false;
     try {
       const sha = await resolveHeadSha(repo, "HEAD");
-      await createWorktreeSnapshot(repo, sha, snapDir);
+      await createWorktreeSnapshot(repo, snapDir, sha);
       created = true;
       const res = await runCommand(["graphify", "update", snapDir], {
         cwd: snapDir,

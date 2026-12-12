@@ -1,6 +1,5 @@
+import { shortDate } from "../../../src/shared/policy";
 import type { RunListEntry } from "../../../src/shared/types";
-
-export const shortDate = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
 const ratioOf = (r: RunListEntry) => (r.counted ? r.passing / r.counted : 0);
 

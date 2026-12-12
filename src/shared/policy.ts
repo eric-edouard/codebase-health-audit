@@ -92,3 +92,17 @@ export function formatCostUsd(usd: number, estimated?: boolean): string {
   if (usd < 0.01 && usd > 0) return `${prefix}${usd.toFixed(4)}`;
   return `${prefix}${usd.toFixed(2)}`;
 }
+
+/** Compact UTC timestamp `YYYY-MM-DD HH:MM` shared across UI timeline, lineage pills, and Markdown reports. */
+export function shortDate(iso: string): string {
+  return iso.slice(0, 16).replace("T", " ");
+}
+
+/** Resolve a run ID to its short date label and whether it exists in the known run list. */
+export function formatRunLabel(
+  runId: string,
+  runs: readonly { runId: string; at: string }[],
+): { label: string; found: boolean } {
+  const hit = runs.find((r) => r.runId === runId);
+  return hit ? { label: shortDate(hit.at), found: true } : { label: runId.slice(0, 10), found: false };
+}

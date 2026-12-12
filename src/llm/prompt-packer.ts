@@ -81,7 +81,7 @@ export async function packForceFedPrompt(opts: {
     "",
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
     formatOutputTemplate(areaKey),
-    "Use empty arrays [] for defects or cuts when none apply. If a criterion has no relevant files in this chunk, omit it or use checks: {}. Every defect MUST have criterion, harm, file, and text. For cuts, use estimatedDeps < 0 when removing a dependency, +1 when adding a library, else 0.",
+    'Use empty arrays [] for defects or cuts when none apply. If a criterion has no relevant files in this chunk, omit it from grades. For every criterion you include, answer EVERY check ID in `checks` (true or false — never omit a check key), and include a matching `rows` entry (`verdict: "problem"`, `clause: "<check.id>"`, verbatim `text`) for EVERY `false` check or it will be discarded. Every defect MUST have criterion, harm, file, and text. For cuts, use estimatedDeps < 0 when removing a dependency, +1 when adding a library, else 0.',
     "",
     "## Criteria to score",
     JSON.stringify(
