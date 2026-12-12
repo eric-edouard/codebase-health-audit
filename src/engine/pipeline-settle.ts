@@ -165,7 +165,6 @@ export function buildDisputedClaims(
     if (!criterionId || !clauseId || (slot !== "a" && slot !== "b" && slot !== "missing")) continue;
     const record = byId.get(criterionId);
     const crit = mapById.get(criterionId);
-    const slotData = slot === "a" ? record?.a : record?.b;
     const ch = crit?.checks?.find((c) => c.id === clauseId);
     const ask = ch?.ask ?? clauseId;
     const grades = slots.flatMap((s) => s.byCriterion.get(criterionId) ?? []);
@@ -189,7 +188,12 @@ export function buildDisputedClaims(
       })),
 
       positive: record?.a?.answers[clauseId] === true || record?.b?.answers[clauseId] === true,
-      why: slot === "missing" ? grades.map((g) => g.why).join("\n") : (slotData?.why ?? ""),
+      why: [
+        crit?.question,
+        ...[record?.a, record?.b].map((s) =>
+          s ? `Vote ${s.answers[clauseId] ?? "unknown"}: ${s.why.slice(0, 720)}` : "No vote",
+        ),
+      ].join("\n"),
       quotes: evidence,
     });
   }

@@ -104,25 +104,24 @@ function buildBroadPrompt(opts: {
     "Only place a cut in needsOwnerDecision when it reverses an explicit decision cited in the repo docs or code comments; otherwise put safe cuts in cleanCuts.",
     ...priorSection,
     "",
-    `## Area Scorer Cut Candidates (${opts.cuts?.length ?? 0})`,
+    `## Area Scorer Cut Candidates (up to 80 shown of ${opts.cuts?.length ?? 0})`,
     JSON.stringify((opts.cuts ?? []).slice(0, 80), null, 2),
     "",
-    `## Deterministic ponytail: Debt Markers (${opts.markers?.length ?? 0})`,
+    `## Deterministic ponytail: Debt Markers (up to 80 shown of ${opts.markers?.length ?? 0})`,
     JSON.stringify((opts.markers ?? []).slice(0, 80), null, 2),
     ...(opts.decisionDocs
       ? ["", "## Repo Decision Docs (for needsOwnerDecision citations)", opts.decisionDocs]
       : []),
     "",
     "## Pre-packed Audit Scoreboard",
-    opts.dossierJson.slice(0, 120_000),
+    opts.dossierJson,
   ].join("\n");
 }
 
 /** Run the top-tier Broad Read over cuts, debt markers, decision docs, prior risks, and scoreboard (structured JSON). */
-// Codex still advertises execution and delegation even with its feature flags disabled.
 export function requireBroadSupport(selected: SelectedModel) {
   if (!supportsBroad(selected.model))
-    throw new Error("Broad Read requires Claude with tools disabled. Select Claude or use --no-broad.");
+    throw new Error("Broad Read requires an isolated Codex or Claude adapter.");
 }
 
 export async function runBroadRead(opts: {
@@ -149,6 +148,16 @@ export async function runBroadRead(opts: {
     previousRisks: opts.previousBroad?.broadRead.systemicRisks,
   });
 
+  if (Buffer.byteLength(prompt) > Math.min(800000, opts.model.model.contextWindow * 3)) {
+    opts.events.emit({
+      type: "broad.done",
+      at: new Date().toISOString(),
+      durationMs: 0,
+      ok: false,
+      error: "Broad Read exceeds the safe input budget. No criteria were silently truncated.",
+    });
+    return null;
+  }
   const res = await invokeLlmJson({
     selected: opts.model,
     prompt,

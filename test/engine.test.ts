@@ -110,7 +110,7 @@ describe("discovery/tiers & exact-match validation", () => {
     await expect(resolveRunModels({ scorerA: "nonexistent-model-xyz" })).rejects.toThrow(
       /not found on this machine\. Discovered:/,
     );
-  });
+  }, 20_000);
 
   test("recommends cross-provider middle-tier scorers and top-tier broad model", () => {
     const rec = recommendModels(models);

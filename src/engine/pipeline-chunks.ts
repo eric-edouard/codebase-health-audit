@@ -35,11 +35,11 @@ export function filterMapScope(
 
 // A partial source view has no admissible global verdict. Reserve the gap rather than
 // paying per chunk for observations the reducer must discard.
-function localQuestions(group: HealthMap["criteria"]) {
+function localQuestions(group: HealthMap["criteria"], hasFiles: boolean) {
   const blocked: Record<string, Record<string, null>> = Object.create(null);
   const assigned = group.flatMap((c) => {
-    const checks = c.checks?.filter((ch) => ch.mode !== "global");
-    const skipped = c.checks?.filter((ch) => ch.mode === "global");
+    const checks = c.checks?.filter((ch) => hasFiles && ch.mode !== "global");
+    const skipped = c.checks?.filter((ch) => !hasFiles || ch.mode === "global");
     if (skipped?.length) blocked[c.id] = Object.fromEntries(skipped.map((ch) => [ch.id, null]));
     return checks?.length ? [{ ...c, checks }] : [];
   });
@@ -166,7 +166,7 @@ export async function prepareAreaChunks(
         await record(wholeId, paths, whole, questions);
         return;
       }
-      const { blocked, assigned } = localQuestions(questions);
+      const { blocked, assigned } = localQuestions(questions, paths.length > 0);
       for (const [id, row] of Object.entries(blocked)) gaps[id] = { ...gaps[id], ...row };
       if (!assigned.length) return;
       const sized = await Promise.all(

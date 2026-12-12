@@ -4,6 +4,7 @@ import type { CutCandidate } from "../core/broad-schema";
 import { auditCoverage, type Coverage, explainGaps, formatCoverage } from "../core/coverage";
 import { applyCriterionLineage } from "../core/lineage";
 import type { MeasuredOutcome, Rulings } from "../core/merge";
+import { supportRequests } from "../core/merge";
 import { type HealthMap, implicitModeCount, type PonytailMarker, type StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { summarizeRunUsage, type TokenUsage } from "../core/usage";
@@ -16,9 +17,10 @@ import {
   resolveHeadSha,
   snapshotSources,
 } from "../git/snapshot";
+import { requireIsolatedLogin } from "../llm/adapters";
 import { requireBroadSupport, runBroadRead } from "./broad";
 import { EventLog } from "./events";
-import { indexInputs, planningCoverage, selectScope } from "./inputs";
+import { EVIDENCE_VERSION, indexInputs, planningCoverage, selectScope } from "./inputs";
 import { generateAutoMap } from "./mapper";
 import { filterMapScope, prepareAreaChunks, runStaticAndGraph } from "./pipeline-chunks";
 import {
@@ -113,6 +115,7 @@ async function runLlmStages(opts: {
   const forceSlot = resolveSkepticSlot(opts.runOpts, opts.prevBoard);
   const preflightError = validateChunkPreflight(opts.tasks, [scorerA, scorerB]);
   if (preflightError) throw new Error(preflightError);
+  if ([scorerA, scorerB].some((s) => s.model.cli === "agy")) await requireIsolatedLogin();
   const activeSlots: ("a" | "b")[] = ["a", "b"];
   opts.events.emit({
     type: "phase.changed",
@@ -139,8 +142,9 @@ async function runLlmStages(opts: {
 
   const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {}, opts.measuredOutcomes);
   let rulings: Rulings = {};
-  if (firstPass.unruled.length > 0) {
-    const claims = buildDisputedClaims(firstPass.unruled, firstPass.merged, map, [slotA, slotB]);
+  const requests = [...firstPass.unruled, ...supportRequests(firstPass.merged)];
+  if (requests.length > 0) {
+    const claims = buildDisputedClaims(requests, firstPass.merged, map, [slotA, slotB]);
     opts.events.emit({
       type: "phase.changed",
       at: new Date().toISOString(),
@@ -199,7 +203,25 @@ async function finalizeScoreboard(opts: {
     callersByFile: opts.callersByFile,
   });
   scoreboard.reused = opts.reused;
-  const dossierJson = JSON.stringify(scoreboard, null, 2);
+  // Keep every criterion visible to Broad Read, even when full scorer transcripts exceed context.
+  const dossierJson = JSON.stringify({
+    areas: scoreboard.areas,
+    criteria: merged.map(
+      ({ id, question, threshold, grade, single, gaps, failingClauses, quotesByClause, a, b }) => ({
+        id,
+        question,
+        threshold,
+        grade,
+        single,
+        gaps,
+        failingClauses: failingClauses.map((c) => ({
+          ...c,
+          files: [...new Set(quotesByClause[c.id]?.map((q) => q.file))].slice(0, 4),
+        })),
+        reasons: [a?.why.slice(0, 600), b?.why.slice(0, 600)],
+      }),
+    ),
+  });
 
   if (!runOpts.staticOnly && runOpts.broadModel) {
     events.emit({
@@ -447,6 +469,8 @@ async function prepareRunArtifacts(
     ready,
     probes,
     full,
+    sourceIssues:
+      index?.issues.filter((issue) => activeMap?.criteria.some((c) => c.id === issue.criterionId)) ?? [],
     excluded: selection?.excluded ?? [],
     activeMap,
     runOpts,
@@ -475,7 +499,8 @@ async function saveEvidence(
     join(runDir, "evidence.json"),
     JSON.stringify({
       sha,
-      engine: "2.0.0/evidence-v4",
+      engine: EVIDENCE_VERSION,
+      sourceIssues: prepared.sourceIssues,
       runtime: Bun.version,
       map: full,
       selected: activeMap?.criteria.map((c) => c.id),
@@ -647,6 +672,7 @@ export async function planEvidence(input: {
       overBudgetPackets: prepared.tasks.filter((t) => t.tokens > t.budget).map((t) => t.chunkId),
       estimatedInputPerScorer: prepared.tasks.reduce((n, t) => n + t.tokens, 0),
       blockedChecks: Object.values(prepared.gaps).reduce((n, row) => n + Object.keys(row).length, 0),
+      sourceIssues: prepared.sourceIssues,
       excludedCriteria: prepared.excluded.length,
       setupReady: prepared.ready,
     };

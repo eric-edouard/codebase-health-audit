@@ -68,7 +68,7 @@ if [ "${id}" = a ] && [ "$key" = one ] && mkdir first 2>/dev/null; then
  printf '%0400d HTTP 429' 0 >&2; exit 1
 fi
 if [ "$key" = bad ]; then echo '{}'; exit; fi
-case "$key" in You*) echo '{"rulings":{}}'; exit;; esac
+case "$key" in You*) cat checker.json; exit;; esac
 echo '{"area":"core","grades":[{"id":"x","checks":{"a":true,"b":true,"c":true},"why":"'"$key"'","rows":[]}]}'
 `,
           { mode: 0o755 },
@@ -132,25 +132,24 @@ echo '{"area":"core","grades":[{"id":"x","checks":{"a":true,"b":true,"c":true},"
       expect(log.findIndex((e) => e.type === "scorer.done" && e.key === "two:b")).toBeLessThan(
         log.findIndex((e) => e.type === "scorer.done" && e.key === "one:a"),
       );
-      writeFileSync(join(dir, "sample"), "example");
-      await runCrossCheckers({
+      const { keys, quote } = checkerFixture(dir);
+      const decisions = await runCrossCheckers({
         ...opts,
         tasks: tasks.map((task) => ({ ...task, files: ["sample"] })),
         scheduler,
-        claims: [
-          {
-            slot: "a",
-            key: "k",
-            criterionId: "x",
-            clauseId: "a",
-            ask: "ok?",
-            why: "",
-            quotes: [{ file: "sample", text: "example", line: 1 }],
-            positive: true,
-            mode: "all",
-          },
-        ],
+        claims: keys.map((key) => ({
+          slot: "a" as const,
+          key,
+          criterionId: "x",
+          clauseId: "a",
+          ask: "ok?",
+          why: "",
+          quotes: [{ ...quote, line: 1 }],
+          positive: true,
+          mode: "all" as const,
+        })),
       });
+      expect(decisions).toEqual({ valid: { failure: true, quote, reason: "supported by sample" } });
       expect((await events.readAll()).some((e) => e.type === "checker.started" && e.model === "b")).toBe(
         true,
       );
@@ -261,3 +260,18 @@ test("setup and measurements report timing without exposing commands", () =>
     expect(Object.values(live.measurements).map((m) => m.status)).toEqual(["done", "done"]);
     expect(computeLiveProgress(live, Date.parse(live.lastEventAt ?? "") + 123).activityAgeMs).toBe(123);
   }));
+
+function checkerFixture(dir: string) {
+  writeFileSync(join(dir, "sample"), "example");
+  const keys = ["absent", "blank", "valid"];
+  const quote = { file: "sample", text: "example" };
+  writeFileSync(
+    join(dir, "checker.json"),
+    JSON.stringify({
+      rulings: Object.fromEntries(keys.map((k) => [k, "failure"])),
+      proof: Object.fromEntries(keys.map((k) => [k, quote])),
+      reasons: { blank: "  ", valid: "  supported by sample  " },
+    }),
+  );
+  return { keys, quote };
+}

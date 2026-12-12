@@ -108,5 +108,5 @@ export function formatRunLabel(
 }
 
 export function supportsBroad(model: DiscoveredModel) {
-  return model.cli === "claude";
+  return model.cli === "claude" || model.cli === "codex";
 }

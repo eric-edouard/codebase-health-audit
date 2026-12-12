@@ -9,7 +9,7 @@ export interface MeasuredOutcome {
   measured: MeasuredResult;
 }
 
-export type Rulings = Record<string, boolean | { failure: boolean; quote: Quote }>;
+export type Rulings = Record<string, boolean | { failure: boolean; quote: Quote; reason?: string }>;
 interface MergeCriterionInput {
   criterion: Criterion;
   staticAnswers: Record<string, boolean | null>;
@@ -51,14 +51,23 @@ function computeTrend(prev: Grade | null, next: Grade | null): MergedCriterion["
   return gradeIndex(next) < gradeIndex(prev) ? "better" : "worse";
 }
 
-function settlePair(
-  aVal: boolean | null,
-  bVal: boolean | null,
-): { merged: boolean | null; proven: boolean | null } {
-  if (aVal === false && bVal === false) return { merged: false, proven: false };
-  if (aVal === true && bVal === true) return { merged: true, proven: true };
-  if (aVal === true || bVal === true) return { merged: true, proven: null };
-  return { merged: null, proven: null };
+// A positive observation with an abstention needs corroboration from the abstaining slot.
+function supportKey(id: string, ch: string, a: boolean | null, b: boolean | null) {
+  if (a === true && b === null) return `${id}|${ch}|a|support`;
+  if (b === true && a === null) return `${id}|${ch}|b|support`;
+}
+export function supportRequests(rows: readonly MergedCriterion[]) {
+  return rows.flatMap(({ a, b, id }) => {
+    if (!a || !b) return [];
+    return Object.keys(a.answers).flatMap(
+      (ch) => supportKey(id, ch, a.answers[ch] ?? null, b.answers[ch] ?? null) ?? [],
+    );
+  });
+}
+
+// Archived disputes stored only a boolean. New ones retain the verified source in settlement.
+function disputeFailure(decision: Rulings[string] | undefined) {
+  return typeof decision === "boolean" ? decision : decision?.failure;
 }
 
 function settleClause(
@@ -85,11 +94,12 @@ function settleClause(
   }
   if ((aVal === false) !== (bVal === false)) {
     const key = `${criterionId}|${clauseId}|${aVal === false ? "a" : "b"}`;
-    if (!(key in rulings)) {
+    const decision = disputeFailure(rulings[key]);
+    if (decision === undefined) {
       unruled.push(key);
       return { merged: null, proven: null };
     }
-    if (rulings[key]) return { merged: false, proven: false };
+    if (decision) return { merged: false, proven: false };
     // A rebuttal cannot establish compliance without a positive observation.
     if (aVal !== true && bVal !== true) {
       unruled.push(key);
@@ -97,7 +107,16 @@ function settleClause(
     }
     return { merged: true, proven: true };
   }
-  return settlePair(aVal, bVal);
+  const key = supportKey(criterionId, clauseId, aVal, bVal);
+  return settleSupport(key, aVal, rulings, unruled);
+}
+function settleSupport(key: string | undefined, aVal: boolean | null, rulings: Rulings, unruled: string[]) {
+  if (!key) return { merged: aVal, proven: aVal };
+  const proof = rulings[key];
+  if (typeof proof !== "object") return { merged: true, proven: null };
+  if (!proof.failure) return { merged: true, proven: true };
+  unruled.push(key);
+  return { merged: null, proven: null };
 }
 
 function support(
@@ -140,9 +159,14 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     const combined = dedupeQuotes([
       ...(slotA?.quotesByClause[check.id] ?? []),
       ...(slotB?.quotesByClause[check.id] ?? []),
+      ...["a", "b", "missing", "a|support", "b|support"].flatMap((slot) => {
+        const ruling = rulings[`${criterion.id}|${check.id}|${slot}`];
+        return typeof ruling === "object" &&
+          (ruling.failure || slot === "missing" || slot.endsWith("|support"))
+          ? [ruling.quote]
+          : [];
+      }),
     ]);
-    const recovered = rulings[`${criterion.id}|${check.id}|missing`];
-    if (typeof recovered === "object") combined.push(recovered.quote);
     if (combined.length > 0) quotesByClause[check.id] = combined;
   }
 
@@ -188,9 +212,10 @@ function gapReasons(input: MergeCriterionInput, merged: SlotResult["answers"]) {
     else if (ch.measured) gaps[ch.id] = "Measurement unavailable";
     else if (ch.inventory) gaps[ch.id] = "Missing file inventory";
     else if (ch.id in input.staticAnswers)
-      gaps[ch.id] = ch.sources
-        ? "Required sources missing or over budget"
-        : "Complete scope exceeds prompt budget";
+      gaps[ch.id] =
+        ch.sources || input.criterion.reviewSources
+          ? "Required sources missing or over budget"
+          : "Complete scope exceeds prompt budget";
     else gaps[ch.id] = unresolved(input, ch.id);
   }
   return gaps;

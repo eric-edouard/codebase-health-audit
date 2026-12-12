@@ -12,6 +12,8 @@ import type { GraphEdge } from "../graph/digest";
 import { runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
 
+export const EVIDENCE_VERSION = "2.0.0/evidence-v6";
+
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 // Discovery uses tracked HEAD. The worker selects against its exact snapshot.
@@ -22,7 +24,7 @@ export function selectScope(map: HealthMap, tracked: readonly string[]) {
   for (const area of map.areas) {
     const paths = tracked.filter((f) => matchesAnyGlob(f, area.scope));
     for (const group of Map.groupBy(
-      map.criteria.filter((c) => c.area === area.key),
+      map.criteria.filter((c) => c.area === area.key && !c.reviewSources),
       (c) => JSON.stringify(c.scope ?? []),
     ).values()) {
       const patterns = group[0]?.scope;
@@ -38,7 +40,7 @@ export function selectScope(map: HealthMap, tracked: readonly string[]) {
       }
     }
   }
-  const criteria = map.criteria.filter((c) => scopes.get(c.id)?.length);
+  const criteria = map.criteria.filter((c) => c.reviewSources || scopes.get(c.id)?.length);
   return {
     included,
     scopes,
@@ -50,22 +52,35 @@ export function selectScope(map: HealthMap, tracked: readonly string[]) {
 // Explicit joint reviews can cross area boundaries, never repository exclusions.
 // Every pattern must contribute. Share identical file sets across checks.
 function sourceBundles(map: HealthMap, tracked: readonly string[], included: ReadonlyMap<string, string>) {
-  const groups = new Map<string, string[]>();
+  const groups = new Map<string, { files: string[]; missing: string[]; excludedCount: number }>();
+  const issues: { criterionId: string; checkId?: string; missing: string[]; excludedCount: number }[] = [];
   const bundles = new Map<string, string[]>();
-  for (const c of map.criteria)
+  const reviews = new Map<string, string[]>();
+  function resolve(include: string[], exclude: string[] = []) {
+    const key = JSON.stringify([include, exclude]);
+    const cached = groups.get(key);
+    if (cached) return cached;
+    const eligible = tracked.filter((f) => !matchesAnyGlob(f, exclude));
+    const sets = include.map((pattern) => eligible.filter((f) => matchesAnyGlob(f, [pattern])));
+    const matches = [...new Set(sets.flat())];
+    const missing = include.filter((_, i) => !sets[i]?.length);
+    const excludedCount = matches.filter((f) => !included.has(f)).length;
+    const result = { files: missing.length || excludedCount ? [] : matches.sort(), missing, excludedCount };
+    groups.set(key, result);
+    return result;
+  }
+  function bind(criterionId: string, spec: { include: string[]; exclude?: string[] }, checkId?: string) {
+    const { files, missing, excludedCount } = resolve(spec.include, spec.exclude);
+    if (!files.length) issues.push({ criterionId, checkId, missing, excludedCount });
+    return files;
+  }
+  for (const c of map.criteria) {
+    if (c.reviewSources) reviews.set(c.id, bind(c.id, c.reviewSources));
     for (const ch of c.checks ?? []) {
-      if (!ch.sources) continue;
-      const key = JSON.stringify(ch.sources);
-      let files = groups.get(key);
-      if (!files) {
-        const sets = ch.sources.map((pattern) => tracked.filter((f) => matchesAnyGlob(f, [pattern])));
-        const matches = [...new Set(sets.flat())];
-        files = sets.every((s) => s.length) && matches.every((f) => included.has(f)) ? matches.sort() : [];
-        groups.set(key, files);
-      }
-      bundles.set(`${c.id}|${ch.id}`, files);
+      if (ch.sources) bundles.set(`${c.id}|${ch.id}`, bind(c.id, { include: ch.sources }, ch.id));
     }
-  return bundles;
+  }
+  return { bundles, reviews, issues };
 }
 
 // Imports outside a prompt can change the meaning of a call without changing its text.
@@ -92,19 +107,19 @@ export async function indexInputs(
         ] as const,
     ),
   );
-  const bundles = sourceBundles(map, allTracked, hashes);
+  const { bundles, reviews, issues } = sourceBundles(map, allTracked, hashes);
   const closure = dependencyDigest(edges, hashes, await configurationHash(src, allTracked));
   const scopes = new Map<string, string[]>();
   const inputs: Record<string, string> = Object.create(null);
   for (const area of map.areas) {
     const groups = Map.groupBy(
       map.criteria.filter((c) => c.area === area.key),
-      (c) => selected.get(c.id),
+      (c) => reviews.get(c.id) ?? selected.get(c.id),
     );
     for (const [scope, criteria] of groups) {
       const files = new Set(scope);
       const tests =
-        map.linkedTests === false
+        criteria[0]?.reviewSources || map.linkedTests === false
           ? []
           : edges.filter((e) => files.has(e.to) && hashes.has(e.from) && testFile.test(e.from));
       for (const t of tests) files.add(t.from);
@@ -112,7 +127,7 @@ export async function indexInputs(
       const workspace = area.key === WORKSPACE_AREA;
       const findings = dossier.findings.filter((f) => workspace || files.has(f.file));
       const common = digest([
-        "evidence-v4",
+        EVIDENCE_VERSION,
         ...(map.linkedTests === false ? ["declared-tests-only"] : []),
         map.setup,
         area.scope,
@@ -141,7 +156,7 @@ export async function indexInputs(
       });
     }
   }
-  return { scopes, inputs, closure, bundles };
+  return { scopes, inputs, closure, bundles, issues };
 }
 
 function dependencyDigest(edges: readonly GraphEdge[], hashes: Map<string, string>, config: string) {
@@ -160,6 +175,7 @@ export function evidenceKey(
 ) {
   const { model, effort } = selected;
   return digest([
+    EVIDENCE_VERSION,
     model.provider,
     model.cli,
     model.id,
@@ -178,12 +194,7 @@ export function planningCoverage(
   measured: Record<string, MeasuredOutcome>,
   assignments: Iterable<HealthMap["criteria"][number]>,
 ) {
-  const assigned = new Map<string, Set<string>>();
-  for (const c of assignments) {
-    const ids = assigned.get(c.id) ?? new Set<string>();
-    for (const ch of c.checks ?? []) ids.add(ch.id);
-    assigned.set(c.id, ids);
-  }
+  const { assigned, assignedChecks, splitChecks } = countAssignments(assignments);
   const blockedThroughB: string[] = [];
   const blockedOnlyAtA: string[] = [];
   for (const c of map.criteria) {
@@ -199,5 +210,28 @@ export function planningCoverage(
     if (missing.some((ch) => ch.grade !== "A")) blockedThroughB.push(c.id);
     else if (missing.length) blockedOnlyAtA.push(c.id);
   }
-  return { criteria: map.criteria.length, blockedThroughB, blockedOnlyAtA };
+  return {
+    criteria: map.criteria.length,
+    assignedChecks,
+    splitChecks,
+    blockedThroughB,
+    blockedOnlyAtA,
+  };
+}
+
+function countAssignments(assignments: Iterable<HealthMap["criteria"][number]>) {
+  const assigned = new Map<string, Map<string, number>>();
+  let assignedChecks = 0;
+  let splitChecks = 0;
+  for (const c of assignments) {
+    const ids = assigned.get(c.id) ?? new Map<string, number>();
+    for (const ch of c.checks ?? []) {
+      const count = ids.get(ch.id) ?? 0;
+      if (count === 0) assignedChecks++;
+      if (count === 1) splitChecks++;
+      ids.set(ch.id, count + 1);
+    }
+    assigned.set(c.id, ids);
+  }
+  return { assigned, assignedChecks, splitChecks };
 }

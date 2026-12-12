@@ -86,7 +86,22 @@ const CriterionSchema = z
       })
       .optional(),
     scope: z.array(z.string().min(1)).nonempty().optional(),
+    reviewSources: z
+      .object({
+        include: z.array(z.string().trim().min(1)).min(1),
+        exclude: z.array(z.string().trim().min(1)).optional(),
+      })
+      .strict()
+      .optional(),
   })
+  .refine(
+    (c) =>
+      !c.reviewSources ||
+      (!c.scope && !c.measured && c.checks?.every((ch) => !ch.staticRule && !ch.inventory && !ch.measured)),
+    {
+      message: "Explicit review sources replace area evidence for scored criteria only",
+    },
+  )
   .refine((c) => Boolean(c.checks || c.measured), {
     message: "Every criterion must define checks or measured evaluation",
   })
@@ -146,6 +161,7 @@ export const GeneratedMapSchema = MapSchema.refine(
     m.criteria.every(
       (c) =>
         !c.measured &&
+        !c.reviewSources &&
         c.checks?.every((ch) => ch.mode && !ch.probe && !ch.measured && !ch.sources && !ch.inventory),
     ),
   "Generated checks require explicit modes and cannot supply commands",
@@ -257,5 +273,6 @@ export type RawScore = z.infer<typeof RawScoreSchema>;
 
 export const CheckerRulingsSchema = z.object({
   proof: z.record(z.string(), QuoteSchema).optional(),
+  reasons: z.record(z.string(), z.string()).optional(),
   rulings: z.record(z.string(), z.enum(["failure", "compliance", "insufficient"])),
 });

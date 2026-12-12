@@ -86,7 +86,7 @@ When the user wants to iteratively improve a repo's health score:
 ## Evidence and coverage
 
 - Start with the static-only command above for a mechanical check. A supplied map can run setup and measurements. Review commands first. Generated maps cannot authorize commands.
-- Before paid scoring, use `codebase-health plan "$repo" --out "$private_dir" --tokens 150000` with the intended packet budget. It reads the working map against HEAD and runs setup, tools and measurements. Keep the source packets private. Inspect blocked checks, excluded criteria, missing measurements and oversized packets in the summary and evidence.json. It never calls models or publishes.
+- Before paid scoring, use `codebase-health plan "$repo" --out "$private_dir" --tokens 150000` with the intended packet budget. It reads the working map against HEAD and runs setup, tools and measurements. Keep the source packets private. Inspect sourceIssues, blocked checks, excluded criteria, missing measurements and oversized packets in the summary and evidence.json. splitChecks counts distinct questions spread across packets. Assignment does not prove coverage. It never calls models or publishes.
 - Probe commands stay off unless explicitly enabled with `--trusted-probes` on a supplied map. Review each unique command before opting in. Probe status and locations are leads only.
 - Read the local evidence manifest, tool failures, exclusions and unresolved checks before expanding scope. A global question needs its complete scope. Split it only when the requirement really permits independent decisions.
 - Report confirmed B decisions separately from exact letters. Include single-source letters, gaps, carried and stale rows, reused slots and optional Broad Read status. Compare only current, matching criteria.
@@ -95,7 +95,8 @@ When the user wants to iteratively improve a repo's health score:
 ## Exact-Match Model Routing & Telemetry
 
 - Set a mode on every map check. Use all for universal requirements, any for one witness and global for joint evidence. Legacy omissions default to all. Include implementations, generators and relevant tests in scope. Check test claims against production code before proposing fixes.
-- Broad Read accepts only Claude with tools disabled in an empty working directory. Allow up to two ten-minute attempts.
+- Broad Read accepts Codex or Claude in an empty working directory. Pin both scorers and the Broad Read model explicitly. Allow up to two ten-minute attempts.
+- For Antigravity scoring, set `HEALTH_AGY_AUTH_FILE` to the absolute path of the existing file login. Never include its contents. The engine uses a temporary profile, checks each part for clipping and rejects tool events. Gemini pricing is an estimate.
 - Override models explicitly with `--scorer-a`, `--scorer-b`, `--broad-model`, and `--effort low|medium|high`.
 - Model IDs must exactly match a locally discovered model (or a model declared in `$HEALTH_CONFIG` / `~/.config/codebase-health-audit/config.json`); mismatches exit immediately and print the discovered catalog.
 - Report token counts (`inputTokens`, `cachedInputTokens`, `cacheWriteTokens`, `outputTokens`) and USD cost (`scoreboard.json` → `usage.total` & `usage.byModel`, plus live `events.jsonl` and historical timing progress bars).
