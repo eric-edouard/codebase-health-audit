@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { matchesAnyGlob } from "../core/batches";
 import { criterionHash } from "../core/ladder";
 import type { HealthMap, StaticDossier } from "../core/schemas";
+import type { SelectedModel } from "../discovery/tiers";
 import type { GraphEdge } from "../graph/digest";
 import { runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
@@ -18,7 +19,7 @@ export function groupBy<T, K>(items: T[], key: (item: T) => K) {
   }
   return groups;
 }
-export const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 // Imports outside a prompt can change the meaning of a call without changing its text.
 export async function indexInputs(
@@ -96,4 +97,21 @@ function dependencyDigest(edges: readonly GraphEdge[], hashes: Map<string, strin
     return digest([...seen].sort().map((f) => [f, hashes.get(f)]));
   }
   return closure;
+}
+
+export function evidenceKey(
+  task: { dependencyHash: string; criteria: HealthMap["criteria"]; prompt: string },
+  selected: SelectedModel,
+) {
+  const { model, effort } = selected;
+  return digest([
+    model.provider,
+    model.cli,
+    model.id,
+    model.cliModel,
+    effort,
+    task.dependencyHash,
+    task.criteria,
+    task.prompt,
+  ]);
 }

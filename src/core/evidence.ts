@@ -1,5 +1,5 @@
 import { findQuoteLine } from "./quotes";
-import type { Criterion, RawScore } from "./schemas";
+import type { Criterion, Quote, RawScore } from "./schemas";
 
 type Grade = RawScore["grades"][number];
 
@@ -60,4 +60,27 @@ export function combineEvidence(c: Criterion, parts: (Grade | undefined)[]): Gra
     why: [...new Set(present.map((g) => g.why))].join("\n").slice(0, 4000),
     fix: present.find((g) => g.fix)?.fix ?? "",
   };
+}
+
+export interface DisputedClaim {
+  key: string;
+  criterionId: string;
+  clauseId: string;
+  ask: string;
+  slot: "a" | "b";
+  why: string;
+  quotes: (Quote & { verdict?: string })[];
+  missing: boolean;
+  positive: boolean;
+  mode: string;
+  complete?: boolean;
+}
+
+export function verifyRuling(claim: DisputedClaim, decision: string | undefined, quote?: Quote) {
+  if (decision !== "failure" && decision !== "compliance") return;
+  const failure = decision === "failure";
+  if (!claim.missing) return failure || claim.positive ? failure : undefined;
+  if (!quote || !claim.quotes.some((q) => q.file === quote.file && findQuoteLine(q.text, quote.text))) return;
+  const decisive = (claim.mode === "all" && failure) || (claim.mode === "any" && !failure);
+  if (claim.complete || decisive) return { failure, quote: { file: quote.file, text: quote.text } };
 }

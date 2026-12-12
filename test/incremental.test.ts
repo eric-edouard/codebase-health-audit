@@ -2,17 +2,17 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { combineEvidence, validateEvidence } from "../src/core/evidence";
+import { scopeFindings } from "../src/core/batches";
+import { combineEvidence, validateEvidence, verifyRuling } from "../src/core/evidence";
 import { mergeCriterion } from "../src/core/merge";
 import { MapSchema, RawScoreSchema, StaticDossierSchema } from "../src/core/schemas";
 import type { SelectedModel } from "../src/discovery/tiers";
 import { EventLog } from "../src/engine/events";
-import { indexInputs } from "../src/engine/inputs";
+import { evidenceKey, indexInputs } from "../src/engine/inputs";
 import { prepareAreaChunks } from "../src/engine/pipeline-chunks";
 import { assembleScoreboard, carryForwardUntouched } from "../src/engine/pipeline-settle";
-import { evidenceKey, runDualScorers, validateChunkPreflight, verifyRuling } from "../src/engine/scoring";
+import { runDualScorers, validateChunkPreflight } from "../src/engine/scoring";
 import { evaluateMeasuredCriteria } from "../src/engine/static-clauses";
-import { scopeFindings } from "../src/static/tools";
 
 const c = {
   id: "core.query",

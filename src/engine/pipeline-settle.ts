@@ -1,5 +1,6 @@
 import { buildFixPackets } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
+import type { DisputedClaim } from "../core/evidence";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
 import type { Rulings } from "../core/merge";
 import { type MeasuredOutcome, mergeCriterion } from "../core/merge";
@@ -7,7 +8,7 @@ import type { ClauseCheck, Criterion, HealthMap } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { clauseStateOf } from "../shared/policy";
 import type { EventLog } from "./events";
-import type { DisputedClaim, ScoredSlotData } from "./scoring";
+import type { ScoredSlotData } from "./scoring";
 import { loadLatestScoreboardEntry } from "./store";
 
 export function mergeAllCriteria(

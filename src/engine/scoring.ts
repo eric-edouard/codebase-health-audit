@@ -1,7 +1,7 @@
 import { link, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CutCandidate } from "../core/broad-schema";
-import { combineEvidence, validateEvidence } from "../core/evidence";
+import { combineEvidence, type DisputedClaim, validateEvidence, verifyRuling } from "../core/evidence";
 import type { Rulings } from "../core/merge";
 import { findQuoteLine } from "../core/quotes";
 import {
@@ -18,7 +18,7 @@ import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
 import { runPool } from "../static/exec";
 import type { EventLog } from "./events";
-import { digest } from "./inputs";
+import { evidenceKey } from "./inputs";
 import { emitProvisionalCellEvents } from "./pipeline-settle";
 
 export interface AreaChunkTask {
@@ -95,20 +95,6 @@ interface ScorerJob {
   selected: SelectedModel;
   score?: RawScore;
   reused?: boolean;
-}
-
-export function evidenceKey(task: AreaChunkTask, selected: SelectedModel) {
-  const { model, effort } = selected;
-  return digest([
-    model.provider,
-    model.cli,
-    model.id,
-    model.cliModel,
-    effort,
-    task.dependencyHash,
-    task.criteria,
-    task.prompt,
-  ]);
 }
 
 async function priorScore(path: string) {
@@ -264,20 +250,6 @@ export async function runDualScorers(opts: {
   };
 }
 
-export interface DisputedClaim {
-  key: string;
-  criterionId: string;
-  clauseId: string;
-  ask: string;
-  slot: "a" | "b";
-  why: string;
-  quotes: (Quote & { verdict?: string })[];
-  missing: boolean;
-  positive: boolean;
-  mode: string;
-  complete?: boolean;
-}
-
 async function resolveQuoteLines(
   claims: readonly DisputedClaim[],
   srcDir: string,
@@ -335,15 +307,6 @@ async function resolveQuoteLines(
     if (quotes.length) out.push({ ...claim, quotes, complete });
   }
   return out;
-}
-
-export function verifyRuling(claim: DisputedClaim, decision: string | undefined, quote?: Quote) {
-  if (decision !== "failure" && decision !== "compliance") return;
-  const failure = decision === "failure";
-  if (!claim.missing) return failure || claim.positive ? failure : undefined;
-  if (!quote || !claim.quotes.some((q) => q.file === quote.file && findQuoteLine(q.text, quote.text))) return;
-  const decisive = (claim.mode === "all" && failure) || (claim.mode === "any" && !failure);
-  if (claim.complete || decisive) return { failure, quote: { file: quote.file, text: quote.text } };
 }
 
 async function runCheckerBatch(

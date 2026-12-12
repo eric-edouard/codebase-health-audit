@@ -1,6 +1,6 @@
 import type { Grade } from "./grades";
 import { gradeIndex, isPassing, worstGrade } from "./ladder";
-import type { Quote } from "./schemas";
+import type { Quote, StaticFinding } from "./schemas";
 import type { FixPacket, MergedCriterion } from "./scoreboard-schema";
 
 interface WorkingBatch {
@@ -150,4 +150,10 @@ export function buildFixPackets(
         (a.criteria[0] ?? "").localeCompare(b.criteria[0] ?? ""),
     )
     .map((p, idx) => ({ ...p, id: `batch-${String(idx + 1).padStart(2, "0")}` }));
+}
+
+export function scopeFindings(raw: StaticFinding[], repoDir: string, exclude: readonly string[]) {
+  return raw
+    .filter((f) => !matchesAnyGlob(f.file.replace(`${repoDir}/`, ""), exclude))
+    .map((f) => ({ ...f, file: f.file.replace(`${repoDir}/`, "") }));
 }

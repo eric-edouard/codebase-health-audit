@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { matchesAnyGlob } from "../core/batches";
+import { scopeFindings } from "../core/batches";
 import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
 import { runCommand, runPool } from "./exec";
 import {
@@ -217,10 +217,4 @@ export async function runStaticEngine(
     ),
     markers,
   };
-}
-
-export function scopeFindings(raw: StaticFinding[], repoDir: string, exclude: readonly string[]) {
-  return raw
-    .filter((f) => !matchesAnyGlob(f.file.replace(`${repoDir}/`, ""), exclude))
-    .map((f) => ({ ...f, file: f.file.replace(`${repoDir}/`, "") }));
 }
