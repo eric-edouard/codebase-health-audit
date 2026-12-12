@@ -14,12 +14,6 @@ export function gradeBadgeClass(grade: Grade | null): string {
   return grade ? GRADE_STYLE[grade] : "bg-stone-200/70 text-stone-500 dark:bg-stone-800 dark:text-stone-400";
 }
 
-export function clauseDotClass(status: "pass" | "fail" | "pending" | boolean | null): string {
-  if (status === "pass" || status === true) return "bg-good-600 dark:bg-good-500";
-  if (status === "fail" || status === false) return "bg-bad-600 dark:bg-bad-500";
-  return "bg-stone-300 dark:bg-stone-600";
-}
-
 export function clauseTextClass(
   status: "pass" | "fail" | "pending" | "running" | "disputed" | boolean | null,
 ): string {

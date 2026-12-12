@@ -140,6 +140,7 @@ export function liveStatusLabel(
   models: LiveModels,
   activeSlots: readonly ("a" | "b")[] | null = null,
 ): string {
+  if (cell.state === "settled" && !cell.grade) return "Ungraded";
   if (cell.grade) return cell.grade;
   if (cell.provisionalGrade) return `${cell.provisionalGrade} · provisional`;
   if (cell.state === "cross-checking") return "Cross-checking";

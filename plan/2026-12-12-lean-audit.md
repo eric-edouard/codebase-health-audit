@@ -1,4 +1,4 @@
-# Lean audit and progressive explorer [IMPLEMENTING]
+# Lean audit and progressive explorer [PAUSED]
 
 Thread: mcp:launch:a75aa2180cc3c817f2f4eb83bc6fd50c8d4708619e931475a8290bbab52226d4
 Worktrees: audit-offline-evidence and life-audit-evidence
@@ -17,6 +17,11 @@ Keep all 18 areas. Defer a criterion if a global check through B could not be as
 
 ## Acceptance
 Use a real offline plan, check assignment identities, fixture witnesses, malformed input and deliberate failures. Preserve historical evidence, live controls, keyboard access and source links. Compare estimated inputs separately from bills. A future live pilot must establish at least 95% supported B decisions and 90% exact grades, no controlled false passes, then check the 50% cost and 20-minute runtime goals on a full run.
+
+## Offline outcome
+Planner and Life map drafts passed local checks. The 98 active rows retain all 18 areas. At 150k tokens the planner produced 72 packets, no through-B blockers and 34 open A checks. Estimated input fell 40%. Historical evidence is much weaker than packet availability. Only 39 of the 85 unchanged definitions received a letter on the latest saved run.
+
+The dashboard replayed 6,235 events with 209 distinct criteria, 160 unknowns and one failed scorer job. The previous grid had 112 occupied positions. Simulated DOM checks covered pinning, evidence, improvements and paired jobs. A visual browser review and independent verification remain pending. Keep scoring, reviews and landing on hold.
 
 ## Debt plan
 Size: big

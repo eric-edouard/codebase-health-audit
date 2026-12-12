@@ -1,13 +1,13 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import type { FixPacket, MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
-import { scorerLabel } from "../../../src/shared/live-progress";
+import { applyLiveEvent, initialLiveState, scorerLabel } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens, shortDate } from "../../../src/shared/policy";
 import type { RunComparison, RunDetail, RunListEntry } from "../../../src/shared/types";
-import { clauseDotClass, clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
+import { clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
 import { coverage, missingReason } from "./coverage";
-import { GradeTile, MatrixSkeleton, MatrixTableShell } from "./MatrixTableShell";
+import { Explorer, Pairs, type Panel, Panels } from "./Explorer";
 import { RunTimeline } from "./RunTimeline";
 import { useRunDetail } from "./runDetailCache";
 
@@ -37,14 +37,24 @@ function ReaderCellPreview({ c, models }: { c: MergedCriterion; models?: StoredS
           {c.grade ?? "?"}
         </span>
       </div>
+      {checkEntries.length > 0 && (
+        <div class="vote-table">
+          <span>Check</span>
+          <span>Slot A</span>
+          <span>Slot B</span>
+          <span>Final</span>
+        </div>
+      )}
       {checkEntries.length > 0 ? (
         <div class="space-y-1">
           {checkEntries.map(([id, passed]) => (
-            <div
-              key={id}
-              class="flex items-center justify-between gap-2 bg-stone-100/80 dark:bg-stone-800/60 px-2.5 py-1 text-[11px] font-mono"
-            >
-              <span class="truncate">{id}</span>
+            <div key={id} class="vote-table">
+              <span title={id} class="truncate">
+                {id}
+              </span>
+              {[c.a, c.b].map((slot, i) => (
+                <span key={i}>{slot ? clauseLabel(slot.answers[id] ?? null) : "·"}</span>
+              ))}
               <span class={`shrink-0 ${clauseTextClass(passed)}`}>{clauseLabel(passed)}</span>
             </div>
           ))}
@@ -76,83 +86,40 @@ function ReaderCellPreview({ c, models }: { c: MergedCriterion; models?: StoredS
   );
 }
 
-function MatrixCell({
-  c,
-  models,
-  hasCarried,
-  onSelect,
-}: {
-  c: MergedCriterion;
-  models?: StoredScoreboard["models"];
-  hasCarried: boolean;
-  onSelect: () => void;
-}) {
-  const isCarried = c.trend === "carried";
-  return (
-    <GradeTile
-      cellId={c.id}
-      label={c.grade ?? "?"}
-      tone={gradeBadgeClass(c.grade)}
-      dots={Object.entries(c.checks).map(([id, passed]) => ({
-        id,
-        title: `${id}: ${clauseLabel(passed)}`,
-        class: clauseDotClass(passed),
-      }))}
-      title={isCarried ? `${c.question} (carried from previous run)` : c.question}
-      settleKey={c.grade ?? "?"}
-      ariaLabel={`${c.area} ${c.angle}: ${c.grade ?? "not assessed"}`}
-      muted={isCarried}
-      emphasized={hasCarried && !isCarried}
-      defect={c.defects.some((d) => d.confirmed)}
-      preview={<ReaderCellPreview c={c} models={models} />}
-      onSelect={onSelect}
-    />
+function SavedCalls({ detail }: { detail: RunDetail }) {
+  const jobs = useMemo(
+    () => Object.values((detail.events ?? []).reduce(applyLiveEvent, initialLiveState()).jobs),
+    [detail],
   );
-}
-
-function HealthMatrixTable({
-  areas,
-  angles,
-  criteria,
-  models,
-  onSelectCell,
-}: {
-  areas: string[];
-  angles: string[];
-  criteria: MergedCriterion[];
-  models?: StoredScoreboard["models"];
-  onSelectCell: (id: string) => void;
-}) {
-  const hasCarried = criteria.some((c) => c.trend === "carried");
+  const [id, select] = useState("");
+  const selected = jobs.find((j) => j.key === id) ?? jobs.find((j) => j.status === "failed") ?? jobs[0];
   return (
-    <section class="space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2 section-label">
-        <span>Health Matrix — click any cell to inspect</span>
-        {hasCarried && (
-          <span class="font-normal">
-            Muted cells carried from previous run · highlighted cells scored in this run
-          </span>
-        )}
-      </div>
-      <MatrixTableShell
-        areas={areas}
-        angles={angles}
-        renderCell={(area, angle) => {
-          const c = criteria.find((item) => item.area === area && item.angle === angle);
-          return c ? (
-            <MatrixCell c={c} models={models} hasCarried={hasCarried} onSelect={() => onSelectCell(c.id)} />
-          ) : null;
-        }}
-      />
-    </section>
+    <>
+      <Pairs jobs={jobs} focus={select} />
+      {selected && (
+        <p role="status" class="text-sm break-words">
+          {selected.key} · {selected.model} · {selected.status} · {selected.detail}
+        </p>
+      )}
+      <details>
+        <summary>All recorded jobs ({jobs.length})</summary>
+        {jobs.map((j) => (
+          <p class="text-sm break-words" key={j.key}>
+            {j.key} · {j.model} · {j.status} · {j.detail}
+          </p>
+        ))}
+      </details>
+    </>
   );
 }
 
 function FixBatchesSection({
+  open,
   packets,
   copiedId,
   onCopy,
 }: {
+  open: (id: string) => void;
   packets: FixPacket[];
   copiedId: string | null;
   onCopy: (p: FixPacket) => void;
@@ -167,6 +134,14 @@ function FixBatchesSection({
               <div class="text-sm font-medium">
                 {p.id} · {p.area} · worst {p.worst} · +{p.projectedLift} passing
               </div>
+              <details>
+                <summary>Evidence for {p.criteria.length} criteria</summary>
+                {p.criteria.map((id) => (
+                  <button class="audit-row" type="button" key={id} onClick={() => open(id)}>
+                    {id}
+                  </button>
+                ))}
+              </details>
               <div class="text-xs text-[var(--fg-muted)] font-mono">
                 {p.files.slice(0, 4).join(", ")}
                 {p.files.length > 4 ? ` +${p.files.length - 4} more` : ""}
@@ -262,13 +237,13 @@ function ReaderHeader({
 }) {
   const usage = selectedRun?.usage?.total;
   return (
-    <header class="space-y-6">
+    <header class="space-y-2">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="space-y-2 animate-enter">
           <div class="section-label">{selectedRun.repo}</div>
           <h1
             style={{ viewTransitionName: "hero" }}
-            class="text-4xl sm:text-5xl font-semibold tracking-[-0.035em] tabular-nums"
+            class="text-3xl font-semibold tracking-[-0.035em] tabular-nums"
           >
             {selectedRun.passing}
             <span class="text-stone-400 dark:text-stone-600 font-normal"> / {selectedRun.counted}</span>
@@ -315,7 +290,10 @@ function ReaderHeader({
           <GraphifyButton />
         </div>
       </div>
-      <RunTimeline runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />
+      <details>
+        <summary>Run history</summary>
+        <RunTimeline runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />
+      </details>
     </header>
   );
 }
@@ -344,27 +322,17 @@ export function ReaderView({
 
   const { detail, comparison, loading, loadError, compareError } = useRunDetail(selectedRun, base);
   const report = detail && coverage(detail);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const criteria = detail?.scoreboard?.criteria ?? [];
   const activeCriterion = criteria.find((c) => c.id === selectedCellId);
-  const areas = [...new Set(criteria.map((c) => c.area))];
-  const angles = [...new Set(criteria.map((c) => c.angle))];
-  const packets = detail?.scoreboard?.fixPackets ?? [];
-
-  const copyPacket = async (packet: FixPacket) => {
-    await navigator.clipboard.writeText(formatFixPacketMarkdown(packet));
-    setCopiedId(packet.id);
-    setTimeout(() => setCopiedId(null), 1800);
-  };
-
+  const [panel, selectPanel] = useState<Panel>("Explorer");
   const jumpToRun = (id: string) => {
     const target = runs.find((r) => r.runId === id);
     if (target) onSelectRun(target);
   };
 
   return (
-    <div class="max-w-6xl mx-auto pt-4 pb-12 px-4 lg:px-10 space-y-6">
+    <div class="audit-page">
       <ReaderHeader
         runs={runs}
         selectedRun={selectedRun}
@@ -372,56 +340,69 @@ export function ReaderView({
         unknownUsage={!report || report.unknownUsage}
         onSelectRun={onSelectRun}
       />
-      {report && <Coverage report={report} total={criteria.length} />}
-      <Compare
-        runs={runs}
-        selectedRun={selectedRun}
-        base={base}
-        setBase={setBase}
-        jumpToRun={jumpToRun}
-        compareError={compareError}
-      />
-      {loadError && (
-        <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 px-4 py-3 text-xs">
-          Failed to load run details: {loadError}
-        </div>
-      )}
-
-      {loading && <MatrixSkeleton label="Loading audit matrix…" />}
-
+      {report && <Summary report={report} criteria={criteria} selectPanel={selectPanel} />}
+      <Panels panel={panel} select={selectPanel} />
+      {loadError && <p role="alert">Failed to load run details: {loadError}</p>}
+      {loading && <p role="status">Loading audit…</p>}
       {selectedCellId && detail && !activeCriterion && (
         <p role="alert">Check {selectedCellId} unavailable for this run.</p>
       )}
-      {criteria.length > 0 && (
-        <Checks criteria={criteria} comparison={comparison} onSelectCell={onSelectCell} />
-      )}
-      {packets.length > 0 && (
-        <FixBatchesSection packets={packets} copiedId={copiedId} onCopy={(p) => void copyPacket(p)} />
-      )}
-      {areas.length > 0 && (
-        <div class="hidden md:block">
-          <HealthMatrixTable
-            areas={areas}
-            angles={angles}
-            criteria={criteria}
-            models={detail?.scoreboard?.models}
-            onSelectCell={onSelectCell}
+      {panel === "Explorer" && detail && (
+        <>
+          <Explorer
+            open={onSelectCell}
+            tiles={criteria.map((c) => ({
+              id: c.id,
+              area: c.area,
+              angle: c.angle,
+              question: c.question,
+              label: c.grade ?? "?",
+              status: [
+                c.stale ? "Stale" : c.trend === "carried" ? "Carried" : "Fresh",
+                c.grade ?? "Ungraded",
+                c.single ? "Single-source grade" : "",
+                c.disputed ? "Disputed" : "",
+                c.threshold && `B threshold ${c.threshold}`,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              disputed: c.disputed,
+              carried: c.trend === "carried",
+              preview: <ReaderCellPreview c={c} models={detail.scoreboard?.models} />,
+            }))}
           />
-        </div>
+          <details>
+            <summary>Compare runs and browse evidence</summary>
+            <Compare
+              runs={runs}
+              selectedRun={selectedRun}
+              base={base}
+              setBase={setBase}
+              jumpToRun={jumpToRun}
+              compareError={compareError}
+            />
+            <Checks criteria={criteria} comparison={comparison} onSelectCell={onSelectCell} />
+          </details>
+        </>
       )}
-
-      {detail?.broadRead && (
-        <BroadReadSection
-          broadRead={detail.broadRead}
-          broadMeta={detail.broadMeta}
-          currentRunId={selectedRun.runId}
+      {panel === "Improvements" && (
+        <Improvements
+          detail={detail}
+          criteria={criteria}
+          selectedRun={selectedRun}
           runs={runs}
-          onJumpToRun={jumpToRun}
-          markers={detail.staticDossier?.markers ?? []}
+          jumpToRun={jumpToRun}
+          comparison={comparison}
+          onSelectCell={onSelectCell}
         />
       )}
-
-      {detail?.staticDossier && <StaticSummarySection dossier={detail.staticDossier} />}
+      {panel === "Execution" && detail && (
+        <>
+          {report && <Coverage report={report} total={criteria.length} />}
+          <SavedCalls detail={detail} />
+          {detail.staticDossier && <StaticSummarySection dossier={detail.staticDossier} />}
+        </>
+      )}
 
       {activeCriterion && (
         <CellModal
@@ -603,5 +584,79 @@ function Compare({
         </>
       )}
     </section>
+  );
+}
+function Improvements({
+  detail,
+  criteria,
+  selectedRun,
+  runs,
+  jumpToRun,
+  comparison,
+  onSelectCell,
+}: Pick<ReaderViewProps, "selectedRun" | "runs" | "onSelectCell"> & {
+  detail?: RunDetail | null;
+  criteria: MergedCriterion[];
+  jumpToRun: (id: string) => void;
+  comparison?: RunComparison;
+}) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const packets = detail?.scoreboard?.fixPackets ?? [];
+
+  const copyPacket = async (packet: FixPacket) => {
+    await navigator.clipboard.writeText(formatFixPacketMarkdown(packet));
+    setCopiedId(packet.id);
+    setTimeout(() => setCopiedId(null), 1800);
+  };
+
+  return (
+    <>
+      {packets.length ? (
+        <FixBatchesSection
+          open={onSelectCell}
+          packets={packets}
+          copiedId={copiedId}
+          onCopy={(p) => void copyPacket(p)}
+        />
+      ) : (
+        <p>No fix batches recorded. Ungraded criteria can still need evidence.</p>
+      )}
+      {detail?.broadRead && (
+        <BroadReadSection
+          broadRead={detail.broadRead}
+          broadMeta={detail.broadMeta}
+          currentRunId={selectedRun.runId}
+          runs={runs}
+          onJumpToRun={jumpToRun}
+          markers={detail.staticDossier?.markers ?? []}
+        />
+      )}
+
+      <Checks criteria={criteria} comparison={comparison} onSelectCell={onSelectCell} />
+    </>
+  );
+}
+function Summary({
+  report,
+  criteria,
+  selectPanel,
+}: {
+  report: ReturnType<typeof coverage>;
+  criteria: MergedCriterion[];
+  selectPanel: (p: Panel) => void;
+}) {
+  return (
+    <div class="run-summary">
+      <strong>
+        {criteria.filter((c) => c.grade).length} / {criteria.length} graded
+      </strong>
+      <span>{report.decisions}</span>
+      <span>Broad Read {report.broad}</span>
+      {report.incomplete && (
+        <button type="button" onClick={() => selectPanel("Execution")}>
+          Incomplete · {report.failures.length} failed calls
+        </button>
+      )}
+    </div>
   );
 }

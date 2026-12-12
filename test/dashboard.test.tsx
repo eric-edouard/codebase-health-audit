@@ -127,3 +127,29 @@ test("replay starts from zero, pins latest, ignores bad lines and stale callback
     Object.assign(globalThis, { EventSource: original });
   }
 });
+
+import { applyLiveEvent } from "../src/shared/live-progress";
+
+test("missing evidence settles as ungraded and clears a provisional letter", () => {
+  const cell = {
+    type: "cell.state" as const,
+    area: "voice",
+    angle: "scale",
+    criterionId: "queue",
+    at: "2026-12-12T10:00:00Z",
+  };
+  const partial = applyLiveEvent(initialLiveState(), {
+    ...cell,
+    state: "scorer-a",
+    provisionalGrade: "A",
+    votes: { a: { bound: true } },
+  });
+  for (const state of ["settled", "failed"] as const) {
+    const final = applyLiveEvent(partial, { ...cell, state, grade: null }).cells.queue;
+    assert(final);
+    expect(final.provisionalGrade).toBeNull();
+    expect(final.votes?.a?.bound).toBe(true);
+    expect(final.state).toBe("settled");
+    expect(final.grade).toBeNull();
+  }
+});
