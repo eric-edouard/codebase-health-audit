@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type HealthMap, MapSchema } from "../core/schemas";
+import { GeneratedMapSchema, type HealthMap } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
 import type { EventLog } from "./events";
@@ -14,7 +14,6 @@ export async function generateAutoMap(opts: {
   slug: string;
   trackedFiles: readonly string[];
   model: SelectedModel;
-  srcDir: string;
   runDir: string;
   events: EventLog;
 }): Promise<HealthMap | undefined> {
@@ -41,12 +40,11 @@ export async function generateAutoMap(opts: {
   const res = await invokeLlmJson({
     selected: opts.model,
     prompt,
-    cwd: opts.srcDir,
-    schema: MapSchema,
+    schema: GeneratedMapSchema,
     timeoutMs: 180_000,
   });
 
-  if (!res.ok) return undefined;
+  if (!res.ok) throw new Error(`Map generation failed: ${res.error}`);
   await writeFile(join(opts.runDir, "map.json"), JSON.stringify(res.data, null, 2));
   return res.data;
 }

@@ -3,6 +3,7 @@ import type { TokenUsage } from "../core/usage";
 import { applyLiveEvent, computeLiveProgress, initialLiveState } from "../shared/live-progress";
 
 interface RunStatusSummary {
+  coverage?: Extract<AuditEvent, { type: "run.done" }>["coverage"];
   runId: string;
   repo: string;
   state: "running" | "done" | "failed" | "stalled";
@@ -46,6 +47,7 @@ export function summarizeRunEvents(
     runId,
     repo: repoSlug,
     state: runState,
+    coverage: events.find((e) => e.type === "run.done")?.coverage,
     providers: state.providers,
     activityAgeMs: prog.activityAgeMs,
     phase: state.phase,

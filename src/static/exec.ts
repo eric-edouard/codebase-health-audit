@@ -79,11 +79,53 @@ function collectSecretEnvValues(env: Record<string, string | undefined>): string
 }
 
 function redactSecrets(text: string, env: Record<string, string | undefined> = process.env): string {
-  let out = text.replace(SECRET_RE, "[REDACTED]");
-  for (const secret of collectSecretEnvValues(env)) {
-    if (out.includes(secret)) out = out.replaceAll(secret, "[REDACTED]");
+  const secrets = collectSecretEnvValues(env);
+  const mask = (value: string) => {
+    for (const secret of secrets) value = value.replaceAll(secret, "[REDACTED]");
+    return value.replace(SECRET_RE, (match, offset: number) =>
+      /(?:^|\W)PER_$/.test(value.slice(Math.max(0, offset - 5), offset)) && /^TOKEN\s*=\s*\d+;?$/.test(match)
+        ? match
+        : "[REDACTED]",
+    );
+  };
+  // Decode before masking: Codex JSONL and Claude envelopes contain a second JSON document.
+  function clean(value: string, depth: number): string {
+    if (depth < 4 && /^\s*[[{]/.test(value)) {
+      try {
+        let changed = false;
+        let unsafeKey = false;
+        const parsed = JSON.parse(value, (key, v) => {
+          if (mask(key) !== key) unsafeKey = true;
+          if (typeof v !== "string") return v;
+          const result = /^(?:api_?key|token|secret|password)$/i.test(key)
+            ? "[REDACTED]"
+            : clean(v, depth + 1);
+          if (result !== v) changed = true;
+          return result;
+        });
+        if (unsafeKey) return "[REDACTED]";
+        const encoded = changed ? JSON.stringify(parsed) : value;
+        if (secrets.some((secret) => encoded.includes(secret))) return "[REDACTED]";
+        return encoded;
+      } catch {
+        // JSONL, mixed diagnostics or truncated output.
+      }
+    }
+    return mask(value);
   }
-  return out;
+  if (/^\s*[[{]/.test(text)) {
+    try {
+      JSON.parse(text);
+      return clean(text, 0);
+    } catch {
+      /* multiple records */
+    }
+  }
+  for (const secret of secrets) if (secret.includes("\n")) text = text.replaceAll(secret, "[REDACTED]");
+  return text
+    .split("\n")
+    .map((line) => clean(line, 0))
+    .join("\n");
 }
 
 function killProcessGroup(pid: number | undefined): void {

@@ -1,5 +1,5 @@
 import type { FixPacket } from "../core/scoreboard-schema";
-import type { TokenUsage } from "../core/usage";
+import { addUsage, type TokenUsage } from "../core/usage";
 import type { DiscoveredModel } from "./types";
 
 type ClauseState = "pass" | "fail" | "pending";
@@ -76,15 +76,7 @@ export function formatFixPacketMarkdown(packet: FixPacket): string {
 }
 
 export function mergeTokenUsage(prev: TokenUsage | null, next: TokenUsage): TokenUsage {
-  if (!prev) return { ...next };
-  return {
-    inputTokens: prev.inputTokens + next.inputTokens,
-    cachedInputTokens: prev.cachedInputTokens + next.cachedInputTokens,
-    cacheWriteTokens: prev.cacheWriteTokens + next.cacheWriteTokens,
-    outputTokens: prev.outputTokens + next.outputTokens,
-    costUsd: Math.round((prev.costUsd + next.costUsd) * 100_000) / 100_000,
-    estimated: prev.estimated || next.estimated,
-  };
+  return prev ? addUsage(prev, next) : { ...next };
 }
 
 /** Compact human-readable token count (e.g. 142.3k, 1.2M). */
@@ -113,4 +105,8 @@ export function formatRunLabel(
 ): { label: string; found: boolean } {
   const hit = runs.find((r) => r.runId === runId);
   return hit ? { label: shortDate(hit.at), found: true } : { label: runId.slice(0, 10), found: false };
+}
+
+export function supportsBroad(model: DiscoveredModel) {
+  return model.cli === "claude" || model.cli === "codex";
 }

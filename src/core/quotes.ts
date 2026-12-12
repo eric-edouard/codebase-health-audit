@@ -1,5 +1,7 @@
 import type { Quote, RawScore } from "./schemas";
 
+export const testFile = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+
 function normalizeWs(text: string): string {
   return text.split(/\s+/).filter(Boolean).join(" ");
 }

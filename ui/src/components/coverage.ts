@@ -27,6 +27,10 @@ function checkerSummary(events: AuditEvent[]) {
     if (e.type !== "checker.done") continue;
     total += e.confirmed + e.refuted + e.unruled;
     unruled += e.unruled;
+    if (e.unresolved?.length) {
+      reasons.push(...e.unresolved.map((x) => `${x.key} · ${x.reason}`));
+      continue;
+    }
     if (e.unruled)
       reasons.push(
         e.key +
@@ -48,21 +52,31 @@ export function coverage(detail: RunDetail) {
   );
   const error = events.find((e) => e.type === "run.failed");
   if (error) failures.push(error.error);
-  const unknownUsage = calls.some(
-    ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
-  );
+  const unknownUsage =
+    !!scoreboard?.coverage?.unknownUsage ||
+    !!scoreboard?.usage?.total.incomplete ||
+    calls.some(
+      ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
+    );
   const { broad, missingBroad } = broadStatus(detail);
   const checker = checkerSummary(events);
   const unresolved = events.find((e) => e.type === "run.done")?.unruled;
   return {
     missing,
+    excluded: scoreboard?.coverage?.excluded ?? [],
     failures,
     unknownUsage,
     broad,
     checker,
     unresolved,
     incomplete:
-      !scoreboard || !!missing || !!failures.length || missingBroad || !!checker.unruled || !!unresolved,
+      !!scoreboard?.coverage?.incomplete ||
+      !scoreboard ||
+      !!missing ||
+      !!failures.length ||
+      missingBroad ||
+      !!checker.unruled ||
+      !!unresolved,
   };
 }
 

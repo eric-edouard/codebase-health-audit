@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { matchesAnyGlob } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
+import { auditCoverage, type Coverage, formatCoverage } from "../core/coverage";
 import { applyCriterionLineage } from "../core/lineage";
 import type { MeasuredOutcome, Rulings } from "../core/merge";
 import type { HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
@@ -16,9 +16,10 @@ import {
   resolveCommitUrl,
   resolveHeadSha,
 } from "../git/snapshot";
+import { supportsBroad } from "../shared/policy";
 import { runBroadRead } from "./broad";
 import { EventLog } from "./events";
-import { indexInputs } from "./inputs";
+import { indexInputs, selectScope } from "./inputs";
 import { generateAutoMap } from "./mapper";
 import { filterMapScope, prepareAreaChunks, runStaticAndGraph } from "./pipeline-chunks";
 import {
@@ -77,6 +78,7 @@ interface RunOutcome {
   chunksByArea: Record<string, { id: string; fileCount: number; tokens: number }[]>;
   passing: number;
   counted: number;
+  coverage: Coverage;
   unruled: number;
   fixPacketCount: number;
 }
@@ -159,6 +161,7 @@ async function runLlmStages(opts: {
 }
 
 async function finalizeScoreboard(opts: {
+  excluded: Coverage["excluded"];
   reused: number;
   runId: string;
   runsDir: string;
@@ -176,7 +179,7 @@ async function finalizeScoreboard(opts: {
   events: EventLog;
   startedAt: number;
   usageEntries: Array<{ model: string; usage: TokenUsage }>;
-}): Promise<{ passing: number; counted: number; fixPacketCount: number }> {
+}): Promise<{ passing: number; counted: number; fixPacketCount: number; coverage: Coverage }> {
   const { runOpts, merged, unruled, events } = opts;
   emitSettledCellEvents(merged, runOpts.map, events);
   const { passing, counted, fixPacketCount, scoreboard } = assembleScoreboard({
@@ -221,7 +224,15 @@ async function finalizeScoreboard(opts: {
   }
 
   const usage = summarizeRunUsage(opts.usageEntries);
-  const finalBoard: StoredScoreboard = usage ? { ...scoreboard, usage } : scoreboard;
+  const coverage = auditCoverage(
+    merged,
+    await events.readAll(),
+    unruled.length,
+    opts.excluded,
+    runOpts.map?.criteria.flatMap((c) => c.checks ?? []).filter((ch) => !ch.mode).length ?? 0,
+    !!runOpts.broadModel && !runOpts.staticOnly,
+  );
+  const finalBoard: StoredScoreboard = { ...scoreboard, usage, coverage };
   await writeFile(join(opts.runDir, "scoreboard.json"), JSON.stringify(finalBoard, null, 2));
 
   const durationMs = Math.round(performance.now() - opts.startedAt);
@@ -229,10 +240,11 @@ async function finalizeScoreboard(opts: {
     type: "phase.changed",
     at: new Date().toISOString(),
     phase: "done",
-    detail: `Audit complete in ${(durationMs / 1000).toFixed(1)}s`,
+    detail: `${formatCoverage(coverage)} in ${(durationMs / 1000).toFixed(1)}s`,
   });
   events.emit({
     type: "run.done",
+    coverage,
     at: new Date().toISOString(),
     passing,
     counted,
@@ -241,7 +253,7 @@ async function finalizeScoreboard(opts: {
     durationMs,
     ...(usage ? { usage } : {}),
   });
-  return { passing, counted, fixPacketCount };
+  return { passing, counted, fixPacketCount, coverage };
 }
 
 function emitRunStart(
@@ -276,6 +288,8 @@ function emitRunStart(
     phase: "snapshot",
     detail: `Creating clean worktree snapshot at ${meta.sha.slice(0, 9)}`,
   });
+}
+function emitQueued(events: EventLog, opts: RunOptions) {
   for (const c of opts.map?.criteria ?? []) {
     events.emit({
       type: "cell.state",
@@ -293,7 +307,6 @@ async function resolveActiveMap(
   filteredInitMap: HealthMap | undefined,
   slug: string,
   tracked: readonly string[],
-  srcDir: string,
   runDir: string,
   events: EventLog,
 ): Promise<HealthMap | undefined> {
@@ -304,7 +317,6 @@ async function resolveActiveMap(
     slug,
     trackedFiles: tracked,
     model: mapperModel,
-    srcDir,
     runDir,
     events,
   });
@@ -335,18 +347,21 @@ async function prepareRunArtifacts(
   emitRunStart(ctx.events, ctx.scopedOpts, { runId: ctx.runId, slug: ctx.slug, sha, commitUrl, estimates });
   await createWorktreeSnapshot(opts.repo, ctx.srcDir, sha);
   const tracked = filterSourceFiles(await listTrackedFiles(ctx.srcDir));
-  const activeMap = await resolveActiveMap(
+  const requested = await resolveActiveMap(
     opts,
     ctx.filteredInitMap,
     ctx.slug,
     tracked,
-    ctx.srcDir,
     ctx.runDir,
     ctx.events,
   );
-  const runOpts = activeMap === ctx.scopedOpts.map ? ctx.scopedOpts : { ...ctx.scopedOpts, map: activeMap };
-  const excludes = activeMap?.exclude ?? [];
-  const scopedTracked = excludes.length > 0 ? tracked.filter((f) => !matchesAnyGlob(f, excludes)) : tracked;
+  const full = ctx.fullMap ?? requested;
+  const selection = full ? selectScope(full, tracked) : undefined;
+  const whole = selection?.map;
+  const activeMap = filterMapScope(whole, opts.areas, opts.angles);
+  const runOpts = { ...ctx.scopedOpts, map: activeMap };
+  const scopedTracked = selection?.included ?? tracked;
+  emitQueued(ctx.events, runOpts);
   const { staticDossier, edges, graphSummary } = await runStaticAndGraph(
     ctx.srcDir,
     ctx.runDir,
@@ -370,9 +385,8 @@ async function prepareRunArtifacts(
     [runOpts.scorerA, runOpts.scorerB],
     runOpts.maxTokensPerChunk,
   );
-  const whole = ctx.fullMap ?? activeMap;
   const index = whole
-    ? await indexInputs(ctx.srcDir, scopedTracked, edges, whole, staticDossier, sha)
+    ? await indexInputs(ctx.srcDir, scopedTracked, edges, whole, staticDossier, sha, selection?.scopes)
     : undefined;
   const { chunksByArea, tasks } = await prepareAreaChunks(
     ctx.srcDir,
@@ -392,6 +406,8 @@ async function prepareRunArtifacts(
   return {
     sha,
     commitUrl,
+    whole,
+    excluded: selection?.excluded ?? [],
     activeMap,
     runOpts,
     staticDossier,
@@ -413,6 +429,8 @@ async function executePipelineBody(
   const {
     sha,
     commitUrl,
+    whole,
+    excluded,
     activeMap,
     runOpts,
     staticDossier,
@@ -461,11 +479,12 @@ async function executePipelineBody(
     ctx.slug,
     ctx.runId,
     isPartial,
-    ctx.fullMap,
+    whole,
     prevBoard,
     index?.inputs,
   );
   const totals = await finalizeScoreboard({
+    excluded,
     reused,
     runId: ctx.runId,
     runsDir,
@@ -521,6 +540,10 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   const ctx = await initRunContext(opts);
   const runsDir = opts.runsDir ?? defaultRunsDir();
   try {
+    if (!opts.staticOnly && opts.broadModel && !supportsBroad(opts.broadModel.model))
+      throw new Error(
+        "Broad Read requires a tool-disabled Codex or Claude CLI. Select one or use --no-broad.",
+      );
     return await executePipelineBody(opts, ctx, runsDir, startedAt);
   } catch (err) {
     ctx.events.emit({

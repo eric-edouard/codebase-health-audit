@@ -524,6 +524,16 @@ function Coverage({ report, total }: { report: ReturnType<typeof coverage>; tota
         {total} ungraded
       </h2>
       <p>Broad Read {report.broad}</p>
+      {!!report.excluded.length && (
+        <details>
+          <summary>{report.excluded.length} excluded from scoring</summary>
+          {report.excluded.map((c) => (
+            <p key={c.id}>
+              {c.id} · {c.reason}
+            </p>
+          ))}
+        </details>
+      )}
       {!!report.unresolved && <p>{report.unresolved} unresolved checks at settlement</p>}
       {report.checker.total > 0 && (
         <details>
@@ -540,7 +550,7 @@ function Coverage({ report, total }: { report: ReturnType<typeof coverage>; tota
           {failure}
         </p>
       ))}
-      {report.unknownUsage && <p>Usage unknown for failed calls. Recorded totals are incomplete.</p>}
+      {report.unknownUsage && <p>Usage unknown for some attempts. Recorded totals are incomplete.</p>}
     </section>
   );
 }

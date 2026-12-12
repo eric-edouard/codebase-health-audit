@@ -4,9 +4,10 @@ export const WORKSPACE_AREA = "workspace";
 
 const WORKSPACE_SCOPE = [
   "package.json",
-  "*/package.json",
+  "**/package.json",
   "tsconfig*.json",
-  "*/tsconfig*.json",
+  "**/tsconfig*.json",
+  "scripts/gen/fallowrc.*",
   "biome.json",
   ".fallowrc.json",
   ".githooks/**",
@@ -31,22 +32,26 @@ const WORKSPACE_CRITERIA: readonly Criterion[] = [
     checks: [
       {
         id: "no-boundary-violation",
+        mode: "all",
         grade: "D",
         ask: "Zero layer boundary violations across the repository.",
         staticRule: "boundary-violation",
       },
       {
         id: "clear-source-roots",
+        mode: "global",
         grade: "C",
         ask: "Source code, tests, docs, and config live in distinct, predictable top-level directories.",
       },
       {
         id: "enforced-layer-config",
+        mode: "global",
         grade: "B",
         ask: "Architectural zones or module boundaries are explicitly configured and documented.",
       },
       {
         id: "zero-root-clutter",
+        mode: "all",
         grade: "A",
         ask: "Zero stray scripts, orphaned configs, or unowned sub-apps outside the documented architecture.",
       },
@@ -68,23 +73,27 @@ const WORKSPACE_CRITERIA: readonly Criterion[] = [
     checks: [
       {
         id: "all-roots-covered",
+        mode: "global",
         grade: "D",
         ask: "Every tracked source root (including UI/sub-apps) is covered by lint and typecheck.",
         staticRule: "gating-coverage",
       },
       {
         id: "gates-enforced",
+        mode: "any",
         grade: "C",
         ask: "CI workflows or git hooks enforce the check script automatically.",
         staticRule: "gating-enforcement",
       },
       {
         id: "single-check-entrypoint",
+        mode: "any",
         grade: "B",
         ask: "One repo-wide check script runs lint, typecheck, and tests together.",
       },
       {
         id: "build-and-deadcode-gated",
+        mode: "global",
         grade: "A",
         ask: "The check gate also verifies production builds (including UI bundles) and dead-code/duplication checks.",
       },
@@ -106,23 +115,27 @@ const WORKSPACE_CRITERIA: readonly Criterion[] = [
     checks: [
       {
         id: "no-duplicate-types",
+        mode: "all",
         grade: "D",
         ask: "Zero types or schemas hand-mirrored across separate source roots.",
         staticRule: "duplicate-type",
       },
       {
         id: "no-code-clones",
+        mode: "all",
         grade: "C",
         ask: "Zero copy-pasted code blocks detected across files.",
         staticRule: "duplicate",
       },
       {
         id: "shared-domain-rules",
+        mode: "global",
         grade: "B",
         ask: "Business and validation rules live in one canonical layer rather than being re-implemented across CLI, server, and UI.",
       },
       {
         id: "zero-config-drift",
+        mode: "global",
         grade: "A",
         ask: "Every cross-area contract (API shapes, status enums, model/feature rules) is imported from a single shared definition.",
       },
@@ -144,23 +157,27 @@ const WORKSPACE_CRITERIA: readonly Criterion[] = [
     checks: [
       {
         id: "no-unused-files",
+        mode: "all",
         grade: "D",
         ask: "Zero unused tracked files across the repository.",
         staticRule: "unused-file",
       },
       {
         id: "no-unused-exports",
+        mode: "all",
         grade: "C",
         ask: "Zero unused exports across the repository.",
         staticRule: "unused-export",
       },
       {
         id: "no-legacy-fallbacks",
+        mode: "all",
         grade: "B",
         ask: "Replaced formats and deprecated code paths are deleted rather than kept alongside their replacements.",
       },
       {
         id: "zero-stale-hardcodes",
+        mode: "all",
         grade: "A",
         ask: "No hardcoded catalogs, placeholder shims, or redundant config layers remain anywhere in the repo.",
       },

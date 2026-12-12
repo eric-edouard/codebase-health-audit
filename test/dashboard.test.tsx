@@ -10,13 +10,14 @@ test("scope counts intersections without blocking auto-map", () => {
   const map = {
     hasMap: true,
     criteria: [
-      { area: "app", angle: "ui" },
+      { area: "app", angle: "ui", implicitModes: 2 },
+      { area: "app", angle: "ui", excluded: true },
       { area: "db", angle: "data" },
     ],
   };
-  expect(scopeSummary(map, ["app"], ["ui"])).toBe(1);
-  expect(scopeSummary(map, ["app"], ["data"])).toBe(0);
-  expect(scopeSummary(map, [], ["ui"])).toBe(0);
+  expect(scopeSummary(map, ["app"], ["ui"])).toEqual({ count: 1, implicit: 2, excluded: 1 });
+  expect(scopeSummary(map, ["app"], ["data"])?.count).toBe(0);
+  expect(scopeSummary(map, [], ["ui"])?.count).toBe(0);
   expect(scopeSummary({ hasMap: false }, [], [])).toBeUndefined();
 });
 

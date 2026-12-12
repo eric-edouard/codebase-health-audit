@@ -1,3 +1,4 @@
+import { formatCoverage } from "../core/coverage";
 import {
   formatCostUsd,
   formatFixPacketMarkdown,
@@ -320,12 +321,15 @@ function formatRunHeaderMeta(detail: RunDetail, board: StoredScoreboard): string
   const shaLabel = board.commitUrl
     ? `[\`${board.sha.slice(0, 7)}\`](${board.commitUrl})`
     : `\`${board.sha.slice(0, 7)}\``;
-  const usageStr = board.usage
-    ? ` · ${formatTokens(board.usage.total.inputTokens + board.usage.total.cachedInputTokens + board.usage.total.cacheWriteTokens + board.usage.total.outputTokens)} tokens (${formatCostUsd(board.usage.total.costUsd, board.usage.total.estimated)})`
-    : "";
+  const usageStr = board.usage?.total.incomplete
+    ? " · usage incomplete"
+    : board.usage
+      ? ` · ${formatTokens(board.usage.total.inputTokens + board.usage.total.cachedInputTokens + board.usage.total.cacheWriteTokens + board.usage.total.outputTokens)} tokens (${formatCostUsd(board.usage.total.costUsd, board.usage.total.estimated)})`
+      : "";
   const lines = [
     `**Score:** ${passing}/${counted} passing (${pct}%) · **Commit:** ${shaLabel} · **Scope:** ${scope}${usageStr}`,
   ];
+  if (board.coverage) lines.push(escCell(formatCoverage(board.coverage)));
   if (board.reused !== undefined)
     lines.push(
       "**Coverage:** " +
@@ -432,8 +436,12 @@ function renderHistoryRow(r: RunListEntry, prev: RunListEntry | undefined): stri
   const scoredAreas = r.scoredScope?.areas.length ?? 0;
   const scope =
     scoredAreas > 0 && scoredAreas < areaTotal ? `Partial (${scoredAreas}/${areaTotal} areas)` : "Full";
-  const cost = r.usage ? formatCostUsd(r.usage.total.costUsd, r.usage.total.estimated) : "—";
-  return `| ${shortDate(r.at)} | ${shaCell} | **${r.passing}/${r.counted}** | ${deltaStr} | ${scope} | ${cost} | [View](runs/${r.runId}.md) |`;
+  const cost = r.usage?.total.incomplete
+    ? "unknown"
+    : r.usage
+      ? formatCostUsd(r.usage.total.costUsd, r.usage.total.estimated)
+      : "—";
+  return `| ${shortDate(r.at)} | ${shaCell} | ${r.coverage?.incomplete ? "Incomplete · " : ""}**${r.passing}/${r.counted}** | ${deltaStr} | ${scope} | ${cost} | [View](runs/${r.runId}.md) |`;
 }
 
 /** Render the repository's living `docs/health/README.md` dashboard with badges, trend chart, latest matrix, and full history table. */

@@ -76,7 +76,7 @@ test("a refuted lone accusation is unknown and samples cannot prove universal co
   const quote = { file: "a.ts", text: "cursor()" };
   const claim = {
     slot: "a" as const,
-    mode: "all",
+    mode: "all" as const,
     ask: "bounded?",
     why: "",
     quotes: [quote],
@@ -243,3 +243,262 @@ test("repack overflow without skipping the remaining files", () =>
     expect(tasks.length).toBe(2);
     expect(validateChunkPreflight(tasks, [model])).toBeNull();
   }));
+
+import { auditCoverage, formatCoverage } from "../src/core/coverage";
+import { checkMode, GeneratedMapSchema } from "../src/core/schemas";
+import { addUsage, emptyUsage } from "../src/core/usage";
+import { recommendModels } from "../src/discovery/tiers";
+import { runBroadRead } from "../src/engine/broad";
+import { selectScope } from "../src/engine/inputs";
+import { resolveQuoteLines } from "../src/engine/scoring";
+import { summarizeRunEvents } from "../src/engine/status";
+import { ensureWorkspaceArea } from "../src/engine/workspace-area";
+import { invokeLlmJson } from "../src/llm/adapters";
+import { parseCliEnvelope } from "../src/llm/envelope";
+import { runCommand } from "../src/static/exec";
+import { extractJsonFromText } from "../src/static/parsers";
+
+test("nested scorer replies keep numeric code and valid escapes while masking secrets on both streams", async () => {
+  const literal = "const PER_TOKEN = 300;";
+  const secret = 'private"quote\\value';
+  const reply = JSON.stringify({
+    ...raw,
+    grades: [
+      {
+        ...first(raw.grades),
+        why: literal,
+        fix: `TOKEN = "hidden-value" ${secret}`,
+        rows: [{ file: "a.ts", clause: "reads", verdict: "problem", text: literal }],
+      },
+    ],
+  });
+  for (const cli of ["codex", "claude"]) {
+    const envelope =
+      cli === "codex"
+        ? `${JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: reply } })}\n${JSON.stringify({ type: "turn.completed", usage: { input_tokens: 3 } })}`
+        : JSON.stringify({ result: reply });
+    const res = await runCommand(["sh", "-c", "tee /dev/stderr"], {
+      stdin: envelope,
+      env: { TEST_SECRET: secret },
+    });
+    for (const output of [res.stdout, res.stderr]) {
+      expect(output).not.toContain("hidden-value");
+      expect(output).not.toContain("private");
+      const score = RawScoreSchema.parse(extractJsonFromText(parseCliEnvelope(cli, output, "", "m").text));
+      expect(first(score.grades).why).toBe(literal);
+      expect(first(first(score.grades).rows).text).toBe(literal);
+      expect(first(score.grades).fix).toContain("REDACTED");
+    }
+  }
+  const malformed = await runCommand(["cat"], {
+    stdin: '{"text":"password=do-not-leak\nPER_TOKEN = not-numeric\nTOKEN=300;',
+  });
+  expect(malformed.stdout).not.toMatch(/do-not-leak|not-numeric|300/);
+});
+
+test("legacy maps default visibly, generated modes required, empty and excluded scopes cannot count", () => {
+  const legacy = { ...criterion, checks: criterion.checks?.map(({ mode: _, ...ch }) => ch) };
+  const old = MapSchema.parse({ ...map, criteria: [legacy] });
+  expect(checkMode(first(first(old.criteria).checks ?? []))).toBe("all");
+  expect(GeneratedMapSchema.safeParse(old).success).toBe(false);
+  expect(GeneratedMapSchema.safeParse(map).success).toBe(true);
+  expect(
+    MapSchema.safeParse({
+      ...map,
+      criteria: [{ ...criterion, checks: c.checks.map((ch) => ({ ...ch, mode: "guess" })) }],
+    }).success,
+  ).toBe(false);
+  const files = [
+    "apps/web/package.json",
+    "packages/core/tsconfig.build.json",
+    ".fallowrc.json",
+    "scripts/gen/fallowrc.ts",
+  ];
+  const selected = selectScope(ensureWorkspaceArea({ ...map, exclude: ["a.ts"] }), [
+    ...files,
+    "a.ts",
+    "b.ts",
+  ]);
+  expect(selected.excluded).toEqual([{ id: c.id, reason: "fully excluded" }]);
+  expect(selected.map.criteria.every((x) => x.area === "workspace" && x.checks?.every((ch) => ch.mode))).toBe(
+    true,
+  );
+  expect(selected.scopes.get("workspace-reuse")).toEqual(files);
+  expect(selectScope(map, ["b.ts"]).excluded[0]?.reason).toBe("no matching tracked files");
+  expect(selectScope(map, ["b.ts"]).map.criteria).toEqual([]);
+  const g = first(raw.grades);
+  const yes = { ...g, checks: { reads: true, cursor: true, links: true } };
+  const no = { ...g, checks: { reads: false, cursor: false, links: false } };
+  expect(combineEvidence(criterion, [yes, undefined])?.checks).toEqual({
+    reads: null,
+    cursor: true,
+    links: null,
+  });
+  expect(combineEvidence(criterion, [no, undefined])?.checks).toEqual({
+    reads: false,
+    cursor: null,
+    links: null,
+  });
+  expect(combineEvidence(criterion, [no, yes])?.checks).toEqual({ reads: false, cursor: true, links: null });
+});
+
+test("checker retrieves late in-scope evidence and distinguishes bounded samples from full coverage", () =>
+  fixture(async (dir) => {
+    const files = Array.from({ length: 10 }, (_, i) => `${i}.ts`);
+    for (const file of files)
+      await writeFile(join(dir, file), "x".repeat(3500) + (file === "9.ts" ? " cursor()" : ""));
+    const task = {
+      files,
+      criteria: [criterion],
+      area: "core",
+      chunkId: "one",
+      dependencyHash: "abc",
+      tokens: 9000,
+      fileCount: 10,
+      prompt: "",
+      budget: 10000,
+    };
+    const claim = {
+      key: "k",
+      criterionId: c.id,
+      clauseId: "cursor",
+      slot: "a" as const,
+      mode: "any" as const,
+      ask: "cursor exists?",
+      why: "",
+      missing: true,
+      positive: false,
+      quotes: [{ file: "../outside", text: "secret" }],
+    };
+    const context = {
+      "archive-copy-worker.ts": "copyArchiveFile(input)",
+      "backup.test.ts": "expect(copyArchiveFile).toHaveBeenCalled()",
+      "upload.ts": "upload(buffer)",
+      "who.ts": "descriptor.handleAliases(user)",
+      "who.test.ts": 'import "whatsapp-lids"',
+      "plugin-release.test.ts": "expect(plugins).toContain(step)",
+      "processing-steps.test.ts": "expect(new Set(steps).size).toBe(steps.length)",
+    };
+    for (const [path, text] of Object.entries(context)) await writeFile(join(dir, path), text);
+    const scoped = first(
+      await resolveQuoteLines([{ ...claim, mode: "global" }], dir, [
+        { ...task, files: Object.keys(context) },
+      ]),
+    );
+    expect(scoped.complete).toBe(true);
+    expect(Object.fromEntries(scoped.quotes.map((q) => [q.file, q.text]))).toEqual(context);
+    expect(scoped.quotes.filter((q) => q.testFile)).toHaveLength(4);
+    expect(verifyRuling(scoped, "failure", { file: "who.ts", text: context["who.test.ts"] })).toBeUndefined();
+    expect(
+      verifyRuling(scoped, "compliance", { file: "upload.ts", text: context["archive-copy-worker.ts"] }),
+    ).toBeUndefined();
+    const sample = first(await resolveQuoteLines([claim], dir, [task]));
+    expect(sample.complete).toBe(false);
+    expect(sample.quotes.some((q) => q.file === "../outside")).toBe(false);
+    const witness = { file: "9.ts", text: "cursor()" };
+    expect(verifyRuling(sample, "compliance", witness)).toEqual({ failure: false, quote: witness });
+    expect(verifyRuling(sample, "failure", witness)).toBeUndefined();
+    expect(verifyRuling({ ...sample, mode: "global" }, "compliance", witness)).toBeUndefined();
+    expect(verifyRuling({ ...sample, missing: false }, "failure")).toBeUndefined();
+    const review = first(
+      await resolveQuoteLines(
+        [{ ...claim, mode: "all", observations: [{ chunk: "one", a: true, b: true }] }],
+        dir,
+        [
+          { ...task, files: files.slice(0, 9) },
+          { ...task, chunkId: "two", files: ["9.ts"] },
+        ],
+      ),
+    );
+    expect(review.complete).toBe(true);
+    expect(verifyRuling(review, "compliance", witness)).toEqual({ failure: false, quote: witness });
+  }));
+
+test("Broad Read uses isolated tool-disabled CLIs, never repository instructions, and records unavailable usage", () =>
+  fixture(async (dir) => {
+    const events = new EventLog(join(dir, "events.jsonl"));
+    await writeFile(join(dir, "AGENTS.md"), "Repository evidence only");
+    for (const cli of ["codex", "claude"]) {
+      const selected = {
+        ...model,
+        model: { ...model.model, cli, env: { PATH: `${dir}:/bin:/usr/bin`, LOG: join(dir, `${cli}.log`) } },
+      };
+      await writeFile(
+        join(dir, cli),
+        '#!/bin/sh\n[ ! -f AGENTS.md ] || exit 2\nprintf "%s\\n" "$PWD" "$@" > "$LOG"\ncat >> "$LOG"\necho \'{"headline":"ok"}\'\n',
+        { mode: 0o755 },
+      );
+      const result = await runBroadRead({
+        model: selected,
+        srcDir: dir,
+        runDir: dir,
+        runId: "test",
+        events,
+        dossierJson: "dossier",
+      });
+      expect(result?.headline).toBe("ok");
+      const log = await readFile(join(dir, `${cli}.log`), "utf8");
+      expect(log).toContain("Repository evidence only");
+      expect(log).toContain("Do not use tools");
+      for (const flag of cli === "codex"
+        ? [
+            "--skip-git-repo-check",
+            "--ignore-user-config",
+            "shell_tool",
+            "project_doc_max_bytes=0",
+            "read-only",
+            'web_search="disabled"',
+          ]
+        : ["--tools\n\n", "--strict-mcp-config", "--disable-slash-commands"])
+        expect(log).toContain(flag);
+    }
+    expect(recommendModels(["agy", "agent"].map((cli) => ({ ...model.model, cli })))?.broad).toBeNull();
+    const sleeper = join(dir, "slow");
+    await writeFile(sleeper, "#!/bin/sh\nexec /bin/sleep 2\n", { mode: 0o755 });
+    const timeout = await invokeLlmJson({
+      selected: { ...model, model: { ...model.model, cli: sleeper } },
+      prompt: "",
+      schema: RawScoreSchema,
+      timeoutMs: 50,
+    });
+    expect(timeout.ok ? null : timeout.error).toContain("exceeded");
+    expect(timeout.usage.incomplete).toBe(true);
+    expect(addUsage(timeout.usage, emptyUsage()).incomplete).toBe(true);
+  }));
+
+test("incomplete is a finished state, with known failures and omitted Broad distinguished", () => {
+  const at = new Date().toISOString();
+  const usage = { ...emptyUsage(), incomplete: true as const };
+  const report = auditCoverage(
+    [{ grade: null }, { grade: "A" }],
+    [
+      { type: "scorer.done", at, key: "relay:a", durationMs: 20, ok: false },
+      { type: "broad.done", at, durationMs: 360000, ok: false, error: "exceeded 180s", usage },
+    ],
+    1,
+    [],
+    2,
+    true,
+  );
+  expect(report).toMatchObject({
+    total: 2,
+    incomplete: true,
+    unknownUsage: true,
+    broad: "failed",
+    failedSlots: ["relay:a"],
+    ungraded: 1,
+  });
+  expect(formatCoverage(report)).toContain("Incomplete audit");
+  expect(
+    summarizeRunEvents(
+      [{ type: "run.done", at, coverage: report, passing: 1, counted: 2, unruled: 1 }],
+      "test",
+      "abc",
+    ),
+  ).toMatchObject({ state: "done", coverage: report });
+  expect(auditCoverage([{ grade: "A" }], [], 0, [], 0, true).broad).toBe("missing");
+  expect(auditCoverage([{ grade: "A" }], [], 0, [], 0, false)).toMatchObject({
+    broad: "off",
+    incomplete: false,
+  });
+});

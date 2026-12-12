@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { matchesAnyGlob } from "../core/batches";
 import { criterionHash } from "../core/ladder";
+import { testFile } from "../core/quotes";
 import type { HealthMap, StaticDossier } from "../core/schemas";
 import type { SelectedModel } from "../discovery/tiers";
 import type { GraphEdge } from "../graph/digest";
@@ -10,6 +11,39 @@ import { runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+// Discovery uses tracked HEAD. The worker selects against its exact snapshot.
+export function selectScope(map: HealthMap, tracked: readonly string[]) {
+  const included = tracked.filter((f) => !matchesAnyGlob(f, map.exclude));
+  const scopes = new Map<string, string[]>();
+  const excluded: { id: string; reason: string }[] = [];
+  for (const area of map.areas) {
+    const paths = tracked.filter((f) => matchesAnyGlob(f, area.scope));
+    for (const group of Map.groupBy(
+      map.criteria.filter((c) => c.area === area.key),
+      (c) => JSON.stringify(c.scope ?? []),
+    ).values()) {
+      const patterns = group[0]?.scope;
+      const matched = patterns ? paths.filter((f) => matchesAnyGlob(f, patterns)) : paths;
+      const files = matched.filter((f) => !matchesAnyGlob(f, map.exclude));
+      for (const c of group) {
+        scopes.set(c.id, files);
+        if (!files.length)
+          excluded.push({
+            id: c.id,
+            reason: matched.length ? "fully excluded" : "no matching tracked files",
+          });
+      }
+    }
+  }
+  const criteria = map.criteria.filter((c) => scopes.get(c.id)?.length);
+  return {
+    included,
+    scopes,
+    excluded,
+    map: { ...map, criteria, areas: map.areas.filter((a) => criteria.some((c) => c.area === a.key)) },
+  };
+}
 
 // Imports outside a prompt can change the meaning of a call without changing its text.
 export async function indexInputs(
@@ -19,6 +53,7 @@ export async function indexInputs(
   map: HealthMap,
   dossier: StaticDossier,
   sha: string,
+  selected = selectScope(map, tracked).scopes,
 ) {
   const hashes = new Map(
     await runPool(
@@ -36,17 +71,14 @@ export async function indexInputs(
   const closure = dependencyDigest(edges, hashes);
   const scopes = new Map<string, string[]>();
   const inputs: Record<string, string> = Object.create(null);
-  const testFile = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
   for (const area of map.areas) {
-    const areaFiles = tracked.filter((f) => matchesAnyGlob(f, area.scope));
     const groups = Map.groupBy(
       map.criteria.filter((c) => c.area === area.key),
-      (c) => JSON.stringify(c.scope ?? []),
+      (c) => selected.get(c.id),
     );
-    for (const criteria of groups.values()) {
-      const patterns = criteria[0]?.scope;
-      const files = new Set(patterns ? areaFiles.filter((f) => matchesAnyGlob(f, patterns)) : areaFiles);
-      const tests = edges.filter((e) => files.has(e.to) && testFile.test(e.from));
+    for (const [scope, criteria] of groups) {
+      const files = new Set(scope);
+      const tests = edges.filter((e) => files.has(e.to) && hashes.has(e.from) && testFile.test(e.from));
       for (const t of tests) files.add(t.from);
       const paths = [...files].sort();
       const workspace = area.key === WORKSPACE_AREA;

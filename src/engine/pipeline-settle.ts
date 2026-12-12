@@ -4,7 +4,7 @@ import type { DisputedClaim } from "../core/evidence";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
 import type { Rulings } from "../core/merge";
 import { type MeasuredOutcome, mergeCriterion } from "../core/merge";
-import type { ClauseCheck, Criterion, HealthMap } from "../core/schemas";
+import { type ClauseCheck, type Criterion, checkMode, type HealthMap } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { clauseStateOf } from "../shared/policy";
 import type { EventLog } from "./events";
@@ -178,7 +178,12 @@ export function buildDisputedClaims(
       clauseId,
       ask,
       slot: slot === "missing" ? "a" : slot,
-      mode: ch?.mode ?? "all",
+      mode: checkMode(ch ?? {}),
+      observations: slots[0]?.chunks?.get(criterionId)?.map(({ chunk, answers }, i) => ({
+        chunk,
+        a: answers[clauseId] ?? null,
+        b: slots[1]?.chunks?.get(criterionId)?.[i]?.answers[clauseId] ?? null,
+      })),
       missing: slot === "missing",
       positive: record?.a?.answers[clauseId] === true || record?.b?.answers[clauseId] === true,
       why: slot === "missing" ? grades.map((g) => g.why).join("\n") : (slotData?.why ?? ""),

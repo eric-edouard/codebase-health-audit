@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Criterion, DEFAULT_MAX_CHUNK_TOKENS, type StaticFinding } from "../core/schemas";
+import { testFile } from "../core/quotes";
+import { type Criterion, checkMode, DEFAULT_MAX_CHUNK_TOKENS, type StaticFinding } from "../core/schemas";
 
 interface PackedPrompt {
   chunkId: string;
@@ -78,7 +79,8 @@ export async function packForceFedPrompt(opts: {
   // The stable source prefix goes before the angle-specific rubric and findings, for provider caching.
   const head = [
     "# Codebase Health Audit",
-    "Use only embedded files. No tools. Return each criterion and every check, using null for insufficient evidence. For all, true requires checking every relevant file here. For any, true requires a matching fine row with clause and verbatim text. For global, provide matching fine or problem rows with clause and text for cross-chunk verification. Never infer existence from silence. Every false needs a matching problem row and verbatim text. Use [] for empty defects and cuts.",
+    "Separate production sources from tests. Never attribute a test-only import to the implementation. Check for worker delegation before alleging blocking work. Combine complementary assertions across tests. Return null when another chunk could change a conclusion and record local evidence.",
+    "Use only embedded files. No tools. Return each criterion and every check, using null for insufficient evidence. For all, true requires checking every relevant file here. For any, true requires a matching fine row with clause and verbatim text. For global, provide matching fine or problem rows with clause and text for cross-chunk verification. Each chunk is partial. For any, false requires examining all relevant inputs here. For global, record local observations for the checker even if your answer is null. Never infer existence from silence. Every false needs a matching problem row and verbatim text. Use [] for empty defects and cuts.",
     "",
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
     formatOutputTemplate(areaKey),
@@ -92,7 +94,7 @@ export async function packForceFedPrompt(opts: {
         id: c.id,
         angle: c.angle,
         question: c.question,
-        checks: c.checks?.map(({ id, grade, ask, mode }) => ({ id, grade, ask, mode: mode ?? "all" })),
+        checks: c.checks?.map(({ id, grade, ask, mode }) => ({ id, grade, ask, mode: checkMode({ mode }) })),
       })),
       null,
       2,
@@ -123,7 +125,7 @@ export async function packForceFedPrompt(opts: {
 
   for (const rel of opts.files) {
     const content = await readFile(join(opts.repoDir, rel), "utf8");
-    const block = `\n### FILE: ${rel}\n\`\`\`\n${content}\n\`\`\``;
+    const block = `\n### FILE: ${rel}\n${testFile.test(rel) ? "Test evidence only\n" : ""}\`\`\`\n${content}\n\`\`\``;
     if (usedChars + 1 + block.length > maxChars && included > 0) break;
     sources.push(block);
     usedChars += 1 + block.length;

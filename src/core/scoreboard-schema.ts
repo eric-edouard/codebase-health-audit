@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CoverageSchema } from "./coverage";
 import { LineageSchema } from "./lineage-schema";
 import { AngleSchema, DefectSchema, GradeSchema, QuoteSchema, TierSchema } from "./schemas";
 import { RunUsageSummarySchema } from "./usage";
@@ -99,6 +100,7 @@ export const StoredScoreboardSchema = z.object({
   commitUrl: z.string().nullable(),
   at: z.string().min(1).optional(),
   models: ModelsSummarySchema.optional(),
+  coverage: CoverageSchema.optional(),
   usage: RunUsageSummarySchema.optional(),
   areas: z.record(z.string(), AreaScoreSchema),
   criteria: z.array(MergedCriterionSchema),
@@ -132,6 +134,7 @@ const RunListEntrySchema = z.object({
   sha: z.string().min(1),
   commitUrl: z.string().nullable(),
   models: ModelsSummarySchema.optional(),
+  coverage: CoverageSchema.optional(),
   usage: RunUsageSummarySchema.optional(),
   passing: z.number().int().nonnegative(),
   counted: z.number().int().nonnegative(),

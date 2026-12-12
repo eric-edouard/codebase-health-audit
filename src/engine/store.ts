@@ -89,6 +89,7 @@ export async function listRuns(
         sha: board.sha,
         commitUrl: board.commitUrl,
         models: board.models,
+        coverage: board.coverage,
         usage: board.usage,
         passing,
         counted: counted.length,
