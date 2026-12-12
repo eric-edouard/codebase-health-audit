@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { BroadReadSchema } from "../src/core/broad-schema";
 import { isPassing, needsRecheck } from "../src/core/grades";
 import { mergeCriterion } from "../src/core/merge";
@@ -521,7 +521,7 @@ describe("Deterministic architecture & a11y gates", () => {
         }),
       ).rejects.toThrow();
       const evs = await new EventLog(
-        join(tmpRuns, "codebase-health-audit", "fail-test", "events.jsonl"),
+        join(tmpRuns, basename(process.cwd()), "fail-test", "events.jsonl"),
       ).readAll();
       expect(evs.some((e) => e.type === "run.failed")).toBe(true);
     } finally {
