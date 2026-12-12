@@ -12,6 +12,12 @@
     "lineWidth": 110
   },
   "linter": {
+    "includes": [
+      "**",
+      "!artifacts/2026-12-12-1432-life-audit-replay.html",
+      "!artifacts/2026-12-12-1455-life-audit-console.html",
+      "!artifacts/2026-12-12-1514-life-audit-explorer.html"
+    ],
     "enabled": true,
     "rules": {
       "preset": "recommended",
