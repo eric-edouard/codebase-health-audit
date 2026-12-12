@@ -297,7 +297,7 @@ test("nested scorer replies keep numeric code and valid escapes while masking se
 });
 
 test("legacy maps default visibly, generated modes required, empty and excluded scopes cannot count", () => {
-  const legacy = { ...criterion, checks: criterion.checks?.map(({ mode: _, ...ch }) => ch) };
+  const legacy = { ...criterion, checks: criterion.checks?.map((ch) => ({ ...ch, mode: undefined })) };
   const old = MapSchema.parse({ ...map, criteria: [legacy] });
   expect(checkMode(first(first(old.criteria).checks ?? []))).toBe("all");
   expect(GeneratedMapSchema.safeParse(old).success).toBe(false);
