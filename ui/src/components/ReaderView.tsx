@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { isPassing } from "../../../src/core/grades";
+import { isPassing, thresholdOf } from "../../../src/core/grades";
 import type { FixPacket, MergedCriterion, StoredScoreboard } from "../../../src/core/scoreboard-schema";
 import { applyLiveEvent, initialLiveState, scorerLabel } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatFixPacketMarkdown, formatTokens, shortDate } from "../../../src/shared/policy";
@@ -263,7 +263,7 @@ function ReaderHeader({
             {selectedRun.passing}
             <span class="text-stone-400 dark:text-stone-600 font-normal"> / {selectedRun.counted}</span>
             <span class="ml-3 text-lg font-medium tracking-normal text-[var(--fg-muted)]">
-              certified B or better
+              {selectedRun.coverage?.decisions ? "certified B or better" : "B or better from saved grades"}
             </span>
           </h1>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--fg-muted)] tabular-nums">
@@ -349,7 +349,7 @@ function SavedExplorer({
           c.grade ?? "Ungraded",
           c.single ? "Single-source grade" : "",
           c.disputed ? "Disputed" : "",
-          c.threshold && `B threshold ${c.threshold}`,
+          c.threshold ? `B threshold ${c.threshold}` : `B threshold from saved grade · ${thresholdOf(c)}`,
         ]
           .filter(Boolean)
           .join(" · "),
@@ -371,6 +371,25 @@ function replay(detail?: RunDetail) {
   };
 }
 
+function SavedMeasurements({ criteria }: { criteria: MergedCriterion[] }) {
+  const measurements = criteria.filter((c) => c.measured);
+  if (!measurements.length) return null;
+  return (
+    <details>
+      <summary>Saved measurements ({measurements.length}) · timing unavailable</summary>
+      {measurements.map((c) => (
+        <div key={c.id} class="audit-row">
+          <strong>
+            {c.id} · {c.measured?.value}
+          </strong>
+          <code>{c.measured?.command}</code>
+          {c.trend === "carried" && <span>Carried from an earlier run</span>}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 function SavedExecution({
   detail,
   report,
@@ -386,7 +405,10 @@ function SavedExecution({
 }) {
   return (
     <>
-      {report && <Coverage report={report} total={detail.scoreboard?.criteria.length ?? 0} />}
+      {report && <Coverage report={report} />}
+      {!detail.events?.some((e) => e.type === "measurement") && (
+        <SavedMeasurements criteria={detail.scoreboard?.criteria ?? []} />
+      )}
       {recorded ? (
         <Execution
           evidence={detail.events ?? []}
@@ -586,12 +608,12 @@ function Checks({
     </section>
   );
 }
-function Coverage({ report, total }: { report: ReturnType<typeof coverage>; total: number }) {
+function Coverage({ report }: { report: ReturnType<typeof coverage> }) {
   return (
     <section role="status" class="glass p-4 space-y-1">
       <h2 class="text-lg font-semibold">
         {report.incomplete ? "Incomplete audit" : "Assessment coverage"} · {report.missing ?? "Unknown"} of{" "}
-        {total} ungraded
+        {report.total} ungraded
       </h2>
       {report.decisions && <p>{report.decisions}</p>}
       <p>Broad Read {report.broad}</p>

@@ -1,4 +1,4 @@
-import { auditCoverage, decisionSummary } from "../../../src/core/coverage";
+import { auditCoverage, type Coverage, decisionSummary } from "../../../src/core/coverage";
 import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
 import type { AuditEvent, RunDetail } from "../../../src/shared/types";
 
@@ -53,15 +53,25 @@ function checkerSummary(events: AuditEvent[]) {
   return { unruled, total, reasons };
 }
 
+// Older runs saved grades but no clause-level proof or cache accounting.
+function legacyDecisions(d: Coverage["decisions"]) {
+  if (!d) return "";
+  return `Reconstructed from saved grades · ${d.met} B or better · ${d.below} below B · ${d.single} single source · ${d.uncertain} undecided · ${d.carried} carried · ${d.stale} stale`;
+}
+
 export function coverage(detail: RunDetail) {
   const { scoreboard, events = [] } = detail;
   const done = events.find((e) => e.type === "run.done");
   const checker = checkerSummary(events);
   const { broad, missingBroad } = broadStatus(detail);
+  const saved = scoreboard?.coverage ?? done?.coverage;
   const summary =
-    scoreboard?.coverage ??
-    done?.coverage ??
+    saved ??
     auditCoverage(scoreboard?.criteria ?? [], events, done?.unruled ?? checker.unruled, [], 0, missingBroad);
+  const recorded = saved?.decisions ?? done?.coverage?.decisions;
+  const inferred =
+    summary.decisions ??
+    (scoreboard ? auditCoverage(scoreboard.criteria, [], 0, [], 0, false).decisions : undefined);
   const calls = events.filter(isCall).filter((e) => e.ok === false);
   const failures = calls.map(
     (e) => `${e.type === "broad.done" ? "Broad Read" : e.key} failed${e.error ? ` · ${e.error}` : ""}`,
@@ -75,7 +85,8 @@ export function coverage(detail: RunDetail) {
   ]);
   return {
     failedTools: [...failedTools],
-    decisions: decisionSummary(summary.decisions),
+    decisions: recorded ? decisionSummary(recorded) : legacyDecisions(inferred),
+    total: summary.total,
     missing: summary.ungraded,
     excluded: summary.excluded,
     failures,

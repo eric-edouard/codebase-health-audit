@@ -199,3 +199,41 @@ test("missing usage and failed tools stay visible even with a complete scoreboar
   } as unknown as RunDetail;
   expect(coverage(detail)).toMatchObject({ unknownUsage: true, failedTools: ["lint"], incomplete: true });
 });
+
+test("legacy breakdown preserves recorded coverage and distinguishes uncertain and carried results", () => {
+  const saved = auditCoverage([{ grade: "A" }, { grade: null }, { grade: "B" }], [], 5, [], 0, false);
+  delete saved.decisions;
+  const detail = {
+    scoreboard: {
+      coverage: saved,
+      criteria: [
+        { grade: "A", trend: "carried" },
+        { grade: null },
+        { grade: "B", single: true },
+        { grade: "A", counted: false },
+      ],
+    },
+  } as unknown as RunDetail;
+  const report = coverage(detail);
+  expect(report).toMatchObject({ missing: 1, total: 3, unresolved: 5 });
+  expect(report.decisions).toContain("1 B or better · 0 below B · 1 single source · 1 undecided · 1 carried");
+  expect(saved.decisions).toBeUndefined();
+  detail.events = [
+    {
+      type: "run.done",
+      at: "2026-12-12T10:00:00Z",
+      passing: 0,
+      counted: 3,
+      unruled: 5,
+      coverage: auditCoverage(
+        [{ grade: "C" }, { grade: null }, { grade: "B", single: true }],
+        [],
+        5,
+        [],
+        0,
+        false,
+      ),
+    },
+  ];
+  expect(coverage(detail).decisions).toContain("confirmed for 0");
+});
