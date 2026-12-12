@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { z } from "zod";
@@ -106,9 +106,18 @@ function buildCliArgv(selected: SelectedModel): string[] {
 
 export async function requireIsolatedLogin() {
   const path = process.env.HEALTH_AGY_AUTH_FILE;
-  if (!path || !isAbsolute(path) || !(await Bun.file(path).exists()))
+  if (
+    !path ||
+    !isAbsolute(path) ||
+    !(await stat(path).catch(() => null))?.isFile() ||
+    !(
+      await Bun.file(path)
+        .text()
+        .catch(() => "")
+    ).trim()
+  )
     throw new Error(
-      "Set HEALTH_AGY_AUTH_FILE to the absolute path of an existing Antigravity file login for isolated scoring",
+      "Set HEALTH_AGY_AUTH_FILE to the absolute path of a readable, nonempty Antigravity file login for isolated scoring",
     );
   return path;
 }

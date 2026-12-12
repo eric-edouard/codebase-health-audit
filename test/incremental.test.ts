@@ -1226,3 +1226,21 @@ test("an oversized sibling blocks each local check once even with a fitting piec
       ).blockedThroughB,
     ).toEqual([c.id]);
   }));
+
+test("corroboration survives a simultaneous B dispute through settlement", () => {
+  const rawA = { ...first(raw.grades), checks: { reads: true, cursor: false, links: true } };
+  const rawB = { ...rawA, checks: { reads: null, cursor: true, links: true } };
+  const key = `${criterion.id}|reads|a|support`;
+  const rebuttal = { [`${criterion.id}|cursor|a`]: false };
+  const input = { criterion, rawA, rawB, staticAnswers: {}, previousGrade: null };
+  const initial = mergeCriterion({ ...input, rulings: {} }).record;
+  expect(initial.threshold).toBe("uncertain");
+  expect(supportRequests([initial])).toEqual([key]);
+  expect(mergeCriterion({ ...input, rulings: rebuttal }).record.threshold).toBe("single");
+  const final = mergeCriterion({
+    ...input,
+    rulings: { ...rebuttal, [key]: { failure: false, quote: { file: "a.ts", text: "bounded()" } } },
+  }).record;
+  expect(final.threshold).toBe("met");
+  expect(final.grade).toBe("A");
+});

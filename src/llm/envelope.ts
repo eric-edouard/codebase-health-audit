@@ -56,6 +56,34 @@ function fallbackEstimatedUsage(modelId: string, prompt: string, output: string)
   };
 }
 
+const CodexEventSchema = z.object({
+  type: z.enum([
+    "thread.started",
+    "turn.started",
+    "turn.completed",
+    "item.started",
+    "item.updated",
+    "item.completed",
+  ]),
+  item: z
+    .object({ type: z.enum(["agent_message", "reasoning", "error"]), message: z.string().optional() })
+    .optional(),
+});
+
+function allowedCodexEvent(parsed: unknown) {
+  const event = CodexEventSchema.safeParse(parsed);
+  if (!event.success) return false;
+  const { type, item } = event.data;
+  if (type.startsWith("item.") !== !!item) return false;
+  if (type === "turn.completed") return CodexTurnDoneSchema.safeParse(parsed).success;
+  if (item?.type === "error")
+    return (
+      type === "item.completed" &&
+      !!item.message?.startsWith("Code Mode is unavailable because code-mode host is disabled.")
+    );
+  return true;
+}
+
 function parseCodexJsonl(raw: string, modelId: string): { text: string; usage: TokenUsage } {
   const messages: string[] = [];
   let usage = emptyUsage();
@@ -64,33 +92,15 @@ function parseCodexJsonl(raw: string, modelId: string): { text: string; usage: T
 
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (!trimmed.startsWith("{")) continue;
+    if (!trimmed) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(trimmed);
     } catch {
+      rejected = true;
       continue;
     }
-    const event = z
-      .object({
-        type: z.string(),
-        item: z.object({ type: z.string(), message: z.string().optional() }).optional(),
-      })
-      .safeParse(parsed);
-    if (
-      event.success &&
-      (event.data.type === "turn.failed" ||
-        event.data.type === "error" ||
-        (event.data.item &&
-          !["agent_message", "reasoning"].includes(event.data.item.type) &&
-          !(
-            event.data.item.type === "error" &&
-            event.data.item.message?.startsWith(
-              "Code Mode is unavailable because code-mode host is disabled.",
-            )
-          )))
-    )
-      rejected = true;
+    if (!allowedCodexEvent(parsed)) rejected = true;
     const item = CodexItemEventSchema.safeParse(parsed);
     if (item.success && item.data.item.type === "agent_message" && item.data.item.text) {
       messages.push(item.data.item.text);

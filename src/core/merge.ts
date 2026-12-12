@@ -57,8 +57,8 @@ function supportKey(id: string, ch: string, a: boolean | null, b: boolean | null
   if (b === true && a === null) return `${id}|${ch}|b|support`;
 }
 export function supportRequests(rows: readonly MergedCriterion[]) {
-  return rows.flatMap(({ a, b, id, threshold, single }) => {
-    if (!a || !b || !(single || threshold === "single")) return [];
+  return rows.flatMap(({ a, b, id }) => {
+    if (!a || !b) return [];
     return Object.keys(a.answers).flatMap(
       (ch) => supportKey(id, ch, a.answers[ch] ?? null, b.answers[ch] ?? null) ?? [],
     );

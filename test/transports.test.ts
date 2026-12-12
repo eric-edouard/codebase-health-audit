@@ -56,6 +56,19 @@ test("Codex tolerates its disabled host notice but rejects tool or failed turns"
     parseCliEnvelope("codex", events.map((x) => JSON.stringify(x)).join("\n"), "query", "gpt-6.3-astra").text;
   expect(read(notice, message, done)).toBe("yes");
   expect(read(message)).toBe("");
+  expect(
+    read({ type: "item.started", item: { type: "command_execution", message: null } }, message, done),
+  ).toBe("");
+  for (const line of ["{broken", "[redacted]", '{"type":"item.completed"}']) {
+    const result = parseCliEnvelope(
+      "codex",
+      [line, JSON.stringify(message), JSON.stringify(done)].join("\n"),
+      "query",
+      "gpt-6.3-astra",
+    );
+    expect(result.text).toBe("");
+    expect(result.usage.incomplete).toBe(true);
+  }
   expect(read({ type: "item.started", item: { type: "command_execution" } }, message, done)).toBe("");
   expect(read(message, done, { type: "turn.failed" })).toBe("");
 });
@@ -64,15 +77,20 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { invokeLlmJson } from "../src/llm/adapters";
+import { invokeLlmJson, requireIsolatedLogin } from "../src/llm/adapters";
 
 test("isolated print sessions force file login without accessing the desktop keychain", async () => {
   const dir = await mkdtemp(join(tmpdir(), "fake-agy-"));
   const previous = process.env.HEALTH_AGY_AUTH_FILE;
   try {
     const login = join(dir, "fixture");
-    await writeFile(login, "fixture");
     process.env.HEALTH_AGY_AUTH_FILE = login;
+    await expect(requireIsolatedLogin()).rejects.toThrow("nonempty");
+    for (const empty of ["", "  \n"]) {
+      await writeFile(login, empty);
+      await expect(requireIsolatedLogin()).rejects.toThrow("nonempty");
+    }
+    await writeFile(login, "fixture");
     const q = "one";
     const receipt = JSON.parse(agyInput(q)).message.content.split("Receipt: ").at(-1);
     const reply = {
