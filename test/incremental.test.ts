@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { combineEvidence, validateEvidence, verifyRuling } from "../src/core/evidence";
-import { mergeCriterion } from "../src/core/merge";
+import { mergeCriterion, supportRequests } from "../src/core/merge";
 import { MapSchema, RawScoreSchema, StaticDossierSchema } from "../src/core/schemas";
 import { scopeFindings } from "../src/core/scope";
 import type { SelectedModel } from "../src/discovery/tiers";
@@ -285,13 +285,17 @@ test("repack overflow without skipping the remaining files", () =>
     expect(validateChunkPreflight(tasks, [model])).toBeNull();
   }));
 
-import { BroadReadSchema } from "../src/core/broad-schema";
 import { auditCoverage, formatCoverage } from "../src/core/coverage";
 import { checkMode, GeneratedMapSchema } from "../src/core/schemas";
 import { addUsage, emptyUsage } from "../src/core/usage";
 import { recommendModels } from "../src/discovery/tiers";
 import { runBroadRead } from "../src/engine/broad";
-import { checkerPlan, resolveQuoteLines } from "../src/engine/checker-context";
+import {
+  checkerBatches,
+  checkerPayload,
+  checkerPlan,
+  resolveQuoteLines,
+} from "../src/engine/checker-context";
 import { selectScope } from "../src/engine/inputs";
 import { summarizeRunEvents } from "../src/engine/status";
 import { ensureWorkspaceArea } from "../src/engine/workspace-area";
@@ -382,34 +386,38 @@ test("legacy maps default visibly, generated modes required, empty and excluded 
   expect(combineEvidence(local, [no, yes])?.checks).toEqual({ reads: false, cursor: true });
 });
 
+function checkerFixture(files: string[]) {
+  const task = {
+    files,
+    criteria: [criterion],
+    area: "core",
+    chunkId: "one",
+    dependencyHash: "abc",
+    tokens: 9000,
+    fileCount: 10,
+    prompt: "",
+    budget: 10000,
+  };
+  const claim = {
+    key: "k",
+    criterionId: c.id,
+    clauseId: "cursor",
+    slot: "missing" as const,
+    mode: "any" as const,
+    ask: "cursor exists?",
+    why: "",
+
+    positive: false,
+    quotes: [{ file: "../outside", text: "secret" }],
+  };
+  return { task, claim };
+}
 test("checker retrieves late in-scope evidence and distinguishes bounded samples from full coverage", () =>
   fixture(async (dir) => {
     const files = Array.from({ length: 10 }, (_, i) => `${i}.ts`);
     for (const file of files)
       await writeFile(join(dir, file), "x".repeat(3500) + (file === "9.ts" ? " cursor()" : ""));
-    const task = {
-      files,
-      criteria: [criterion],
-      area: "core",
-      chunkId: "one",
-      dependencyHash: "abc",
-      tokens: 9000,
-      fileCount: 10,
-      prompt: "",
-      budget: 10000,
-    };
-    const claim = {
-      key: "k",
-      criterionId: c.id,
-      clauseId: "cursor",
-      slot: "missing" as const,
-      mode: "any" as const,
-      ask: "cursor exists?",
-      why: "",
-
-      positive: false,
-      quotes: [{ file: "../outside", text: "secret" }],
-    };
+    const { task, claim } = checkerFixture(files);
     await writeFile(join(dir, "wide.ts"), `first()\n${"x".repeat(26000)}\nsecond(   end )`);
     const cited = first(
       await resolveQuoteLines(
@@ -427,6 +435,19 @@ test("checker retrieves late in-scope evidence and distinguishes bounded samples
       ),
     );
     expect(cited.complete).toBe(false);
+    const full = await resolveQuoteLines(
+      [
+        { ...claim, mode: "global" },
+        { ...claim, mode: "all", key: "y" },
+      ],
+      dir,
+      [{ ...task, files: ["wide.ts"] }],
+      50000,
+    );
+    expect(full.every((x) => x.complete)).toBe(true);
+    expect(checkerBatches([...full, cited])).toHaveLength(2);
+    expect(checkerPayload(full).split("second(   end )")).toHaveLength(2);
+    expect(checkerBatches(Array(16).fill(first(full))).map((b) => b.length)).toEqual([15, 1]);
     expect(cited.quotes.map((q) => q.text).join(" ")).toContain("second(   end )");
     expect(cited.quotes[0]?.text).toContain("first()");
     expect(cited.quotes.reduce((sum, q) => sum + q.text.length + q.file.length + 32, 0)).toBeLessThanOrEqual(
@@ -487,7 +508,10 @@ test("Broad Read uses isolated tool-disabled CLIs, never repository instructions
       };
       await writeFile(
         join(dir, cli),
-        '#!/bin/sh\n[ ! -f AGENTS.md ] || exit 2\nprintf "%s\\n" "$PWD" "$@" > "$LOG"\ncat >> "$LOG"\necho \'{"headline":"ok"}\'\n',
+        '#!/bin/sh\n[ ! -f AGENTS.md ] || exit 2\nprintf "%s\\n" "$PWD" "$@" > "$LOG"\ncat >> "$LOG"\n' +
+          (cli === "codex"
+            ? `echo '${JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: '{"headline":"ok"}' } })}'\necho '{"type":"turn.completed","usage":{"input_tokens":1}}'\n`
+            : `echo '{"headline":"ok"}'\n`),
         { mode: 0o755 },
       );
       const read = () =>
@@ -499,16 +523,10 @@ test("Broad Read uses isolated tool-disabled CLIs, never repository instructions
           events,
           dossierJson: "dossier",
         });
-      if (cli === "codex") {
-        await expect(read()).rejects.toThrow("requires Claude");
-        expect(await Bun.file(join(dir, "codex.log")).exists()).toBe(false);
-        await invokeLlmJson({ selected, prompt: "Score", schema: BroadReadSchema });
-      } else expect((await read())?.headline).toBe("ok");
+      expect((await read())?.headline).toBe("ok");
       const log = await readFile(join(dir, `${cli}.log`), "utf8");
-      if (cli === "claude") {
-        expect(log).toContain("Repository evidence only");
-        expect(log).toContain("Do not use tools");
-      }
+      expect(log).toContain("Repository evidence only");
+      expect(log).toContain("Do not use tools");
       for (const flag of cli === "codex"
         ? [
             "--skip-git-repo-check",
@@ -528,9 +546,7 @@ test("Broad Read uses isolated tool-disabled CLIs, never repository instructions
         : ["--tools\n\n", "--strict-mcp-config", "--disable-slash-commands"])
         expect(log).toContain(flag);
     }
-    expect(
-      recommendModels(["codex", "agy", "agent"].map((cli) => ({ ...model.model, cli })))?.broad,
-    ).toBeNull();
+    expect(recommendModels(["agy", "agent"].map((cli) => ({ ...model.model, cli })))?.broad).toBeNull();
     const sleeper = join(dir, "slow");
     await writeFile(sleeper, "#!/bin/sh\nexec /bin/sleep 2\n", { mode: 0o755 });
     const timeout = await invokeLlmJson({
@@ -1038,4 +1054,46 @@ test("explicit evidence stays complete, shared and independent of unrelated area
       expect(absent.gaps[c.id]).toEqual({ reads: null, cursor: null, links: null });
       expect(absent.hash).not.toBe(full.hash);
     }
+  }));
+
+test("corroboration goes to the abstaining scorer and a counterexample leaves a dispute", () => {
+  const yes = { ...first(raw.grades), checks: { reads: true, cursor: true, links: true } };
+  const rawB = { ...yes, checks: { ...yes.checks, cursor: null } };
+  const key = `${criterion.id}|cursor|a|support`;
+  const result = (failure?: boolean) =>
+    mergeCriterion({
+      criterion,
+      rawA: yes,
+      rawB,
+      staticAnswers: {},
+      previousGrade: null,
+      rulings: failure === undefined ? {} : { [key]: { failure, quote: { file: "a.ts", text: "cursor()" } } },
+    });
+  expect(supportRequests([result().record])).toEqual([key]);
+  expect(result().record.single).toBe(true);
+  expect(result(false).record.single).toBe(false);
+  expect(result(true).record.checks.cursor).toBeNull();
+  expect(result(true).unruled).toEqual([key]);
+});
+
+test("corroboration preserves only independently checkable in-scope citations", () =>
+  fixture(async (dir) => {
+    const { task, claim } = checkerFixture(["a.ts"]);
+    await writeFile(join(dir, "a.ts"), "expect(response.status).toBe(401)");
+    const row = first(
+      await resolveQuoteLines(
+        [
+          {
+            ...claim,
+            key: "c|cursor|a|support",
+            quotes: [...claim.quotes, { file: "a.ts", text: "expect(response.status).toBe(401)" }],
+          },
+        ],
+        dir,
+        [task],
+      ),
+    );
+    expect(row.why).toContain("expect(response.status).toBe(401)");
+    expect(row.why).not.toContain("outside");
+    expect(row.why).not.toContain("secret");
   }));

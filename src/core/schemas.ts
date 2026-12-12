@@ -273,5 +273,6 @@ export type RawScore = z.infer<typeof RawScoreSchema>;
 
 export const CheckerRulingsSchema = z.object({
   proof: z.record(z.string(), QuoteSchema).optional(),
+  reasons: z.record(z.string(), z.string()).optional(),
   rulings: z.record(z.string(), z.enum(["failure", "compliance", "insufficient"])),
 });

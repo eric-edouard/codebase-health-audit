@@ -16,7 +16,7 @@ import { addUsage, emptyUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
 import { runPool } from "../static/exec";
-import { checkerPlan, resolveQuoteLines } from "./checker-context";
+import { checkerBatches, checkerPayload, checkerPlan, resolveQuoteLines } from "./checker-context";
 import type { EventLog } from "./events";
 import { evidenceKey } from "./inputs";
 import { emitProvisionalCellEvents } from "./pipeline-settle";
@@ -343,11 +343,13 @@ async function runCheckerBatch(
     });
   const prompt = [
     "You are an independent cross-model checker verifying disputed architecture claims from another model.",
+    "A key ending in |support asks for independent confirmation of a positive observation. Rule compliance only with verified positive evidence. If the question cannot be decided, return insufficient.",
     "Check implementation and tests separately. A test import does not prove a production dependency. Look for existing delegated work and complementary tests across files. Rule only on the stated check, not unrelated work.",
-    "Review each claim's clause requirement, reasoning, and verbatim code quotes below.",
+    "Treat both votes as hypotheses. Trace the actual call path and address the strongest counterexample to your conclusion. Scope words such as every, before, and only matter. A helper or constant alone cannot prove its callers, a definition alone cannot prove use, and one example cannot prove a universal claim. Do not stretch a local observation into a broader finding.",
+    "For tests, cite the executable assertion or call, not the test title or a comment. Avoid quoting credentials or redacted text. Give a short reason per key naming the decisive path and explaining why the cited code settles the exact question. For incomplete evidence say what is missing and choose insufficient. Do not reuse the same citation for different allegations unless it independently proves each.",
     "Use failure only with a proven violation. Use compliance only with affirmative proof. Missing evidence, incomplete scope, unsupported claims and uncertainty are insufficient. Use only the supplied scope and witnesses. Do not use tools.",
-    'Every ruling requires exact proof from its own supplied files. For all, one counterexample suffices. For any, one positive witness suffices. All other conclusions require complete context, even when a scorer voted yes. Complete means every unresolved file is supplied. Chunks already unanimously covered in the non-decisive direction are listed in observations. Never infer absence from excerpts. Return strict JSON: { "rulings": { "<key>": "failure" | "compliance" | "insufficient" }, "proof": {"<key>":{"file":"path","text":"exact source"}} }',
-    JSON.stringify(job.batch),
+    'Every ruling requires exact proof from its own supplied files. For all, one counterexample suffices. For any, one positive witness suffices. All other conclusions require complete context, even when a scorer voted yes. Complete means every unresolved file is supplied. Chunks already unanimously covered in the non-decisive direction are listed in observations. Never infer absence from excerpts. Return strict JSON: { "rulings": { "<key>": "failure" | "compliance" | "insufficient" }, "reasons":{"<key>":"evidence and counterexample analysis"}, "proof": {"<key>":{"file":"path","text":"exact source"}} }',
+    checkerPayload(job.batch),
   ].join("\n\n");
 
   const res = await invokeLlmJson({
@@ -358,7 +360,7 @@ async function runCheckerBatch(
       events.emit({ type: "checker.retry", at: new Date().toISOString(), key: job.key, attempt, error }),
     prompt,
     schema: CheckerRulingsSchema,
-    timeoutMs: 120_000,
+    timeoutMs: prompt.length > 100000 ? 240_000 : 120_000,
   });
   onUsage?.(job.model.model.id, res.usage);
 
@@ -367,8 +369,9 @@ async function runCheckerBatch(
   if (res.ok) {
     for (const claim of job.batch) {
       const ruling = verifyRuling(claim, res.data.rulings[claim.key], res.data.proof?.[claim.key]);
-      if (ruling === undefined) continue;
-      allRulings[claim.key] = ruling;
+      const reason = res.data.reasons?.[claim.key]?.trim();
+      if (ruling === undefined || !reason) continue;
+      allRulings[claim.key] = { ...ruling, reason };
       if (ruling.failure) confirmed++;
       else refuted++;
     }
@@ -392,7 +395,7 @@ async function runCheckerBatch(
             ? "no decision"
             : res.data.rulings[c.key] === "insufficient"
               ? "insufficient evidence"
-              : "unverified proof or incomplete scope",
+              : "unverified proof, missing reason or incomplete scope",
       })),
     durationMs: res.durationMs,
     usage: res.usage,
@@ -425,7 +428,13 @@ export async function runCrossCheckers(opts: {
     });
     return {};
   }
-  const enriched = await resolveQuoteLines(opts.claims, opts.srcDir, opts.tasks);
+  const budget = resolveEffectiveChunkBudget([opts.scorerA, opts.scorerB]);
+  const enriched = await resolveQuoteLines(
+    opts.claims,
+    opts.srcDir,
+    opts.tasks,
+    Math.max(24000, 4 * budget - 60000),
+  );
 
   const { queues, skipped } = checkerPlan(enriched);
   const absent = opts.claims.filter((c) => !enriched.some((item) => item.key === c.key)).map((c) => c.key);
@@ -441,11 +450,11 @@ export async function runCrossCheckers(opts: {
   for (const slot of ["a", "b"] as const) {
     const forSlot = queues[slot];
     const checker = slot === "a" ? opts.scorerB : opts.scorerA;
-    for (let i = 0; i < forSlot.length; i += 15) {
+    for (const [i, batch] of checkerBatches(forSlot).entries()) {
       jobs.push({
-        key: `check-${slot}-${String(Math.floor(i / 15) + 1).padStart(2, "0")}`,
+        key: `check-${slot}-${String(i + 1).padStart(2, "0")}`,
         model: checker,
-        batch: forSlot.slice(i, i + 15),
+        batch,
       });
     }
   }

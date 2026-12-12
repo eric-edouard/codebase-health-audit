@@ -44,3 +44,13 @@ On the narrower snapshot, 98 criteria remain across 18 areas. The 111 parked def
 Before a live pilot, run `plan` in a private output directory and inspect the selected IDs, excluded criteria, oversized packets, missing measurements and both blocker lists. Compare `plan --include-deferred` for recovery candidates. Keep the outside tests needed for behavior claims explicit. On the retained diagnostic cases, all 21 line witnesses remained together and one of three tree witnesses was in a packet. Directory rules use tracked paths independently of prompts. These examples cannot establish model accuracy.
 
 For a later authorized pilot, include passing and deliberately broken examples, native and cross-area behavior and at least one missing A. Require no false passes on controls. Check for 95% supported decisions, 90% exact letters, actual cost at most half the historical baseline and wall time under 20 minutes on the subsequent complete run. Keep a separate count of parked criteria.
+
+## Astra and Gemini pilot limits
+
+A completed CLI turn is not proof that the whole packet arrived. The Antigravity print adapter checks a receipt at each message boundary, requires the requested model, rejects tool events and reads cumulative usage once. A receipt does not prove that the model reasoned over every line. Keep a full-packet control and check that an unavailable login fails before either scorer starts. The adapter uses a temporary profile and file-based login. Never copy credentials into the repository.
+
+A checked quote can be authentic and still fail to prove the conclusion. For example, a helper that reads a file cannot establish which entry points call it. Inspect the reason and the cited line together. Treat a reversal on the same source as a reason to investigate. An opposing scorer reconsidering a dispute is not a third independent model. Count single-source letters separately.
+
+A local verifier exited with code 1 under host load and passed during a separate pinned preflight. The event retained its exit status and duration only. The cause is unresolved. Keep the original measurement unknown. Repeat the exact command in isolation and retain the diagnostic privately if this recurs.
+
+Dollar figures for models without reported billing use generic list-rate estimates. The subscription quota, actual marginal charge and capacity for a complete audit cannot be inferred from those figures. Do not extrapolate a small pilot's coverage across the deferred set.

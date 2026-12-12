@@ -1,18 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { z } from "zod";
 import type { DiscoveredModel, EffortLevel, ModelTier } from "../shared/types";
 import { runCommand } from "../static/exec";
 
 const NON_CODE_MODEL_RE = /(?:imagine|image|video|audio|whisper|tts|embed|speech|realtime)/i;
 const TOP_TIER_RE = /(?:^|[-_.])(opus|pro)(?:$|[-_.])/;
 const FAST_TIER_RE = /(?:^|[-_.])(haiku|mini|flash|nano|lite)(?:$|[-_.])/;
-
-const AgyModelsSchema = z.union([
-  z.array(z.object({ id: z.string().min(1).optional() })),
-  z.object({ models: z.array(z.object({ id: z.string().min(1).optional() })).default([]) }),
-]);
 
 export function isCodeCapableModel(id: string): boolean {
   return !NON_CODE_MODEL_RE.test(id);
@@ -100,21 +94,15 @@ export async function probeGeminiModels(): Promise<DiscoveredModel[]> {
 }
 
 export async function probeAntigravityModels(): Promise<DiscoveredModel[]> {
-  const res = await runCommand(["agy", "models", "--json"], { timeoutMs: 5_000 });
-  if (res.exitCode !== 0 || !res.stdout.trim()) return [];
-  try {
-    const parsed = AgyModelsSchema.safeParse(JSON.parse(res.stdout));
-    if (!parsed.success) return [];
-    const list = Array.isArray(parsed.data) ? parsed.data : parsed.data.models;
-    const ids = list
-      .map((m) => m.id)
-      .filter((id): id is string => typeof id === "string" && isCodeCapableModel(id));
-    return [...new Set(ids)].map((id) =>
-      buildDiscoveredModel({ cliModel: id, provider: "antigravity", cli: "agy" }),
-    );
-  } catch {
-    return [];
-  }
+  const res = await runCommand(["agy", "models"], { timeoutMs: 10_000 });
+  if (res.exitCode !== 0) return [];
+  const ids = res.stdout
+    .split(/\r?\n/)
+    .map((line) => line.split("\t")[0]?.trim() ?? "")
+    .filter((id) => /^gemini-[a-z0-9.-]+$/.test(id) && isCodeCapableModel(id));
+  return [...new Set(ids)].map((cliModel) =>
+    buildDiscoveredModel({ cliModel, provider: "antigravity", cli: "agy" }),
+  );
 }
 
 export async function probeCursorModels(): Promise<DiscoveredModel[]> {

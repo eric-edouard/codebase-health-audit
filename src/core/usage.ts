@@ -37,7 +37,7 @@ function ratesForModel(modelId: string): ModelRates {
   if (m.includes("opus")) return { inputPerM: 15, cachedPerM: 1.5, cacheWritePerM: 18.75, outputPerM: 75 };
   if (m.includes("sonnet")) return { inputPerM: 3, cachedPerM: 0.3, cacheWritePerM: 3.75, outputPerM: 15 };
   if (m.includes("haiku")) return { inputPerM: 0.8, cachedPerM: 0.08, cacheWritePerM: 1, outputPerM: 4 };
-  if (m.includes("mini") || m.includes("nano") || m.includes("flash") || m.includes("lite")) {
+  if (/(^|[-_.])mini($|[-_.])/.test(m) || m.includes("nano") || m.includes("flash") || m.includes("lite")) {
     return { inputPerM: 0.25, cachedPerM: 0.025, cacheWritePerM: 0.25, outputPerM: 2 };
   }
   if (m.includes("gemini") && m.includes("pro")) {

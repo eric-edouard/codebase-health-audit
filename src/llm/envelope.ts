@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addUsage, emptyUsage, estimateCostUsd, type TokenUsage } from "../core/usage";
+import { parseAgy } from "./agy";
 
 const JsonEnvelopeSchema = z
   .object({
@@ -55,10 +56,11 @@ function fallbackEstimatedUsage(modelId: string, prompt: string, output: string)
   };
 }
 
-function parseCodexJsonl(raw: string, modelId: string): { text: string; usage: TokenUsage } | null {
+function parseCodexJsonl(raw: string, modelId: string): { text: string; usage: TokenUsage } {
   const messages: string[] = [];
   let usage = emptyUsage();
   let sawUsage = false;
+  let rejected = false;
 
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -69,6 +71,26 @@ function parseCodexJsonl(raw: string, modelId: string): { text: string; usage: T
     } catch {
       continue;
     }
+    const event = z
+      .object({
+        type: z.string(),
+        item: z.object({ type: z.string(), message: z.string().optional() }).optional(),
+      })
+      .safeParse(parsed);
+    if (
+      event.success &&
+      (event.data.type === "turn.failed" ||
+        event.data.type === "error" ||
+        (event.data.item &&
+          !["agent_message", "reasoning"].includes(event.data.item.type) &&
+          !(
+            event.data.item.type === "error" &&
+            event.data.item.message?.startsWith(
+              "Code Mode is unavailable because code-mode host is disabled.",
+            )
+          )))
+    )
+      rejected = true;
     const item = CodexItemEventSchema.safeParse(parsed);
     if (item.success && item.data.item.type === "agent_message" && item.data.item.text) {
       messages.push(item.data.item.text);
@@ -96,7 +118,7 @@ function parseCodexJsonl(raw: string, modelId: string): { text: string; usage: T
     }
   }
 
-  if (messages.length === 0 && !sawUsage) return null;
+  if (rejected || !sawUsage) return { text: "", usage: { ...usage, incomplete: true } };
   return { text: messages.join("\n"), usage };
 }
 
@@ -107,17 +129,15 @@ export function parseCliEnvelope(
   prompt: string,
   modelId: string,
 ): { text: string; usage: TokenUsage } {
+  if (cli === "agy") return parseAgy(rawStdout, modelId, prompt);
   if (cli === "codex") {
     const parsed = parseCodexJsonl(rawStdout, modelId);
-    if (parsed) {
-      return {
-        text: parsed.text || rawStdout,
-        usage:
-          parsed.usage.inputTokens + parsed.usage.cachedInputTokens + parsed.usage.outputTokens > 0
-            ? parsed.usage
-            : fallbackEstimatedUsage(modelId, prompt, parsed.text || rawStdout),
-      };
-    }
+    if (
+      parsed.usage.incomplete ||
+      parsed.usage.inputTokens + parsed.usage.cachedInputTokens + parsed.usage.outputTokens > 0
+    )
+      return parsed;
+    return { text: parsed.text, usage: fallbackEstimatedUsage(modelId, prompt, parsed.text) };
   }
 
   try {

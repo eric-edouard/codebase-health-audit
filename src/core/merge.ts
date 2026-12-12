@@ -9,7 +9,7 @@ export interface MeasuredOutcome {
   measured: MeasuredResult;
 }
 
-export type Rulings = Record<string, boolean | { failure: boolean; quote: Quote }>;
+export type Rulings = Record<string, boolean | { failure: boolean; quote: Quote; reason?: string }>;
 interface MergeCriterionInput {
   criterion: Criterion;
   staticAnswers: Record<string, boolean | null>;
@@ -51,14 +51,18 @@ function computeTrend(prev: Grade | null, next: Grade | null): MergedCriterion["
   return gradeIndex(next) < gradeIndex(prev) ? "better" : "worse";
 }
 
-function settlePair(
-  aVal: boolean | null,
-  bVal: boolean | null,
-): { merged: boolean | null; proven: boolean | null } {
-  if (aVal === false && bVal === false) return { merged: false, proven: false };
-  if (aVal === true && bVal === true) return { merged: true, proven: true };
-  if (aVal === true || bVal === true) return { merged: true, proven: null };
-  return { merged: null, proven: null };
+// A positive observation with an abstention needs corroboration from the abstaining slot.
+function supportKey(id: string, ch: string, a: boolean | null, b: boolean | null) {
+  if (a === true && b === null) return `${id}|${ch}|a|support`;
+  if (b === true && a === null) return `${id}|${ch}|b|support`;
+}
+export function supportRequests(rows: readonly MergedCriterion[]) {
+  return rows.flatMap(({ a, b, id, threshold, single }) => {
+    if (!a || !b || !(single || threshold === "single")) return [];
+    return Object.keys(a.answers).flatMap(
+      (ch) => supportKey(id, ch, a.answers[ch] ?? null, b.answers[ch] ?? null) ?? [],
+    );
+  });
 }
 
 // Archived disputes stored only a boolean. New ones retain the verified source in settlement.
@@ -103,7 +107,16 @@ function settleClause(
     }
     return { merged: true, proven: true };
   }
-  return settlePair(aVal, bVal);
+  const key = supportKey(criterionId, clauseId, aVal, bVal);
+  return settleSupport(key, aVal, rulings, unruled);
+}
+function settleSupport(key: string | undefined, aVal: boolean | null, rulings: Rulings, unruled: string[]) {
+  if (!key) return { merged: aVal, proven: aVal };
+  const proof = rulings[key];
+  if (typeof proof !== "object") return { merged: true, proven: null };
+  if (!proof.failure) return { merged: true, proven: true };
+  unruled.push(key);
+  return { merged: null, proven: null };
 }
 
 function support(
@@ -146,9 +159,12 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     const combined = dedupeQuotes([
       ...(slotA?.quotesByClause[check.id] ?? []),
       ...(slotB?.quotesByClause[check.id] ?? []),
-      ...["a", "b", "missing"].flatMap((slot) => {
+      ...["a", "b", "missing", "a|support", "b|support"].flatMap((slot) => {
         const ruling = rulings[`${criterion.id}|${check.id}|${slot}`];
-        return typeof ruling === "object" && (ruling.failure || slot === "missing") ? [ruling.quote] : [];
+        return typeof ruling === "object" &&
+          (ruling.failure || slot === "missing" || slot.endsWith("|support"))
+          ? [ruling.quote]
+          : [];
       }),
     ]);
     if (combined.length > 0) quotesByClause[check.id] = combined;

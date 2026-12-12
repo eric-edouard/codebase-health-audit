@@ -12,7 +12,7 @@ import type { GraphEdge } from "../graph/digest";
 import { runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
 
-export const EVIDENCE_VERSION = "2.0.0/evidence-v5";
+export const EVIDENCE_VERSION = "2.0.0/evidence-v6";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -168,6 +168,7 @@ export function evidenceKey(
 ) {
   const { model, effort } = selected;
   return digest([
+    EVIDENCE_VERSION,
     model.provider,
     model.cli,
     model.id,

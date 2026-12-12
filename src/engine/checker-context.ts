@@ -19,9 +19,9 @@ function rankSource(file: string, text: string, terms: string[], claim: Disputed
   const rank = hits.length + terms.filter((t) => file.toLowerCase().includes(t)).length;
   return { file, text, rank, offset, witnesses };
 }
-function evidenceWindow(candidates: ReturnType<typeof rankSource>[]) {
+function evidenceWindow(candidates: ReturnType<typeof rankSource>[], budget: number) {
   // An excerpt can prove a witness, never that we examined every file.
-  const budget = 24000;
+
   const complete = candidates.reduce((n, c) => n + c.text.length + c.file.length + 32, 0) <= budget;
   const quotes: (Quote & { testFile: boolean })[] = [];
   const ranked = candidates.sort((a, b) => b.rank - a.rank || a.file.localeCompare(b.file));
@@ -70,6 +70,7 @@ export async function resolveQuoteLines(
   claims: readonly DisputedClaim[],
   srcDir: string,
   tasks: readonly AreaChunkTask[],
+  completeBudget = 24000,
 ): Promise<DisputedClaim[]> {
   const cache = new Map<string, string>();
   const out: DisputedClaim[] = [];
@@ -87,8 +88,23 @@ export async function resolveQuoteLines(
       }
       candidates.push(rankSource(file, text, terms, claim));
     }
-    const { quotes, complete } = evidenceWindow(candidates);
-    out.push({ ...claim, why: claim.why.slice(0, 1800), quotes, complete });
+    // A shared packet must fit after JSON escaping. Never upgrade a partial excerpt.
+    const full = candidates.map(({ file, text }) => ({ file, text, testFile: testFile.test(file) }));
+    const { quotes, complete } =
+      chunks.length === 1 && JSON.stringify(full).length <= completeBudget
+        ? { quotes: full, complete: true }
+        : evidenceWindow(candidates, 24000);
+    // Keep proposed citations alongside the source, without allowing an out-of-scope hint to become proof.
+    const proposed = claim.key.endsWith("|support")
+      ? claim.quotes
+          .filter((q) => quotes.some((src) => src.file === q.file && findQuoteLine(src.text, q.text)))
+          .slice(0, 2)
+          .map((q) => ({ file: q.file, text: q.text.slice(0, 300) }))
+      : [];
+    const why = proposed.length
+      ? `${claim.why.slice(0, 1000)}\nCheck these proposed citations against their context. If one proves the claim, quote it verbatim. Otherwise supply better evidence or abstain.\n${JSON.stringify(proposed)}`
+      : claim.why.slice(0, 1800);
+    out.push({ ...claim, why, quotes, complete });
   }
   return out;
 }
@@ -112,4 +128,27 @@ export function checkerPlan(claims: DisputedClaim[]) {
     queues[fillA ? "a" : "b"].push(c);
   }
   return { queues, skipped };
+}
+
+// Only claims with exactly the same complete scope can share a source packet.
+export function checkerBatches(claims: DisputedClaim[]) {
+  const groups = new Map<string, DisputedClaim[][]>();
+  for (const c of claims) {
+    const key = c.complete ? JSON.stringify(c.quotes.map((q) => q.file)) : "excerpt";
+    const group = groups.get(key) ?? [];
+    groups.set(key, group);
+    const last = group.at(-1);
+    if (!last || last.length === 15) group.push([c]);
+    else last.push(c);
+  }
+  return [...groups.values()].flat();
+}
+
+export function checkerPayload(batch: DisputedClaim[]) {
+  const first = batch[0];
+  if (!first?.complete) return JSON.stringify(batch);
+  return JSON.stringify({
+    sharedSourcesForEveryClaim: first.quotes,
+    claims: batch.map(({ quotes, ...claim }) => claim),
+  });
 }
