@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { matchesAnyGlob } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
 import { applyCriterionLineage } from "../core/lineage";
-import type { MeasuredOutcome } from "../core/merge";
+import type { MeasuredOutcome, Rulings } from "../core/merge";
 import type { HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { summarizeRunUsage, type TokenUsage } from "../core/usage";
@@ -18,6 +18,7 @@ import {
 } from "../git/snapshot";
 import { runBroadRead } from "./broad";
 import { EventLog } from "./events";
+import { indexInputs } from "./inputs";
 import { generateAutoMap } from "./mapper";
 import { filterMapScope, prepareAreaChunks, runStaticAndGraph } from "./pipeline-chunks";
 import {
@@ -27,7 +28,6 @@ import {
   dedupeCuts,
   emitSettledCellEvents,
   emitStaticCellEvents,
-  hydrateCarriedSlot,
   mergeAllCriteria,
 } from "./pipeline-settle";
 import { exportAndPublishRepo } from "./publish";
@@ -93,54 +93,51 @@ function resolveSkepticSlot(runOpts: RunOptions, prevBoard: StoredScoreboard | n
 async function runLlmStages(opts: {
   runOpts: RunOptions;
   tasks: readonly AreaChunkTask[];
-  staticByCriterion: Record<string, Record<string, boolean>>;
+  staticByCriterion: Record<string, Record<string, boolean | null>>;
   measuredOutcomes: Record<string, MeasuredOutcome>;
   prevBoard: StoredScoreboard | null;
+  reuseDir?: string;
   srcDir: string;
   runDir: string;
   events: EventLog;
   onUsage: (modelId: string, usage: TokenUsage) => void;
-}): Promise<{ slotA: ScoredSlotData; slotB: ScoredSlotData; rulings: Record<string, boolean> }> {
+}): Promise<{ slotA: ScoredSlotData; slotB: ScoredSlotData; reused: number; rulings: Rulings }> {
   const empty: ScoredSlotData = { byCriterion: new Map(), defects: [], cuts: [] };
   const { scorerA, scorerB, staticOnly, map } = opts.runOpts;
   if (staticOnly || !scorerA || !scorerB || opts.tasks.length === 0) {
-    return { slotA: empty, slotB: empty, rulings: {} };
+    return { slotA: empty, slotB: empty, reused: 0, rulings: {} };
   }
 
-  const onlySlot = resolveSkepticSlot(opts.runOpts, opts.prevBoard);
-  const activeScorers = onlySlot === "a" ? [scorerA] : onlySlot === "b" ? [scorerB] : [scorerA, scorerB];
-  const preflightError = validateChunkPreflight(opts.tasks, activeScorers);
+  const forceSlot = resolveSkepticSlot(opts.runOpts, opts.prevBoard);
+  const preflightError = validateChunkPreflight(opts.tasks, [scorerA, scorerB]);
   if (preflightError) throw new Error(preflightError);
-
-  const activeSlots: ("a" | "b")[] = onlySlot ? [onlySlot] : ["a", "b"];
+  const activeSlots: ("a" | "b")[] = ["a", "b"];
   opts.events.emit({
     type: "phase.changed",
     at: new Date().toISOString(),
     phase: "scoring",
-    detail: onlySlot
-      ? `Skeptic-only re-check (${opts.tasks.length} chunk(s)) with ${onlySlot === "a" ? scorerA.model.id : scorerB.model.id}`
-      : `Scoring ${opts.tasks.length} area chunk(s) with ${scorerA.model.id} & ${scorerB.model.id}`,
+    detail: `Scoring ${opts.tasks.length} chunks with ${scorerA.model.id} and ${scorerB.model.id}`,
     activeSlots,
     expectedScorerCalls: opts.tasks.length * activeSlots.length,
   });
 
-  const { slotA, slotB } = await runDualScorers({
+  const { slotA, slotB, reused } = await runDualScorers({
     tasks: opts.tasks,
     scorerA,
     scorerB,
-    onlySlot,
+    forceSlot,
+    reuseDir: opts.runOpts.skepticOnly && !forceSlot ? undefined : opts.reuseDir,
     staticByCriterion: opts.staticByCriterion,
     srcDir: opts.srcDir,
     runDir: opts.runDir,
     events: opts.events,
     onUsage: opts.onUsage,
   });
-  if (onlySlot && opts.prevBoard) hydrateCarriedSlot(onlySlot, opts.prevBoard, slotA, slotB);
 
   const firstPass = mergeAllCriteria(map, opts.staticByCriterion, slotA, slotB, {}, opts.measuredOutcomes);
-  let rulings: Record<string, boolean> = {};
+  let rulings: Rulings = {};
   if (firstPass.unruled.length > 0) {
-    const claims = buildDisputedClaims(firstPass.unruled, firstPass.merged, map);
+    const claims = buildDisputedClaims(firstPass.unruled, firstPass.merged, map, [slotA, slotB]);
     opts.events.emit({
       type: "phase.changed",
       at: new Date().toISOString(),
@@ -149,6 +146,7 @@ async function runLlmStages(opts: {
     });
     rulings = await runCrossCheckers({
       claims,
+      tasks: opts.tasks,
       scorerA,
       scorerB,
       srcDir: opts.srcDir,
@@ -156,10 +154,11 @@ async function runLlmStages(opts: {
       onUsage: opts.onUsage,
     });
   }
-  return { slotA, slotB, rulings };
+  return { slotA, slotB, rulings, reused };
 }
 
 async function finalizeScoreboard(opts: {
+  reused: number;
   runId: string;
   runsDir: string;
   slug: string;
@@ -193,6 +192,7 @@ async function finalizeScoreboard(opts: {
     merged,
     callersByFile: opts.callersByFile,
   });
+  scoreboard.reused = opts.reused;
   const dossierJson = JSON.stringify(scoreboard, null, 2);
 
   if (!runOpts.staticOnly && runOpts.broadModel) {
@@ -354,12 +354,17 @@ async function prepareRunArtifacts(
     ctx.events,
   );
   const staticByCriterion = activeMap ? evaluateStaticClauses(activeMap, staticDossier) : {};
-  const measuredOutcomes = activeMap ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir) : {};
+  const measuredOutcomes =
+    activeMap && ctx.fullMap ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir, staticByCriterion) : {};
   emitStaticCellEvents(activeMap, staticByCriterion, ctx.events, measuredOutcomes);
   const effectiveMaxTokens = resolveEffectiveChunkBudget(
     [runOpts.scorerA, runOpts.scorerB],
     runOpts.maxTokensPerChunk,
   );
+  const whole = ctx.fullMap ?? activeMap;
+  const index = whole
+    ? await indexInputs(ctx.srcDir, scopedTracked, edges, whole, staticDossier, sha)
+    : undefined;
   const { chunksByArea, tasks } = await prepareAreaChunks(
     ctx.srcDir,
     ctx.runDir,
@@ -368,7 +373,12 @@ async function prepareRunArtifacts(
     activeMap,
     staticDossier,
     ctx.events,
-    { staticOnly: runOpts.staticOnly, maxTokensPerChunk: effectiveMaxTokens },
+    {
+      staticOnly: runOpts.staticOnly,
+      maxTokensPerChunk: effectiveMaxTokens,
+      index,
+      answers: staticByCriterion,
+    },
   );
   return {
     sha,
@@ -380,6 +390,7 @@ async function prepareRunArtifacts(
     staticByCriterion,
     measuredOutcomes,
     chunksByArea,
+    index,
     tasks,
   };
 }
@@ -400,12 +411,15 @@ async function executePipelineBody(
     staticByCriterion,
     measuredOutcomes,
     chunksByArea,
+    index,
     tasks,
   } = await prepareRunArtifacts(opts, ctx, runsDir);
   const prevEntry = await loadLatestScoreboardEntry(runsDir, ctx.slug, ctx.runId);
   const prevBoard = prevEntry?.board ?? null;
   const usageEntries: Array<{ model: string; usage: TokenUsage }> = [];
-  const { slotA, slotB, rulings } = await runLlmStages({
+  const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
+  const { slotA, slotB, rulings, reused } = await runLlmStages({
+    reuseDir: isPartial && prevEntry ? join(runsDir, ctx.slug, prevEntry.runId) : undefined,
     runOpts,
     tasks,
     staticByCriterion,
@@ -432,17 +446,18 @@ async function executePipelineBody(
     ctx.runId,
     activeMap,
   );
-  const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const fullMerged = await carryForwardUntouched(
-    withLineage,
+    withLineage.map((c) => ({ ...c, inputHash: index?.inputs[c.id] })),
     runsDir,
     ctx.slug,
     ctx.runId,
     isPartial,
     ctx.fullMap,
     prevBoard,
+    index?.inputs,
   );
   const totals = await finalizeScoreboard({
+    reused,
     runId: ctx.runId,
     runsDir,
     slug: ctx.slug,

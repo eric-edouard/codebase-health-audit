@@ -124,6 +124,7 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     slot: z.enum(["a", "b"]).optional(),
     ok: z.boolean(),
     durationMs: z.number().nonnegative(),
+    reused: z.boolean().optional(),
     gradeCount: z.number().int().nonnegative().optional(),
     usage: TokenUsageSchema.optional(),
     error: z.string().optional(),

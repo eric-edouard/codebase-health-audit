@@ -30,6 +30,7 @@ const ClauseCheckSchema = z
     id: SafeClauseKeySchema,
     grade: TierSchema,
     ask: z.string().min(1),
+    mode: z.enum(["all", "any", "global"]).optional(),
     measured: z.object({ command: z.string().min(1), slow: z.boolean().optional() }).optional(),
     probe: z
       .object({ command: z.string().min(1) })
@@ -54,7 +55,7 @@ const CriterionSchema = z
         max: z.record(GradeSchema, z.number().int()),
       })
       .optional(),
-    from: z.array(z.string().min(1)).optional(),
+    scope: z.array(z.string().min(1)).nonempty().optional(),
   })
   .refine((c) => Boolean(c.checks || c.measured), {
     message: "Every criterion must define checks or measured evaluation",
@@ -196,5 +197,6 @@ export const RawScoreSchema = z.object({
 export type RawScore = z.infer<typeof RawScoreSchema>;
 
 export const CheckerRulingsSchema = z.object({
-  rulings: z.record(z.string(), z.boolean()),
+  proof: z.record(z.string(), QuoteSchema).optional(),
+  rulings: z.record(z.string(), z.enum(["failure", "compliance", "insufficient"])),
 });

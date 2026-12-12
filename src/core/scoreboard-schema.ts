@@ -44,6 +44,8 @@ const MergedCriterionSchema = z.object({
   angle: AngleSchema,
   question: z.string().min(1),
   hash: z.string().min(1),
+  inputHash: z.string().optional(),
+  stale: z.boolean().optional(),
   counted: z.boolean(),
   grade: GradeSchema.nullable(),
   previous: GradeSchema.nullable(),
@@ -90,6 +92,7 @@ const FixPacketSchema = z.object({
 export type FixPacket = z.infer<typeof FixPacketSchema>;
 
 export const StoredScoreboardSchema = z.object({
+  reused: z.number().int().nonnegative().optional(),
   runId: z.string().min(1).optional(),
   repo: z.string().min(1).optional(),
   sha: z.string().min(1),

@@ -327,7 +327,7 @@ function ReaderHeader({
                 <span
                   title={`Uncached: ${usage.inputTokens.toLocaleString()} · Cached: ${usage.cachedInputTokens.toLocaleString()} · Cache write: ${usage.cacheWriteTokens.toLocaleString()} · Output: ${usage.outputTokens.toLocaleString()}`}
                 >
-                  {formatTokens(usage.inputTokens + usage.cachedInputTokens)} in ·{" "}
+                  {formatTokens(usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens)} in ·{" "}
                   {formatTokens(usage.outputTokens)} out · {formatCostUsd(usage.costUsd, usage.estimated)}
                 </span>
               )}

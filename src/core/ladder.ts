@@ -77,16 +77,25 @@ function sortChecksCanonically(checks: readonly ClauseCheck[]): ClauseCheck[] {
   );
 }
 
-/** Stable hash of criterion text/clauses (excludes probe/measured metadata so probe tweaks keep trends). */
+/** Stable hash of criterion text/clauses (probe context is accounted for in the input digest). */
 export function criterionHash(criterion: Criterion): string {
   const orderedLabels = Object.fromEntries(
     GRADES.filter((g) => g in criterion.labels).map((g) => [g, criterion.labels[g]]),
   );
   const payload = {
     question: criterion.question,
+    scope: criterion.scope,
+    measured: criterion.measured,
     labels: orderedLabels,
     checks: criterion.checks
-      ? sortChecksCanonically(criterion.checks).map((c) => ({ id: c.id, grade: c.grade, ask: c.ask }))
+      ? sortChecksCanonically(criterion.checks).map((c) => ({
+          id: c.id,
+          grade: c.grade,
+          ask: c.ask,
+          mode: c.mode,
+          measured: c.measured,
+          staticRule: c.staticRule,
+        }))
       : null,
   };
   return createHash("sha1").update(JSON.stringify(payload)).digest("hex").slice(0, 12);

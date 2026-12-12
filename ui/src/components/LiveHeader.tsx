@@ -179,7 +179,7 @@ function TokensCard({ usage, running }: { usage: LiveState["usage"]; running: bo
       </div>
     );
   }
-  const totalIn = usage.inputTokens + usage.cachedInputTokens;
+  const totalIn = usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens;
   return (
     <div class="glass px-4 py-3 flex flex-col justify-between gap-1.5">
       <div class="flex items-baseline justify-between gap-2 tabular-nums">

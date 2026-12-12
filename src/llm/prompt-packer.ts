@@ -75,17 +75,25 @@ export async function packForceFedPrompt(opts: {
     : opts.staticFindings.filter((f) => fileSet.has(f.file));
 
   const areaKey = opts.criteria[0]?.area ?? opts.chunkId.split("#")[0] ?? opts.chunkId;
-  const sections: string[] = [
-    `# Codebase Health Audit — Area Chunk: ${opts.chunkId}`,
-    "All source files for this chunk are embedded below. Do NOT run shell commands or search tools; judge directly from the embedded code and quote verbatim. For split areas, judge each clause strictly against the files embedded in THIS chunk: answer true when no file here violates the clause — the engine merges all chunks with AND so any violation in another chunk will fail it.",
+  // The stable source prefix goes before the angle-specific rubric and findings, for provider caching.
+  const head = [
+    "# Codebase Health Audit",
+    "Use only embedded files. No tools. Return each criterion and every check, using null for insufficient evidence. For all, true requires checking every relevant file here. For any, true requires a matching fine row with clause and verbatim text. For global, provide matching fine or problem rows with clause and text for cross-chunk verification. Never infer existence from silence. Every false needs a matching problem row and verbatim text. Use [] for empty defects and cuts.",
     "",
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
     formatOutputTemplate(areaKey),
-    'Use empty arrays [] for defects or cuts when none apply. If a criterion has no relevant files in this chunk, omit it from grades. For every criterion you include, answer EVERY check ID in `checks` (true or false — never omit a check key), and include a matching `rows` entry (`verdict: "problem"`, `clause: "<check.id>"`, verbatim `text`) for EVERY `false` check or it will be discarded. Every defect MUST have criterion, harm, file, and text. For cuts, use estimatedDeps < 0 when removing a dependency, +1 when adding a library, else 0.',
+  ];
+  const tail = [
+    `Chunk: ${opts.chunkId}`,
     "",
     "## Criteria to score",
     JSON.stringify(
-      opts.criteria.map((c) => ({ id: c.id, angle: c.angle, question: c.question, checks: c.checks ?? [] })),
+      opts.criteria.map((c) => ({
+        id: c.id,
+        angle: c.angle,
+        question: c.question,
+        checks: c.checks?.map(({ id, grade, ask, mode }) => ({ id, grade, ask, mode: mode ?? "all" })),
+      })),
       null,
       2,
     ),
@@ -93,44 +101,36 @@ export async function packForceFedPrompt(opts: {
 
   if (opts.extraContext?.trim()) {
     const maxExtraChars = Math.min(24_000, Math.max(2_000, Math.floor(maxTokens * 0.25) * 4));
-    sections.push("", opts.extraContext.trim().slice(0, maxExtraChars));
-  }
-
-  if (relevantStatic.length > 0) {
-    sections.push(
+    tail.push(
       "",
-      "## Static Engine Findings (already detected deterministically — use as X-ray pointers)",
-      JSON.stringify(relevantStatic.slice(0, 100), null, 2),
+      opts.extraContext.trim().slice(0, maxExtraChars),
+      opts.extraContext.length > maxExtraChars ? "[workspace summary sampled]" : "",
     );
   }
 
-  sections.push("", "## Embedded Source Files");
-  let usedChars = sections.join("\n").length;
+  if (relevantStatic.length > 0) {
+    tail.push(
+      "",
+      "## Static Engine Findings (already detected deterministically — use as X-ray pointers)",
+      `Showing up to 100 of ${relevantStatic.length} findings`,
+      JSON.stringify(relevantStatic.slice(0, 100)),
+    );
+  }
+
+  const sources = ["", "## Embedded Source Files"];
+  let usedChars = [...head, ...sources, ...tail].join("\n").length;
   let included = 0;
 
   for (const rel of opts.files) {
-    let content: string;
-    try {
-      content = await readFile(join(opts.repoDir, rel), "utf8");
-    } catch {
-      continue;
-    }
-    let block = `\n### FILE: ${rel}\n\`\`\`\n${content}\n\`\`\``;
-    if (usedChars + 1 + block.length > maxChars) {
-      if (included > 0) break;
-      const wrapperLen =
-        `\n### FILE: ${rel}\n\`\`\`\n\n/* [truncated to fit ${maxTokens}-token chunk budget] */\n\`\`\``
-          .length;
-      const budgetChars = Math.max(0, maxChars - usedChars - 1 - wrapperLen);
-      if (budgetChars <= 0) break;
-      block = `\n### FILE: ${rel}\n\`\`\`\n${content.slice(0, budgetChars)}\n/* [truncated to fit ${maxTokens}-token chunk budget] */\n\`\`\``;
-    }
-    sections.push(block);
+    const content = await readFile(join(opts.repoDir, rel), "utf8");
+    const block = `\n### FILE: ${rel}\n\`\`\`\n${content}\n\`\`\``;
+    if (usedChars + 1 + block.length > maxChars && included > 0) break;
+    sources.push(block);
     usedChars += 1 + block.length;
     included++;
   }
 
-  const prompt = sections.join("\n");
+  const prompt = [...head, ...sources, ...tail].join("\n");
   return {
     chunkId: opts.chunkId,
     fileCount: included,

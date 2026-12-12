@@ -91,7 +91,7 @@ program
   .option("--static-only", "Run only the ephemeral static engine (0 LLM tokens)")
   .option(
     "--skeptic-only",
-    "Re-run only the harsher/failing scorer from the previous run (fast iterative mode)",
+    "Force a fresh skeptical scorer on partial runs. Reuse the other only on exact input matches.",
   )
   .option(
     "--no-publish",
@@ -358,8 +358,9 @@ program
       calls.expected > 0
         ? `${calls.ok}/${calls.expected} scorer calls${calls.failed > 0 ? ` (${calls.failed} failed)` : ""}`
         : null,
+      summary.reused ? `${summary.reused} scorer responses reused` : null,
       summary.usage
-        ? `${formatTokens(summary.usage.inputTokens + summary.usage.cachedInputTokens)} in · ${formatTokens(summary.usage.outputTokens)} out · ${formatCostUsd(summary.usage.costUsd, summary.usage.estimated)}`
+        ? `${formatTokens(summary.usage.inputTokens + summary.usage.cachedInputTokens + summary.usage.cacheWriteTokens)} in · ${formatTokens(summary.usage.outputTokens)} out · ${formatCostUsd(summary.usage.costUsd, summary.usage.estimated)}`
         : null,
       summary.passing !== null && summary.counted !== null
         ? `${summary.passing}/${summary.counted} passing`

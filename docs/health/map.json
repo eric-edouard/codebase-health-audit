@@ -2,6 +2,13 @@
   "repo": "codebase-health-audit",
   "exclude": ["node_modules/**", "ui/dist/**"],
   "hubs": ["src/core/schemas.ts", "src/static/exec.ts"],
+  "inbox": [
+    {
+      "command": "rg -n 'function groupBy' src",
+      "why": "Check whether a custom grouping helper duplicates Map.groupBy.",
+      "from": "https://github.com/eric-edouard/codebase-health-audit/pull/44"
+    }
+  ],
   "areas": [
     {
       "key": "core",

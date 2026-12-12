@@ -32,16 +32,16 @@ Never ask the user to manually run terminal commands or open the URL themselves,
 # Discover installed local CLIs (claude, codex, agy, gemini, agent) and live models
 bun run src/cli/index.ts discover --json
 
-# Full dual-provider audit (exits on completion; logs exact tokens & USD cost)
+# Full dual-provider audit (exits on completion; reports usage and estimated or provider-reported cost)
 bun run src/cli/index.ts audit <path-to-repo> \
   --scorer-a claude-overflow::claude-sonnet-5-5 \
   --scorer-b gpt-6.1-sol \
   --broad-model claude-overflow::claude-opus-5-5
 
-# Iterative targeted re-check (saves ~5-15x tokens; carries forward untouched cells by hash)
+# Iterative targeted re-check (reuses validated evidence from the previous run)
 bun run src/cli/index.ts audit <path-to-repo> --areas core --angles scale,security --no-broad
 
-# Skeptic-only fast re-check (re-runs only the harsher scorer when one already gave A)
+# Skeptic-only fast re-check (forces the harsher scorer fresh, with dual fallback)
 bun run src/cli/index.ts audit <path-to-repo> --areas engine --angles gating,reliability --skeptic-only --no-broad
 
 # Static-only fast check (0 LLM tokens — Biome, Fallow dead-code + dupes, Oxlint, SwiftLint, Ruff, workspace gating + import graph)
@@ -65,7 +65,7 @@ bun run src/cli/index.ts export <path-to-repo> --print-badges-snippet
   ```json
   { "mode": "branch", "dir": "docs/health", "branch": "health-reports", "push": true, "badges": true }
   ```
-- On first setup for a repo without `docs/health/publish.json`, ask the user once whether they want automatic GitHub Markdown history on `health-reports` and the 5 status pills on `README.md`. Never create `publish.json` or edit `README.md` without approval.
+- On first setup for a repo without `docs/health/publish.json`, ask the user once whether they want automatic GitHub Markdown history on `health-reports` and the 4 status pills on `README.md`. Never create `publish.json` or edit `README.md` without approval.
 - Publishing runs in an isolated temporary worktree on `health-reports` — it never dirties the user's working tree or `main`. Pass `--no-publish` on `audit` to skip publishing for a throwaway run.
 
 ## Guided Improvement Loop (Gating-First, Step-by-Step to B or A)
@@ -75,10 +75,10 @@ When the user wants to iteratively improve a repo's health score:
 1. **Discover & configure (headless or UI):**
    - Run `discover --json` and `runs --repo <slug> --json`.
    - If a previous run exists, default to its models. Otherwise use your host's native question tool to pick **Scorer A**, **Scorer B (opposing provider)**, **Broad Read (top tier)** (showing recommended defaults and flagging too-low tiers), **Target grade** (`B` passing bar recommended, or `A`), **Loop mode** (`Step-by-step Fix Packets` recommended vs `Full waves`), and **Re-check mode** (`Fast — --skeptic-only` recommended vs `Strict — dual-provider every step`).
-2. **Baseline full audit:** Launch `audit <repo>` **asynchronously in the background** with the local UI server running, open the live run URL in the default browser, give the user the clickable link, and end your turn to wait for completion. Once woken, read `scoreboard.json` (`fixPackets` and exact `usage` tokens/cost) and `broad.json` (`cleanCuts` and `needsOwnerDecision`).
+2. **Baseline full audit:** Launch `audit <repo>` **asynchronously in the background** with the local UI server running, open the live run URL in the default browser, give the user the clickable link, and end your turn to wait for completion. Once woken, read `scoreboard.json` (`fixPackets` and `usage` tokens/cost) and `broad.json` (`cleanCuts` and `needsOwnerDecision`).
 3. **Iterate worst-first with one warm builder** (this thread or your host's native builder subagent — T3 `delegate_task`, Claude `Agent`, Codex `spawn_agent`):
    - **Gating-first:** for every repeatable finding you fix, convert it into a deterministic gate (Biome/GritQL lint rule, Fallow boundary/dead-code/dupes rule, tsconfig/script coverage, or unit/self-audit test) so it can never regress.
-   - Feed the top Fix Packet from `scoreboard.json` (worst grade, highest projected lift) to the builder, commit the fix, and re-audit **only the touched scope** (`audit <repo> --areas <area> --angles <angles> --no-broad`, plus `--skeptic-only` when only one scorer disagreed) to save ~5–15× tokens and time. Untouched cells carry forward automatically with hash verification.
+   - Feed the top Fix Packet from `scoreboard.json` (worst grade, highest projected lift) to the builder, commit the fix, and re-audit **only the touched scope** (`audit <repo> --areas <area> --angles <angles> --no-broad`, plus `--skeptic-only` when only one scorer disagreed). Batch fixes sharing the same scope. Check stale criteria before claiming the target is met.
    - Repeat per Fix Packet (or wave) until every targeted cell reaches the target grade (`B` or `A`) or the agreed wave cap is reached.
 4. **Final confirmation pass:** Run one full dual-provider audit (all areas + Broad Read) to confirm the entire matrix meets the target with zero regressions and log final token/cost totals.
 
@@ -86,7 +86,11 @@ When the user wants to iteratively improve a repo's health score:
 
 - Override models explicitly with `--scorer-a`, `--scorer-b`, `--broad-model`, and `--effort low|medium|high`.
 - Model IDs must exactly match a locally discovered model (or a model declared in `$HEALTH_CONFIG` / `~/.config/codebase-health-audit/config.json`); mismatches exit immediately and print the discovered catalog.
-- Every LLM call logs exact provider-reported tokens (`inputTokens`, `cachedInputTokens`, `cacheWriteTokens`, `outputTokens`) and USD cost (`scoreboard.json` → `usage.total` & `usage.byModel`, plus live `events.jsonl` and historical timing progress bars).
+- Report token counts (`inputTokens`, `cachedInputTokens`, `cacheWriteTokens`, `outputTokens`) and USD cost (`scoreboard.json` → `usage.total` & `usage.byModel`, plus live `events.jsonl` and historical timing progress bars).
+
+- Read `usage.total.estimated` before reporting dollars. Count input, cache reads, cache writes and output separately. Missing usage is unavailable. Report actual elapsed time and usage, never promise a fixed speedup.
+- Separate newly assessed, carried, stale and unknown criteria. `status --json` reports locally reused responses separately from provider cache reads. A stale previous grade is historical only.
+- Full audits bypass local reuse. Partial audits compare the previous completed run’s exact scorer inputs including model, effort and imported sources. With `--skeptic-only` the harsher slot runs fresh and ambiguity forces both fresh.
 
 ## Rubric Reference
 
