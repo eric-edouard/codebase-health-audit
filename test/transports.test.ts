@@ -101,6 +101,7 @@ printf '%s\\n' '${JSON.stringify(reply)}'
       selected: {
         model: {
           id: init.init.model,
+          source: "config",
           provider: "antigravity",
           cli: "agy",
           tier: "middle",
