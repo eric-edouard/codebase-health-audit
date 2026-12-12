@@ -1,6 +1,6 @@
 ---
 name: codebase-health-audit
-description: Thin agent skill for the standalone codebase-health CLI & local web UI — launches the UI in the user's default browser, waits for the run to finish without polling, tracks token usage & cost, and guides gating-first iterative improvement.
+description: Thin agent skill for the standalone codebase-health CLI & local web UI — launches detached audits with a live UI and completion notification, tracks token usage & cost, and guides gating-first iterative improvement.
 ---
 
 # Codebase Health Audit (Agent Skill)
@@ -9,19 +9,20 @@ description: Thin agent skill for the standalone codebase-health CLI & local web
 
 ## Default Flow (Always Async + Live UI + Auto-Wake)
 
-Never run `audit` or `wait` synchronously in a way that blocks the user's thread while the audit is running — if the user wants to watch or steer, interrupting a blocking command kills the audit. Always:
+Launch every audit (including re-checks and static runs), UI server and UI-started run’s `wait` **outside the turn**. A short `yield_time_ms`, returned exec session ID or shell `&` can still die on interruption. Use a host background job that survives cancellation and notifies on exit. Otherwise use detached tmux as below and schedule a same-thread completion check before handing back.
 
-1. **Ensure the local UI server is running** as a **background daemon** (if `http://127.0.0.1:4173` is not already reachable, start `ui` — it builds `ui/dist` if missing and opens the user's system default browser on desktop):
+1. Check for an active worker for this repo before launching. Reattach to an existing run. A stale `running` event alone proves nothing. On Mac, set `repo` to the absolute checkout path and `slug` to its map slug. Use a separate session per job on a dedicated socket.
 
 ```bash
-curl -sf http://127.0.0.1:4173/api/runs >/dev/null || \
-  bun run /Users/ericedouard/Work/codebase-health-audit/src/cli/index.ts ui <path-to-target-repo>
+cli="$HOME/Work/codebase-health-audit/src/cli/index.ts"
+health_job() {
+  tmux -L "health-$slug" -f /dev/null new-session -d -s "$1" -c "$repo" "$(command -v bun)" run "$cli" "$@"
+}
+curl -fsS http://127.0.0.1:4173/api/runs >/dev/null || health_job ui "$repo"
 ```
 
-2. **Launch the audit asynchronously in the background** (never blocking the turn):
-   - If the user is starting the run from the browser UI: start `wait <path-to-target-repo>` as a **background task** so your harness wakes you up when the run finishes.
-   - If you are launching a CLI run directly (`audit <path-to-target-repo> ...`): start `audit` as a **background task** (no separate `wait` needed — the background task completion wakes you up), wait 2–3s for the new run directory under `~/.local/share/codebase-health-audit/<slug>/` to appear, and open its live URL in the default browser when on desktop (`open "http://127.0.0.1:4173/?view=live&repo=<slug>&run=<runId>"`).
-3. **Immediately reply with the clickable live UI link** (`http://127.0.0.1:4173/?view=live&repo=<slug>&run=<runId>` or `http://127.0.0.1:4173/`) and **end your turn** so the user can watch live or send messages while the background audit runs.
+2. Run **one** `health_job audit` example below with the requested flags. For a browser-started run use `health_job wait "$repo"` instead. In a separate call verify the UI responds, the worker survives (`tmux -L "health-$slug" list-sessions`) and `bun run "$cli" status "$repo" --json` shows a new matching run ID or terminal result. Investigate a missing worker before retrying.
+3. Open and link `http://127.0.0.1:4173/?view=live&repo=<slug>&run=<runId>` on desktop, then end the turn immediately. Headless runs skip opening the browser. Never block on the worker or poll with sleep. On wake check that exact run, rescheduling if still active.
 4. When the background `audit` / `wait` finishes and wakes you up, read `scoreboard.json` (`criteria`, `fixPackets`, `usage`) and `broad.json` (`systemicRisks`, `cleanCuts`, `needsOwnerDecision`) and present the score, token/cost summary, Broad Read priorities, and Fix Packets.
 
 Never ask the user to manually run terminal commands or open the URL themselves, and never poll with `sleep`.
@@ -30,33 +31,33 @@ Never ask the user to manually run terminal commands or open the URL themselves,
 
 ```bash
 # Discover installed local CLIs (claude, codex, agy, gemini, agent) and live models
-bun run src/cli/index.ts discover --json
+bun run "$cli" discover --json
 
 # Full dual-provider audit (exits on completion; reports usage and estimated or provider-reported cost)
-bun run src/cli/index.ts audit <path-to-repo> \
+health_job audit "$repo" \
   --scorer-a claude-overflow::claude-sonnet-5-5 \
   --scorer-b gpt-6.1-sol \
   --broad-model claude-overflow::claude-opus-5-5
 
 # Iterative targeted re-check (reuses validated evidence from the previous run)
-bun run src/cli/index.ts audit <path-to-repo> --areas core --angles scale,security --no-broad
+health_job audit "$repo" --areas core --angles scale,security --no-broad
 
 # Skeptic-only fast re-check (forces the harsher scorer fresh, with dual fallback)
-bun run src/cli/index.ts audit <path-to-repo> --areas engine --angles gating,reliability --skeptic-only --no-broad
+health_job audit "$repo" --areas engine --angles gating,reliability --skeptic-only --no-broad
 
 # Static-only fast check (0 LLM tokens — Biome, Fallow dead-code + dupes, Oxlint, SwiftLint, Ruff, workspace gating + import graph)
-bun run src/cli/index.ts audit <path-to-repo> --static-only
+health_job audit "$repo" --static-only
 
 # Check live or final progress of an audit run (never grep events.jsonl by hand)
-bun run src/cli/index.ts status <path-to-repo> --json
+bun run "$cli" status <path-to-repo> --json
 
 # List past runs or compare two runs
-bun run src/cli/index.ts runs --repo <slug> --json
-bun run src/cli/index.ts compare <repo-slug> <base-run-id> <head-run-id>
+bun run "$cli" runs --repo <slug> --json
+bun run "$cli" compare <repo-slug> <base-run-id> <head-run-id>
 
 # Export Markdown history + SVG status badges to a dedicated branch (e.g. health-reports)
-bun run src/cli/index.ts export <path-to-repo> --all --push
-bun run src/cli/index.ts export <path-to-repo> --print-badges-snippet
+bun run "$cli" export <path-to-repo> --all --push
+bun run "$cli" export <path-to-repo> --print-badges-snippet
 ```
 
 ## GitHub Markdown History & README Status Pills (Opt-In)
