@@ -1,6 +1,7 @@
 import { buildFixPackets } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
 import { areaPassRatio, criterionHash, isPassing, ladder } from "../core/ladder";
+import type { Rulings } from "../core/merge";
 import { type MeasuredOutcome, mergeCriterion } from "../core/merge";
 import type { ClauseCheck, Criterion, HealthMap } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
@@ -11,10 +12,10 @@ import { loadLatestScoreboardEntry } from "./store";
 
 export function mergeAllCriteria(
   map: HealthMap | undefined,
-  staticByCriterion: Record<string, Record<string, boolean>>,
+  staticByCriterion: Record<string, Record<string, boolean | null>>,
   slotA: ScoredSlotData,
   slotB: ScoredSlotData,
-  rulings: Record<string, boolean>,
+  rulings: Rulings,
   measuredOutcomes: Record<string, MeasuredOutcome> = {},
   prevBoard?: StoredScoreboard | null,
 ): { merged: MergedCriterion[]; unruled: string[] } {
@@ -43,7 +44,7 @@ function clauseStates<S>(checks: readonly ClauseCheck[], statusOf: (clauseId: st
 
 export function emitStaticCellEvents(
   map: HealthMap | undefined,
-  staticByCriterion: Record<string, Record<string, boolean>>,
+  staticByCriterion: Record<string, Record<string, boolean | null>>,
   events: EventLog,
   measuredOutcomes: Record<string, MeasuredOutcome> = {},
 ): void {
@@ -82,7 +83,7 @@ export function emitStaticCellEvents(
 
 export function emitProvisionalCellEvents(
   criteria: readonly Criterion[],
-  staticByCriterion: Record<string, Record<string, boolean>>,
+  staticByCriterion: Record<string, Record<string, boolean | null>>,
   slotA: ScoredSlotData,
   slotB: ScoredSlotData,
   slot: "a" | "b",
@@ -146,51 +147,41 @@ export function emitSettledCellEvents(
   }
 }
 
-export function hydrateCarriedSlot(
-  onlySlot: "a" | "b",
-  prevBoard: StoredScoreboard,
-  slotA: ScoredSlotData,
-  slotB: ScoredSlotData,
-): void {
-  const carriedTarget = onlySlot === "a" ? slotB : slotA;
-  const carriedKey = onlySlot === "a" ? "b" : "a";
-  for (const c of prevBoard.criteria) {
-    const prevSlot = c[carriedKey];
-    if (prevSlot && !carriedTarget.byCriterion.has(c.id)) {
-      carriedTarget.byCriterion.set(c.id, {
-        id: c.id,
-        checks: prevSlot.answers,
-        rows: [],
-        why: prevSlot.why,
-        fix: prevSlot.fix,
-      });
-    }
-  }
-}
-
 export function buildDisputedClaims(
   unruledKeys: readonly string[],
   merged: readonly MergedCriterion[],
   map: HealthMap | undefined,
+  slots: ScoredSlotData[],
 ): DisputedClaim[] {
   const byId = new Map(merged.map((m) => [m.id, m]));
   const mapById = new Map((map?.criteria ?? []).map((c) => [c.id, c]));
   const claims: DisputedClaim[] = [];
   for (const key of unruledKeys) {
     const [criterionId, clauseId, slot] = key.split("|");
-    if (!criterionId || !clauseId || (slot !== "a" && slot !== "b")) continue;
+    if (!criterionId || !clauseId || (slot !== "a" && slot !== "b" && slot !== "missing")) continue;
     const record = byId.get(criterionId);
     const crit = mapById.get(criterionId);
     const slotData = slot === "a" ? record?.a : record?.b;
-    const ask = crit?.checks?.find((c) => c.id === clauseId)?.ask ?? clauseId;
+    const ch = crit?.checks?.find((c) => c.id === clauseId);
+    const ask = ch?.ask ?? clauseId;
+    const grades = slots.flatMap((s) => s.byCriterion.get(criterionId) ?? []);
+    const evidence = grades.flatMap((g) =>
+      g.rows.flatMap((r) =>
+        r.clause === clauseId && r.text ? [{ file: r.file, text: r.text, verdict: r.verdict }] : [],
+      ),
+    );
+
     claims.push({
       key,
       criterionId,
       clauseId,
       ask,
-      slot,
-      why: slotData?.why ?? "",
-      quotes: slotData?.quotesByClause[clauseId] ?? [],
+      slot: slot === "missing" ? "a" : slot,
+      mode: ch?.mode ?? "all",
+      missing: slot === "missing",
+      positive: record?.a?.answers[clauseId] === true || record?.b?.answers[clauseId] === true,
+      why: slot === "missing" ? grades.map((g) => g.why).join("\n") : (slotData?.why ?? ""),
+      quotes: evidence,
     });
   }
   return claims;
@@ -214,6 +205,7 @@ export async function carryForwardUntouched(
   isPartial: boolean,
   fullMap?: HealthMap,
   preloadedPrev?: StoredScoreboard | null,
+  inputs?: Record<string, string>,
 ): Promise<MergedCriterion[]> {
   if (!isPartial) return [...merged];
   const prev =
@@ -226,11 +218,30 @@ export async function carryForwardUntouched(
   const carried = prev.criteria
     .filter((c) => {
       if (freshIds.has(c.id)) return false;
-      if (!validHashes) return true;
+      if (!validHashes) return !inputs;
+      if (inputs) return validHashes.has(c.id);
       const expected = validHashes.get(c.id);
       return expected !== undefined && expected === c.hash;
     })
-    .map(({ resolvedClauses: _cleared, ...c }) => ({ ...c, trend: "carried" as const }));
+    .map(({ resolvedClauses: _cleared, ...c }) => {
+      const carried = { ...c, trend: "carried" as const };
+      if (!inputs || (!c.stale && c.inputHash && inputs[c.id] === c.inputHash)) return carried;
+      return {
+        ...carried,
+        stale: true,
+        previous: c.stale ? c.previous : c.grade,
+        grade: null,
+        checks: {},
+        a: null,
+        b: null,
+        measured: undefined,
+        quotesByClause: {},
+        single: false,
+        disputed: false,
+        failingClauses: [],
+        defects: [],
+      };
+    });
   return [...merged, ...carried];
 }
 

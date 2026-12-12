@@ -23,10 +23,10 @@ function staticToolForRule(rule: string): string | null {
 export function evaluateStaticClauses(
   map: HealthMap,
   staticDossier: StaticDossier,
-): Record<string, Record<string, boolean>> {
+): Record<string, Record<string, boolean | null>> {
   const scopeByArea = new Map(map.areas.map((a) => [a.key, a.scope]));
   const doneTools = new Set(staticDossier.tools.filter((t) => t.status === "done").map((t) => t.tool));
-  const result: Record<string, Record<string, boolean>> = {};
+  const result: Record<string, Record<string, boolean | null>> = {};
 
   for (const criterion of map.criteria) {
     const checks = criterion.checks ?? [];
@@ -41,8 +41,12 @@ export function evaluateStaticClauses(
       if (!check.staticRule) continue;
       const rule = check.staticRule;
       const expectedTool = staticToolForRule(rule);
-      if (expectedTool && !doneTools.has(expectedTool)) continue;
-      const hit = areaFindings.some((f) => f.rule === rule || f.tool === rule || f.rule.includes(rule));
+      if (!expectedTool || !doneTools.has(expectedTool)) continue;
+      const hit = areaFindings.some(
+        (f) =>
+          (!criterion.scope || matchesAnyGlob(f.file, criterion.scope)) &&
+          (f.rule === rule || f.tool === rule),
+      );
       answers[check.id] = !hit;
     }
     if (Object.keys(answers).length > 0) result[criterion.id] = answers;
@@ -59,32 +63,66 @@ function gradeFromMeasuredMax(value: number, max: Partial<Record<Grade, number>>
   return "E";
 }
 
-/** Deterministically evaluate measured-only criteria by executing their configured command in the snapshot. */
+/** Only repository-authored gates execute. Identical commands share one snapshot result. */
 export async function evaluateMeasuredCriteria(
   map: HealthMap,
   srcDir: string,
+  answers: Record<string, Record<string, boolean | null>> = {},
 ): Promise<Record<string, MeasuredOutcome>> {
-  const targets = map.criteria.filter((c) => !c.checks?.length && Boolean(c.measured));
-  if (targets.length === 0) return {};
-
+  const commands = measurementCommands(map, answers);
+  if (!commands.size) return {};
+  const run = (command: string, timeoutMs: number) =>
+    runCommand(["sh", "-c", command], { cwd: srcDir, timeoutMs });
+  if (map.setup) {
+    const setup = await run(map.setup, 120000);
+    if (setup.timedOut || setup.exitCode !== 0) return {};
+  }
+  const results = new Map(
+    await runPool([...commands], 4, async ([cmd, ms]) => [cmd, await run(cmd, ms)] as const),
+  );
   const outcomes: Record<string, MeasuredOutcome> = {};
-  await runPool(targets, 4, async (criterion) => {
-    const measured = criterion.measured;
-    if (!measured) return;
-    const res = await runCommand(["sh", "-c", measured.command], { cwd: srcDir, timeoutMs: 30_000 });
-    if (res.timedOut || res.exitCode !== 0) return;
-    const lastLine = res.stdout
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .at(-1);
-    if (!lastLine) return;
-    const value = Number(lastLine);
-    if (!Number.isFinite(value)) return;
-    outcomes[criterion.id] = {
-      grade: gradeFromMeasuredMax(value, measured.max),
-      measured: { value, command: measured.command, max: measured.max },
-    };
-  });
+  for (const c of map.criteria) {
+    applyGates(c, results, answers[c.id]);
+    const m = c.measured;
+    if (!m || c.checks) continue;
+    const r = results.get(m.command);
+    if (r?.exitCode !== 0 || r.timedOut) continue;
+    const last = r.stdout.trim().split("\n").at(-1);
+    if (last && Number.isFinite(Number(last))) {
+      const value = Number(last);
+      outcomes[c.id] = { grade: gradeFromMeasuredMax(value, m.max), measured: { value, ...m } };
+    }
+  }
   return outcomes;
+}
+
+type Answers = Record<string, boolean | null>;
+function measurementCommands(map: HealthMap, answers: Record<string, Answers>) {
+  const commands = new Map<string, number>();
+  for (const c of map.criteria) {
+    if (c.measured && !c.checks) commands.set(c.measured.command, 30000);
+    for (const ch of c.checks ?? [])
+      if (ch.measured) {
+        const { command, slow } = ch.measured;
+        commands.set(command, Math.max(commands.get(command) ?? 0, slow ? 600000 : 10000));
+        const row = answers[c.id] ?? {};
+        row[ch.id] = null;
+        answers[c.id] = row;
+      }
+  }
+  return commands;
+}
+function applyGates(
+  c: HealthMap["criteria"][number],
+  results: Map<string, Awaited<ReturnType<typeof runCommand>>>,
+  row?: Answers,
+) {
+  for (const check of c.checks ?? []) {
+    if (!check.measured) continue;
+    const r = results.get(check.measured.command);
+    if (!r || r.timedOut) continue;
+    const violation = /^.+?:\d+:\s*\S/m.test(`${r.stdout}\n${r.stderr}`);
+
+    if (row) row[check.id] = r.exitCode === 0 ? true : r.exitCode === 1 && violation ? false : null;
+  }
 }

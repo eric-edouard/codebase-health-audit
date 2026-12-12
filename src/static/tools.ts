@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { matchesAnyGlob } from "../core/batches";
 import type { PonytailMarker, StaticDossier, StaticFinding, StaticToolRun } from "../core/schemas";
 import { runCommand, runPool } from "./exec";
 import {
@@ -128,6 +129,7 @@ export async function runStaticEngine(
   repoDir: string,
   trackedFiles: readonly string[],
   callbacks: StaticEngineCallbacks = {},
+  exclude: readonly string[] = [],
 ): Promise<StaticDossier> {
   const languages = detectLanguages(trackedFiles);
   const findings: StaticFinding[] = [];
@@ -162,7 +164,8 @@ export async function runStaticEngine(
 
     callbacks.onToolStart?.(spec.name, argv.join(" "));
     const res = await runCommand(argv, { cwd: repoDir, timeoutMs: spec.timeoutMs ?? 30_000 });
-    const { parsed, parseError } = parseToolJson(spec, res.stdout, repoDir);
+    const { parsed: raw, parseError } = parseToolJson(spec, res.stdout, repoDir);
+    const parsed = scopeFindings(raw, repoDir, exclude);
     findings.push(...parsed);
 
     const failed =
@@ -204,7 +207,20 @@ export async function runStaticEngine(
     generatedAt: new Date().toISOString(),
     languages,
     tools: [...runs, gatingRun],
-    findings,
+    findings: findings.sort(
+      (a, b) =>
+        a.file.localeCompare(b.file) ||
+        a.line - b.line ||
+        a.tool.localeCompare(b.tool) ||
+        a.rule.localeCompare(b.rule) ||
+        a.message.localeCompare(b.message),
+    ),
     markers,
   };
+}
+
+export function scopeFindings(raw: StaticFinding[], repoDir: string, exclude: readonly string[]) {
+  return raw
+    .filter((f) => !matchesAnyGlob(f.file.replace(`${repoDir}/`, ""), exclude))
+    .map((f) => ({ ...f, file: f.file.replace(`${repoDir}/`, "") }));
 }

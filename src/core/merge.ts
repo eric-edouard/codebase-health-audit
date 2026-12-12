@@ -9,13 +9,14 @@ export interface MeasuredOutcome {
   measured: MeasuredResult;
 }
 
+export type Rulings = Record<string, boolean | { failure: boolean; quote: Quote }>;
 interface MergeCriterionInput {
   criterion: Criterion;
   staticAnswers: Record<string, boolean | null>;
   measuredOutcome?: MeasuredOutcome | null;
   rawA: RawScore["grades"][number] | null;
   rawB: RawScore["grades"][number] | null;
-  rulings: Record<string, boolean>;
+  rulings: Rulings;
   previousGrade: Grade | null;
   defects?: MergedCriterion["defects"];
 }
@@ -33,8 +34,7 @@ function buildSlot(
       answers[check.id] = staticAnswers[check.id] ?? null;
       continue;
     }
-    const ans = raw.checks[check.id] ?? null;
-    answers[check.id] = ans === false && (quotesByClause[check.id]?.length ?? 0) === 0 ? null : ans;
+    answers[check.id] = raw.checks[check.id] ?? null;
   }
   return {
     grade: ladder(criterion.checks, answers),
@@ -67,7 +67,7 @@ function settleClause(
   staticAnswers: Record<string, boolean | null>,
   slotA: SlotResult | null,
   slotB: SlotResult | null,
-  rulings: Record<string, boolean>,
+  rulings: Rulings,
   unruled: string[],
 ): { merged: boolean | null; proven: boolean | null } {
   if (clauseId in staticAnswers) {
@@ -76,14 +76,26 @@ function settleClause(
   }
   const aVal = slotA?.answers[clauseId] ?? null;
   const bVal = slotB?.answers[clauseId] ?? null;
+  if (aVal === null && bVal === null) {
+    const key = `${criterionId}|${clauseId}|missing`;
+    const decision = rulings[key];
+    if (typeof decision === "object") return { merged: !decision.failure, proven: null };
+    unruled.push(key);
+    return { merged: null, proven: null };
+  }
   if ((aVal === false) !== (bVal === false)) {
     const key = `${criterionId}|${clauseId}|${aVal === false ? "a" : "b"}`;
     if (!(key in rulings)) {
       unruled.push(key);
       return { merged: null, proven: null };
     }
-    const passed = !rulings[key];
-    return { merged: passed, proven: passed };
+    if (rulings[key]) return { merged: false, proven: false };
+    // A rebuttal cannot establish compliance without a positive observation.
+    if (aVal !== true && bVal !== true) {
+      unruled.push(key);
+      return { merged: null, proven: null };
+    }
+    return { merged: true, proven: true };
   }
   return settlePair(aVal, bVal);
 }
@@ -106,6 +118,8 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
       ...(slotA?.quotesByClause[check.id] ?? []),
       ...(slotB?.quotesByClause[check.id] ?? []),
     ]);
+    const recovered = rulings[`${criterion.id}|${check.id}|missing`];
+    if (typeof recovered === "object") combined.push(recovered.quote);
     if (combined.length > 0) quotesByClause[check.id] = combined;
   }
 

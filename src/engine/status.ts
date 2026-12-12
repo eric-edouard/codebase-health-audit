@@ -17,6 +17,7 @@ interface RunStatusSummary {
   areasTotal: number;
   blocksDone: number;
   blocksTotal: number;
+  reused: number;
   scorerCalls: { ok: number; failed: number; running: number; expected: number };
   usage: TokenUsage | null;
   passing: number | null;
@@ -55,6 +56,7 @@ export function summarizeRunEvents(
     areasTotal: prog.totalAreas,
     blocksDone: prog.doneBlocks,
     blocksTotal: prog.totalBlocks,
+    reused: events.filter((e) => e.type === "scorer.done" && e.reused).length,
     scorerCalls: {
       ok: prog.okScorers,
       failed: prog.failedScorers,

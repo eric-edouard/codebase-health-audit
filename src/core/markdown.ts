@@ -218,7 +218,7 @@ function renderClauseTable(c: MergedCriterion, ctx: RenderCtx): string[] {
 
 function renderCriterionBody(c: MergedCriterion, ctx: RenderCtx): string[] {
   const flags = [
-    c.trend === "carried" ? "carried from previous run" : null,
+    c.stale ? "stale, requires reassessment" : c.trend === "carried" ? "carried from previous run" : null,
     c.disputed ? "disputed between scorers" : null,
     c.single ? "single-scorer" : null,
     c.previous && c.grade && c.previous !== c.grade ? `${c.previous} → ${c.grade}` : null,
@@ -321,11 +321,23 @@ function formatRunHeaderMeta(detail: RunDetail, board: StoredScoreboard): string
     ? `[\`${board.sha.slice(0, 7)}\`](${board.commitUrl})`
     : `\`${board.sha.slice(0, 7)}\``;
   const usageStr = board.usage
-    ? ` · ${formatTokens(board.usage.total.inputTokens + board.usage.total.outputTokens)} tokens (${formatCostUsd(board.usage.total.costUsd, board.usage.total.estimated)})`
+    ? ` · ${formatTokens(board.usage.total.inputTokens + board.usage.total.cachedInputTokens + board.usage.total.cacheWriteTokens + board.usage.total.outputTokens)} tokens (${formatCostUsd(board.usage.total.costUsd, board.usage.total.estimated)})`
     : "";
   const lines = [
     `**Score:** ${passing}/${counted} passing (${pct}%) · **Commit:** ${shaLabel} · **Scope:** ${scope}${usageStr}`,
   ];
+  if (board.reused !== undefined)
+    lines.push(
+      "**Coverage:** " +
+        board.criteria.filter((c) => c.grade !== null).length +
+        " graded · " +
+        board.criteria.filter((c) => c.stale).length +
+        " stale · " +
+        board.criteria.filter((c) => c.single).length +
+        " single-scorer · " +
+        board.reused +
+        " scorer responses reused",
+    );
   if (board.models) {
     lines.push(
       `**Models:** A: \`${board.models.scorerA ?? "none"}\` · B: \`${board.models.scorerB ?? "none"}\` · Broad: \`${board.models.broad ?? "skipped"}\``,
