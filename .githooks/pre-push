@@ -1,4 +1,6 @@
 #!/usr/bin/env sh
 # CI runs locally here. Keep this check out of GitHub Actions.
 set -e
+# Temporary Git repositories in the tests must never inherit the pushing worktree.
+unset $(git rev-parse --local-env-vars)
 bun run check

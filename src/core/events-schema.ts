@@ -15,6 +15,13 @@ const CellStateValue = z.enum([
   "failed",
 ]);
 
+const retryFields = {
+  at: z.string().min(1),
+  key: z.string().min(1),
+  attempt: z.number().int().positive(),
+  error: z.string(),
+};
+
 export const AuditEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("provider.state"),
@@ -142,10 +149,7 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("scorer.retry"),
-    at: z.string().min(1),
-    key: z.string().min(1),
-    attempt: z.number().int().positive(),
-    error: z.string(),
+    ...retryFields,
   }),
   z.object({
     type: z.literal("scorer.done"),
@@ -169,10 +173,7 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("checker.retry"),
-    at: z.string().min(1),
-    key: z.string().min(1),
-    attempt: z.number().int().positive(),
-    error: z.string(),
+    ...retryFields,
   }),
   z.object({
     type: z.literal("checker.done"),
