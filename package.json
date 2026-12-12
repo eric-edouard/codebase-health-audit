@@ -12,7 +12,8 @@
     "boundaries": "fallow dead-code && fallow dupes",
     "test": "bun test",
     "ui:dev": "vite --config ui/vite.config.ts",
-    "ui:build": "vite build --config ui/vite.config.ts"
+    "ui:build": "bun ui/build.ts",
+    "test:upgrade": "bun test/upgrade.ts"
   },
   "dependencies": {
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",

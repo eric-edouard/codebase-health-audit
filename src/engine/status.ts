@@ -2,12 +2,12 @@ import type { AuditEvent } from "../core/events-schema";
 import type { TokenUsage } from "../core/usage";
 import { applyLiveEvent, computeLiveProgress, initialLiveState } from "../shared/live-progress";
 
-const STALL_THRESHOLD_MS = 15 * 60_000;
-
 interface RunStatusSummary {
   runId: string;
   repo: string;
   state: "running" | "done" | "failed" | "stalled";
+  providers: ReturnType<typeof initialLiveState>["providers"];
+  activityAgeMs: number | null;
   phase: string;
   phaseDetail: string;
   startedAt: string | null;
@@ -35,18 +35,19 @@ export function summarizeRunEvents(
 ): RunStatusSummary {
   let state = initialLiveState();
   for (const ev of events) state = applyLiveEvent(state, ev);
-  const prog = computeLiveProgress(state);
+  const prog = computeLiveProgress(state, nowMs);
 
   const startMs = state.startedAt ? Date.parse(state.startedAt) : Number.NaN;
   const lastMs = state.lastEventAt ? Date.parse(state.lastEventAt) : Number.NaN;
-  const stalled = !state.terminal && (!Number.isFinite(lastMs) || nowMs - lastMs > STALL_THRESHOLD_MS);
-  const runState = state.terminal ?? (stalled ? "stalled" : "running");
+  const runState = state.terminal ?? (prog.stalled ? "stalled" : "running");
   const endMs = state.terminal && Number.isFinite(lastMs) ? lastMs : nowMs;
 
   return {
     runId,
     repo: repoSlug,
     state: runState,
+    providers: state.providers,
+    activityAgeMs: prog.activityAgeMs,
     phase: state.phase,
     phaseDetail: state.phaseDetail,
     startedAt: state.startedAt,

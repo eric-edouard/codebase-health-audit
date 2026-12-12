@@ -90,6 +90,8 @@ When the user wants to iteratively improve a repo's health score:
 - Report token counts (`inputTokens`, `cachedInputTokens`, `cacheWriteTokens`, `outputTokens`) and USD cost (`scoreboard.json` → `usage.total` & `usage.byModel`, plus live `events.jsonl` and historical timing progress bars).
 
 - Read `usage.total.estimated` before reporting dollars. Count input, cache reads, cache writes and output separately. Missing usage is unavailable. Report actual elapsed time and usage, never promise a fixed speedup.
+- Let the engine dispatch all ready model calls. Check `status --json` for each provider’s active and queued calls, requested limit, applied limit and reason. A stalled run is quiet, not failed. Verify the worker before retrying.
+- Upgrade a serving checkout with `bun run ui:build` and one refresh of the same URL. Never restart a server hosting a live audit. Existing workers retain their original events and limits.
 - Separate newly assessed, carried, stale and unknown criteria. `status --json` reports locally reused responses separately from provider cache reads. A stale previous grade is historical only.
 - Full audits bypass local reuse. Partial audits compare the previous completed run’s exact scorer inputs including model, effort and imported sources. With `--skeptic-only` the harsher slot runs fresh and ambiguity forces both fresh.
 

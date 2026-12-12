@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Backoff } from "../core/admission";
 import { addUsage, emptyUsage, type TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import { runCommand } from "../static/exec";
@@ -18,6 +19,7 @@ interface LlmCallResult {
   durationMs: number;
   usage: TokenUsage;
   error?: string;
+  cause?: Backoff;
 }
 
 const CLI_BUILDERS: Record<string, (id: string) => string[]> = {
@@ -44,11 +46,25 @@ async function invokeLlm(opts: LlmCallOptions): Promise<LlmCallResult> {
   });
 
   if (res.timedOut) {
-    return { ok: false, text: "", durationMs: res.durationMs, usage: emptyUsage(), error: res.stderr };
+    return {
+      ok: false,
+      text: "",
+      durationMs: res.durationMs,
+      usage: emptyUsage(),
+      error: res.stderr,
+      cause: "timeout",
+    };
   }
+  const cause =
+    /\b429\b|rate[ _-]?limit(?:ed|ing| exceeded|_error)?\b|too many requests|quota exceeded|resource_exhausted/i.test(
+      `${res.stderr}\n${res.stdout}`,
+    )
+      ? "throttle"
+      : undefined;
   if (res.exitCode !== 0) {
     return {
       ok: false,
+      cause,
       text: "",
       durationMs: res.durationMs,
       usage: emptyUsage(),
@@ -57,7 +73,7 @@ async function invokeLlm(opts: LlmCallOptions): Promise<LlmCallResult> {
   }
   const modelId = opts.selected.model.cliModel ?? opts.selected.model.id;
   const { text, usage } = parseCliEnvelope(opts.selected.model.cli, res.stdout, opts.prompt, modelId);
-  return { ok: true, text, durationMs: res.durationMs, usage };
+  return { ok: true, text, cause, durationMs: res.durationMs, usage };
 }
 
 function parseLlmJson<T>(
@@ -79,6 +95,8 @@ function parseLlmJson<T>(
 export async function invokeLlmJson<T>(
   opts: LlmCallOptions & {
     schema: z.ZodType<T, z.ZodTypeDef, unknown>;
+    acquire?: () => Promise<(ok: boolean, cause?: Backoff) => void>;
+    onStart?: () => void;
     onRetry?: (attempt: number, error: string) => void;
   },
 ): Promise<
@@ -90,16 +108,28 @@ export async function invokeLlmJson<T>(
   let lastError = "unknown error";
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const call = await invokeLlm(opts);
+    const release = await opts.acquire?.();
+    let call: LlmCallResult;
+    try {
+      if (attempt === 1) opts.onStart?.();
+      call = await invokeLlm(opts);
+    } catch (err) {
+      release?.(false);
+      throw err;
+    }
     totalMs += call.durationMs;
     totalUsage = addUsage(totalUsage, call.usage);
     if (!call.ok) {
       lastError = call.error ?? "LLM invocation failed";
     } else {
       const parsed = parseLlmJson(call.text, opts.schema);
-      if (parsed.ok) return { ok: true, data: parsed.data, durationMs: totalMs, usage: totalUsage };
+      if (parsed.ok) {
+        release?.(true);
+        return { ok: true, data: parsed.data, durationMs: totalMs, usage: totalUsage };
+      }
       lastError = parsed.error;
     }
+    release?.(false, call.cause);
     if (attempt < 2) opts.onRetry?.(attempt + 1, lastError);
   }
   return { ok: false, error: lastError, durationMs: totalMs, usage: totalUsage };

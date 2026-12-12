@@ -20,6 +20,7 @@ import { runPool } from "../static/exec";
 import type { EventLog } from "./events";
 import { evidenceKey } from "./inputs";
 import { emitProvisionalCellEvents } from "./pipeline-settle";
+import { Scheduler } from "./scheduler";
 
 export interface AreaChunkTask {
   area: string;
@@ -127,6 +128,7 @@ function reduceJobs(jobs: ScorerJob[], slot: "a" | "b"): ScoredSlotData {
 async function runSingleScorerJob(
   job: ScorerJob,
   ctx: {
+    scheduler: Scheduler;
     reuseDir?: string;
     answers: Record<string, Record<string, boolean | null>>;
     srcDir: string;
@@ -137,36 +139,40 @@ async function runSingleScorerJob(
 ): Promise<void> {
   const { events, srcDir, runDir, onUsage } = ctx;
   const key = `${job.task.chunkId}:${job.slot}`;
-  events.emit({
-    type: "scorer.started",
-    at: new Date().toISOString(),
-    key,
-    area: job.task.area,
-    slot: job.slot,
-    model: job.selected.model.id,
-    fileCount: job.task.fileCount,
-    tokens: job.task.tokens,
-  });
-
-  for (const c of job.task.criteria) {
+  const start = () => {
     events.emit({
-      type: "cell.state",
+      type: "scorer.started",
       at: new Date().toISOString(),
-      area: c.area,
-      angle: c.angle,
-      criterionId: c.id,
-      state: job.slot === "a" ? "scorer-a" : "scorer-b",
+      key,
+      area: job.task.area,
+      slot: job.slot,
       model: job.selected.model.id,
+      fileCount: job.task.fileCount,
+      tokens: job.task.tokens,
     });
-  }
 
+    for (const c of job.task.criteria) {
+      events.emit({
+        type: "cell.state",
+        at: new Date().toISOString(),
+        area: c.area,
+        angle: c.angle,
+        criterionId: c.id,
+        state: job.slot === "a" ? "scorer-a" : "scorer-b",
+        model: job.selected.model.id,
+      });
+    }
+  };
   const name = `evidence-${job.slot}-${evidenceKey(job.task, job.selected)}.json`;
   const prior = ctx.reuseDir ? await priorScore(join(ctx.reuseDir, name)) : undefined;
   job.reused = !!prior;
+  if (prior) start();
   const res = prior
     ? { ok: true as const, data: prior, durationMs: 0, usage: emptyUsage() }
     : await invokeLlmJson({
         selected: job.selected,
+        onStart: start,
+        acquire: () => ctx.scheduler.acquire(job.selected.model.provider),
         prompt: job.task.prompt,
         cwd: srcDir,
         schema: RawScoreSchema,
@@ -216,7 +222,7 @@ export async function runDualScorers(opts: {
   runDir: string;
   events: EventLog;
   onUsage?: (modelId: string, usage: TokenUsage) => void;
-}): Promise<{ slotA: ScoredSlotData; slotB: ScoredSlotData; reused: number }> {
+}): Promise<{ scheduler: Scheduler; slotA: ScoredSlotData; slotB: ScoredSlotData; reused: number }> {
   const jobs: ScorerJob[] = [...opts.tasks]
     .sort((a, b) => b.tokens - a.tokens || a.chunkId.localeCompare(b.chunkId))
     .flatMap((task) => [
@@ -224,26 +230,33 @@ export async function runDualScorers(opts: {
       { task, slot: "b" as const, selected: opts.scorerB },
     ]);
   const answers = opts.staticByCriterion ?? {};
-  await runPool(jobs, 4, async (job) => {
-    await runSingleScorerJob(job, {
-      ...opts,
-      answers,
-      reuseDir: job.slot === opts.forceSlot ? undefined : opts.reuseDir,
-    });
-    const area = jobs.filter((j) => j.task.area === job.task.area);
-    const slotA = reduceJobs(area, "a"),
-      slotB = reduceJobs(area, "b");
-    emitProvisionalCellEvents(
-      job.task.criteria,
-      answers,
-      slotA,
-      slotB,
-      job.slot,
-      job.selected.model.id,
-      opts.events,
-    );
-  });
+  const scheduler = new Scheduler(opts.runDir, opts.events);
+  await scheduler.stage(
+    jobs,
+    (j) => j.selected.model.provider,
+    async (job) => {
+      await runSingleScorerJob(job, {
+        ...opts,
+        scheduler,
+        answers,
+        reuseDir: job.slot === opts.forceSlot ? undefined : opts.reuseDir,
+      });
+      const area = jobs.filter((j) => j.task.area === job.task.area);
+      const slotA = reduceJobs(area, "a"),
+        slotB = reduceJobs(area, "b");
+      emitProvisionalCellEvents(
+        job.task.criteria,
+        answers,
+        slotA,
+        slotB,
+        job.slot,
+        job.selected.model.id,
+        opts.events,
+      );
+    },
+  );
   return {
+    scheduler,
     slotA: reduceJobs(jobs, "a"),
     slotB: reduceJobs(jobs, "b"),
     reused: jobs.filter((j) => j.reused).length,
@@ -313,16 +326,18 @@ async function runCheckerBatch(
   job: { key: string; model: SelectedModel; batch: DisputedClaim[] },
   srcDir: string,
   events: EventLog,
+  scheduler: Scheduler,
   allRulings: Rulings,
   onUsage?: (modelId: string, usage: TokenUsage) => void,
 ): Promise<void> {
-  events.emit({
-    type: "checker.started",
-    at: new Date().toISOString(),
-    key: job.key,
-    claimCount: job.batch.length,
-    model: job.model.model.id,
-  });
+  const start = () =>
+    events.emit({
+      type: "checker.started",
+      at: new Date().toISOString(),
+      key: job.key,
+      claimCount: job.batch.length,
+      model: job.model.model.id,
+    });
   const prompt = [
     "You are an independent cross-model checker verifying disputed architecture claims from another model.",
     "Review each claim's clause requirement, reasoning, and verbatim code quotes below.",
@@ -333,6 +348,10 @@ async function runCheckerBatch(
 
   const res = await invokeLlmJson({
     selected: job.model,
+    onStart: start,
+    acquire: () => scheduler.acquire(job.model.model.provider),
+    onRetry: (attempt, error) =>
+      events.emit({ type: "checker.retry", at: new Date().toISOString(), key: job.key, attempt, error }),
     prompt,
     cwd: srcDir,
     schema: CheckerRulingsSchema,
@@ -353,6 +372,8 @@ async function runCheckerBatch(
   }
   events.emit({
     type: "checker.done",
+    ok: res.ok,
+    ...(!res.ok ? { error: res.error } : {}),
     at: new Date().toISOString(),
     key: job.key,
     confirmed,
@@ -365,6 +386,7 @@ async function runCheckerBatch(
 
 /** Shard disputed claims (<=15 per batch) and route each claim to the OPPOSING provider's model with full quote context. */
 export async function runCrossCheckers(opts: {
+  scheduler: Scheduler;
   claims: readonly DisputedClaim[];
   tasks: readonly AreaChunkTask[];
   scorerA: SelectedModel;
@@ -401,7 +423,11 @@ export async function runCrossCheckers(opts: {
     }
   }
 
-  const allRulings: Rulings = {};
-  await runPool(jobs, 3, (job) => runCheckerBatch(job, opts.srcDir, opts.events, allRulings, opts.onUsage));
-  return allRulings;
+  const batches = jobs.map((job) => ({ ...job, rulings: {} as Rulings }));
+  await opts.scheduler.stage(
+    batches,
+    (j) => j.model.model.provider,
+    (job) => runCheckerBatch(job, opts.srcDir, opts.events, opts.scheduler, job.rulings, opts.onUsage),
+  );
+  return Object.assign({}, ...batches.map((b) => b.rulings));
 }
