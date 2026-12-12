@@ -6,7 +6,7 @@ import { RunWorkspace } from "./components/Explorer";
 import { LiveRunView } from "./components/LiveRunView";
 import { ReaderView } from "./components/ReaderView";
 
-import { transition } from "./styles";
+import { transitionCell } from "./styles";
 
 interface UrlNavState {
   view: "configure" | "live" | "run" | "history";
@@ -70,15 +70,15 @@ function ProviderRow({
   return (
     <div
       style={{ "--i": index }}
-      class={`animate-enter px-5 py-4 flex items-center justify-between text-[15px] transition-colors duration-500 ${
+      class={`animate-enter px-5 py-4 flex flex-wrap gap-2 items-center justify-between text-[15px] transition-colors duration-500 ${
         p?.installed ? "bg-[var(--surface-raised)]" : "bg-[var(--surface-muted)]"
       }`}
     >
       <span class="font-medium flex items-center gap-3">
         <span
-          class={`w-5 h-5 inline-flex items-center justify-center text-[11px] text-white ${
+          class={`w-5 h-5 shrink-0 inline-flex items-center justify-center text-[11px] text-white ${
             p?.installed
-              ? "bg-good-500 animate-pop"
+              ? "bg-good-500"
               : p
                 ? "bg-stone-300 dark:bg-stone-700"
                 : "bg-live-500/25 animate-pulse"
@@ -110,16 +110,13 @@ function DiscoveringView({
 }) {
   const names = [...new Set([...Object.keys(probing), ...providers.map((p) => p.provider)])];
   return (
-    <main class="max-w-xl mx-auto audit-setup">
+    <main class="max-w-xl mx-auto audit-setup discovering">
       <div class="space-y-3 animate-enter">
-        <div style={{ viewTransitionName: "eyebrow" }} class="section-label flex items-center gap-2">
+        <div class="section-label flex items-center gap-2">
           <span class="w-1.5 h-1.5 bg-live-500 animate-pulse" />
           System Check
         </div>
-        <h1
-          style={{ viewTransitionName: "hero" }}
-          class="text-4xl font-semibold tracking-[-0.035em] text-balance"
-        >
+        <h1 class="text-4xl font-semibold tracking-[-0.035em] text-balance">
           Identifying available harnesses & models…
         </h1>
       </div>
@@ -162,7 +159,7 @@ function useDiscoveryStream() {
     });
     es.addEventListener("discover.done", (msg) => {
       const payload = JSON.parse((msg as MessageEvent).data) as DiscoveryPayload;
-      transition(() => setDiscovery(payload));
+      setDiscovery(payload);
 
       es.close();
     });
@@ -306,26 +303,30 @@ export function App() {
   const { index, error } = useIndex(nav);
   const { dark, toggleDark } = useDarkMode();
   const { view, repo, run, cell } = nav;
-  const navigate = useCallback((next: UrlNavState, replace = false) => {
-    const previous = readUrlNav();
-    writeUrlNav(next, replace);
-    if (replace) return setNav(next);
-    transition(
-      () => {
-        const current = readUrlNav();
-        setNav(current);
-        if (previous.view !== current.view || previous.run !== current.run || previous.repo !== current.repo)
-          window.scrollTo(0, 0);
-      },
-      previous.cell,
-      next.cell,
-    );
-  }, []);
+  const show = useCallback(
+    (next: UrlNavState) => {
+      if (view !== next.view || repo !== next.repo || run !== next.run) {
+        setNav(next);
+        window.scrollTo(0, 0);
+        return;
+      }
+      transitionCell(() => setNav(readUrlNav()), cell, next.cell);
+    },
+    [view, repo, run, cell],
+  );
+  const navigate = useCallback(
+    (next: UrlNavState, replace = false) => {
+      writeUrlNav(next, replace);
+      if (replace) setNav(next);
+      else show(next);
+    },
+    [show],
+  );
   useEffect(() => {
-    const pop = () => transition(() => setNav(readUrlNav()), cell, readUrlNav().cell);
+    const pop = () => show(readUrlNav());
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
-  }, [cell]);
+  }, [show]);
   const runs = index?.runs ?? [];
   const scoped = runs.filter((r) => !repo || r.repo === repo);
   const result =
@@ -431,9 +432,7 @@ function History({
   return (
     <div class="max-w-6xl mx-auto px-4 lg:px-10 text-sm">
       {error && <p role="alert">History unavailable. Retrying. {error}</p>}
-      <h1 style={{ viewTransitionName: "hero" }} class="text-3xl font-semibold my-4">
-        {view === "history" ? "Audit history" : "Live audits"}
-      </h1>
+      <h1 class="text-3xl font-semibold my-4">{view === "history" ? "Audit history" : "Live audits"}</h1>
       {entries("Running", active)}
       {entries("Stalled", index?.stalledRuns)}
       {view === "live" && index && !active.length && !index.stalledRuns?.length && (

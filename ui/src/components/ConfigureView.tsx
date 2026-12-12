@@ -230,11 +230,10 @@ function ModelSection({
                 ] as const
               )
                 .filter(([, m]) => m)
-                .map(([slot, m], i) => (
+                .map(([slot, m]) => (
                   <span
                     key={slot}
-                    style={{ "--i": i }}
-                    class="animate-enter inline-flex flex-wrap items-center gap-1.5 bg-live-500/10 text-live-700 dark:text-live-300 pl-1 pr-3 py-1 text-xs font-medium"
+                    class="inline-flex max-w-full flex-wrap items-center gap-1.5 bg-live-500/10 text-live-700 dark:text-live-300 pl-1 pr-3 py-1 text-xs font-medium"
                   >
                     <span class="bg-live-500 text-[var(--surface)] px-1.5 py-px text-[10px] font-semibold">
                       {slot}
@@ -466,12 +465,8 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
   return (
     <main class="max-w-xl mx-auto audit-setup">
       <div class="space-y-3 animate-enter">
-        <div style={{ viewTransitionName: "eyebrow" }} class="section-label">
-          {discovery.repoSlug}
-        </div>
-        <h1 style={{ viewTransitionName: "hero" }} class="text-4xl font-semibold tracking-[-0.035em]">
-          Configure Audit
-        </h1>
+        <div class="section-label">{discovery.repoSlug}</div>
+        <h1 class="text-4xl font-semibold tracking-[-0.035em]">Configure Audit</h1>
         <p class="text-sm text-[var(--fg-muted)]">
           Local models · {discovery.models.length} · Installed providers ·{" "}
           {discovery.providers.filter((p) => p.installed).length}

@@ -58,13 +58,10 @@ function cellTile(id: string) {
   );
 }
 
-/**
- * Runs a UI state change inside a view transition: screens cross-fade with blur, and a matrix tile
- * morphs into its modal or back. Plain update when unsupported or reduced motion.
- */
-export function transition(update: () => void, from?: string | null, to?: string | null): void {
+export function transitionCell(update: () => void, from: string | null, to: string | null): void {
   // A hidden tab renders no frames, so a view transition would never run its update; apply it directly.
   if (
+    Boolean(from) === Boolean(to) ||
     !document.startViewTransition ||
     document.visibilityState !== "visible" ||
     window.matchMedia("(prefers-reduced-motion: reduce)").matches

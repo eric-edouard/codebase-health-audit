@@ -181,18 +181,6 @@
 @utility animate-drift {
   animation: drift 0.5s var(--ease-out);
 }
-@keyframes pop {
-  0% {
-    transform: scale(0);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.25);
-  }
-}
-@utility animate-pop {
-  animation: pop 0.45s var(--ease-out) both;
-}
 @utility animate-breathe {
   animation: breathe 2.1s ease-in-out infinite;
 }
@@ -218,34 +206,10 @@
   animation: indeterminate 1.6s var(--ease-out) infinite;
 }
 
-::view-transition-old(root) {
-  animation: 0.25s ease both vt-out;
-}
-::view-transition-new(root) {
-  animation: 0.45s var(--ease-out) 0.05s both vt-in;
-}
-::view-transition-group(hero),
-::view-transition-group(eyebrow) {
-  animation-duration: 0.6s;
-  animation-timing-function: var(--ease-out);
-}
 ::view-transition-group(cell) {
   animation-duration: 0.42s;
   animation-timing-function: var(--ease-out);
 }
-@keyframes vt-out {
-  to {
-    opacity: 0;
-    filter: blur(8px);
-  }
-}
-@keyframes vt-in {
-  from {
-    opacity: 0;
-    filter: blur(8px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   ::view-transition-group(*),
@@ -285,8 +249,13 @@
   padding: clamp(2rem, 6vh, 4rem) 1.5rem;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: safe center;
   gap: 2rem;
+}
+/* Keep the heading still as provider results arrive and wrap. */
+.audit-setup.discovering {
+  justify-content: flex-start;
+  padding-top: max(2rem, (100svh - 34rem) / 2);
 }
 .audit-row {
   width: 100%;

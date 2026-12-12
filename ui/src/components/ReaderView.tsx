@@ -254,7 +254,7 @@ function ReaderHeader({
   const usage = selectedRun?.usage?.total;
   return (
     <header class="result-heading run-summary">
-      <h1 style={{ viewTransitionName: "hero" }}>{selectedRun.repo}</h1>
+      <h1>{selectedRun.repo}</h1>
       <div class="result-score">
         <strong>{selectedRun.passing}</strong> / {selectedRun.counted}
         <span>
