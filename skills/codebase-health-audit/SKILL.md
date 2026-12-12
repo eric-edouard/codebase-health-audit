@@ -5,9 +5,9 @@ description: Thin agent skill for the standalone codebase-health CLI & local web
 
 # Codebase Health Audit (Agent Skill)
 
-`codebase-health-audit` is a standalone CLI + local web app. This skill teaches an agent how to launch it, wake up automatically when the audit finishes, and iterate efficiently toward a target grade (`B` or `A`) while converting repeatable findings into deterministic gates.
+`codebase-health-audit` is a standalone CLI + local web app. This skill teaches an agent how to launch it detached, check back when the audit finishes, and iterate efficiently toward a target grade (`B` or `A`) while converting repeatable findings into deterministic gates.
 
-## Default Flow (Always Async + Live UI + Auto-Wake)
+## Default Flow (Always Detached + Live UI + Completion Check)
 
 Launch every audit (including re-checks and static runs), UI server and UI-started run’s `wait` **outside the turn**. A short `yield_time_ms`, returned exec session ID or shell `&` can still die on interruption. Use a host background job that survives cancellation and notifies on exit. Otherwise use detached tmux as below and schedule a same-thread completion check before handing back.
 
@@ -23,9 +23,9 @@ curl -fsS http://127.0.0.1:4173/api/runs >/dev/null || health_job ui "$repo"
 
 2. Run **one** `health_job audit` example below with the requested flags. For a browser-started run use `health_job wait "$repo"` instead. In a separate call verify the UI responds, the worker survives (`tmux -L "health-$slug" list-sessions`) and `bun run "$cli" status "$repo" --json` shows a new matching run ID or terminal result. Investigate a missing worker before retrying.
 3. Open and link `http://127.0.0.1:4173/?view=live&repo=<slug>&run=<runId>` on desktop, then end the turn immediately. Headless runs skip opening the browser. Never block on the worker or poll with sleep. On wake check that exact run, rescheduling if still active.
-4. When the background `audit` / `wait` finishes and wakes you up, read `scoreboard.json` (`criteria`, `fixPackets`, `usage`) and `broad.json` (`systemicRisks`, `cleanCuts`, `needsOwnerDecision`) and present the score, token/cost summary, Broad Read priorities, and Fix Packets.
+4. When the completion check finds the run finished, read `scoreboard.json` (`criteria`, `fixPackets`, `usage`) and `broad.json` (`systemicRisks`, `cleanCuts`, `needsOwnerDecision`) and present the score, token/cost summary, Broad Read priorities, and Fix Packets.
 
-Never ask the user to manually run terminal commands or open the URL themselves, and never poll with `sleep`.
+Never ask the user to manually run terminal commands or open the URL themselves.
 
 ## Headless / CLI Mode (no browser)
 
@@ -49,15 +49,15 @@ health_job audit "$repo" --areas engine --angles gating,reliability --skeptic-on
 health_job audit "$repo" --static-only
 
 # Check live or final progress of an audit run (never grep events.jsonl by hand)
-bun run "$cli" status <path-to-repo> --json
+bun run "$cli" status "$repo" --json
 
 # List past runs or compare two runs
 bun run "$cli" runs --repo <slug> --json
 bun run "$cli" compare <repo-slug> <base-run-id> <head-run-id>
 
 # Export Markdown history + SVG status badges to a dedicated branch (e.g. health-reports)
-bun run "$cli" export <path-to-repo> --all --push
-bun run "$cli" export <path-to-repo> --print-badges-snippet
+bun run "$cli" export "$repo" --all --push
+bun run "$cli" export "$repo" --print-badges-snippet
 ```
 
 ## GitHub Markdown History & README Status Pills (Opt-In)
