@@ -40,6 +40,11 @@ export function cellSummary<T extends { label: string; provisional?: boolean }>(
   return {
     primary,
     partial: !!graded.length && graded.length < items.length && primary?.label !== "!",
-    provisional: items.some((t) => t.provisional),
+    provisional: !!primary?.provisional,
   };
+}
+
+export function subject(id: string) {
+  const name = id.split(".").at(-1) ?? id;
+  return name.replaceAll("-", " ");
 }

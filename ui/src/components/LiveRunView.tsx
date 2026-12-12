@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { partialUsage } from "../../../src/core/coverage";
 import type { Grade } from "../../../src/core/grades";
 import { type CellLive, initialLiveState, type JobLive } from "../../../src/shared/live-progress";
 import { formatCostUsd, formatTokens, runLimitUrl } from "../../../src/shared/policy";
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseTextClass, gradeBadgeClass } from "../styles";
-import { partialUsage } from "./coverage";
 import { groupRows } from "./criterionGrid";
 import { Explorer, Pairs, Panels, useWorkspace } from "./Explorer";
 import { type ExecutionJob, executionJobs } from "./executionJobs";
@@ -68,6 +68,29 @@ function jobsOfArea(jobList: JobLive[], area: string): JobLive[] {
   return jobList.filter((j) => j.area === area);
 }
 
+function Votes({ votes }: { votes: NonNullable<CellLive["votes"]> }) {
+  const checks = new Set([...Object.keys(votes.a ?? {}), ...Object.keys(votes.b ?? {})]);
+  return (
+    <div class="vote-table">
+      <span>Check</span>
+      <span>Slot A</span>
+      <span>Slot B</span>
+      {[...checks].map((id) => (
+        <div key={id} class="contents">
+          <span>{id}</span>
+          {(["a", "b"] as const).map((slot) => {
+            const value = votes[slot]?.[id];
+            return (
+              <span key={slot}>
+                {value === undefined ? "No vote" : value === null ? "Open" : value ? "Yes" : "No"}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
 function LiveCellPreview({
   cell,
   areaJobs,
@@ -106,27 +129,7 @@ function LiveCellPreview({
         nowMs={nowMs}
         onFocusJobs={onFocusJobs}
       />
-      {cell.votes && (
-        <div class="vote-table">
-          <span>Checks</span>
-          <span>Yes</span>
-          <span>No</span>
-          <span>Open</span>
-          {(["a", "b"] as const).map((slot) => {
-            const answers = cell.votes?.[slot];
-            if (!answers) return null;
-            const values = Object.values(answers);
-            return (
-              <div class="contents" key={slot}>
-                <span>Slot {slot.toUpperCase()}</span>
-                {[true, false, null].map((value) => (
-                  <span key={String(value)}>{values.filter((v) => v === value).length}</span>
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {cell.votes && <Votes votes={cell.votes} />}
       {cell.clauses && cell.clauses.length > 0 && (
         <div class="space-y-1">
           {cell.clauses.map((cl) => (

@@ -1,7 +1,7 @@
 import { type ComponentChildren, createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { GRADES } from "../../../src/core/grades";
-import { cellSummary, criterionGrid, groupRows } from "./criterionGrid";
+import { cellSummary, criterionGrid, groupRows, subject } from "./criterionGrid";
 import type { ExecutionJob } from "./executionJobs";
 
 export type Panel = "Explorer" | "Improvements" | "Execution";
@@ -71,11 +71,6 @@ interface Tile {
   preview: ComponentChildren;
 }
 
-function subject(id: string) {
-  const name = id.split(".").at(-1) ?? id;
-  return name.replaceAll("-", " ");
-}
-
 function moveInGrid(e: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
   const direction = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
   if (!direction) return;
@@ -131,6 +126,7 @@ function CriterionPicker({
   open: GridActions["open"];
   close: () => void;
 }) {
+  const { inspect, pin } = useWorkspace();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -155,6 +151,8 @@ function CriterionPicker({
           onClick={() => {
             dialog.current?.close();
             close();
+            inspect(t.id);
+            pin(t.id);
             open(t.id);
           }}
         >
@@ -166,7 +164,8 @@ function CriterionPicker({
           </span>
           <span>
             <strong>{subject(t.id)}</strong>
-            <small>{t.question || t.status}</small>
+            <small>{t.status}</small>
+            {t.question && <small>{t.question}</small>}
           </span>
         </button>
       ))}
@@ -189,13 +188,14 @@ function Square({
 }) {
   const { primary: t, partial, provisional } = cellSummary(items);
   if (!t) return null;
-  const active = items.some((item) => ["Scoring", "Static check", "Cross-checking"].includes(item.status));
+  const active = ["Scoring", "Static check", "Cross-checking"].includes(t.status);
+  const pending = items.some((item) => item !== t && item.provisional);
   return (
     <button
       type="button"
-      data-cell={t.id}
+      data-cell={items.length === 1 ? t.id : undefined}
       data-criteria={items.map((item) => item.id).join(" ")}
-      data-grade={t.label}
+      data-grade={items.length === 1 ? t.label : undefined}
       disabled={dimmed}
       onKeyDown={moveInGrid}
       aria-label={[
@@ -205,7 +205,7 @@ function Square({
       ]
         .filter(Boolean)
         .join(", ")}
-      aria-current={selected ? "true" : undefined}
+      aria-current={selected && items.length === 1 ? "true" : undefined}
       aria-haspopup="dialog"
       class={[
         "audit-square",
@@ -227,12 +227,53 @@ function Square({
       >
         {t.label}
         {partial && <sup>*</sup>}
+        {pending && <sup title="Provisional sibling">~</sup>}
       </span>
-      <CheckStrip items={items} />
+      {items.length === 1 && <CheckStrip items={items} />}
     </button>
   );
 }
 
+function SiblingPreviews({
+  items,
+  current,
+  inspect,
+  dimmed,
+}: {
+  items: Tile[];
+  current?: Tile;
+  inspect: GridActions["inspect"];
+  dimmed: boolean;
+}) {
+  const { pin, pinned } = useWorkspace();
+  if (items.length < 2) return null;
+  return (
+    <div class="sibling-targets">
+      {items.map((t) => (
+        <button
+          type="button"
+          key={t.id}
+          data-cell={t.id}
+          data-grade={t.label}
+          disabled={dimmed}
+          aria-current={current?.id === t.id ? "true" : undefined}
+          aria-pressed={pinned === t.id}
+          title={`${subject(t.id)} · ${t.status}`}
+          aria-label={`Pin ${subject(t.id)} · ${t.status}`}
+          onKeyDown={moveInGrid}
+          onMouseEnter={() => inspect(t.id)}
+          onFocus={() => inspect(t.id)}
+          onClick={() => {
+            inspect(t.id);
+            pin(pinned === t.id ? "" : t.id);
+          }}
+        >
+          {t.checks.length ? <CheckStrip items={[t]} /> : t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 function Grid({
   rows,
   angles,
@@ -287,6 +328,12 @@ function Grid({
                         dimmed={!visible.length}
                         inspect={inspect}
                         activate={(t) => (visible.length > 1 ? pick(t.id) : open(t.id))}
+                      />
+                      <SiblingPreviews
+                        items={visible.length ? visible : checks}
+                        current={current}
+                        inspect={inspect}
+                        dimmed={!visible.length}
                       />
                     </td>
                   );
@@ -387,7 +434,8 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
           </small>
         </div>
         <p class="grid-note">
-          Each cell shows the lowest matching grade. * Some criteria are ungraded. Select a cell for evidence.
+          Each cell shows the lowest matching grade. * Some criteria are ungraded. Select a grade for
+          evidence. On grouped cells, select the dots to pin a criterion.
         </p>
         <Grid
           rows={rows}
@@ -410,6 +458,7 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
           <span>C D E · Below B</span>
           <span>? · Ungraded</span>
           <span>Dashed · Provisional</span>
+          <span>~ · Provisional sibling</span>
           <span>Corner · Disagreement</span>
           <span>! · Execution failed</span>
           <span>Faded · Carried or filtered</span>

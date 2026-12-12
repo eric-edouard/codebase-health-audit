@@ -269,3 +269,34 @@ test("one intersection shows its lowest known grade, flagging partial coverage a
     provisional: true,
   });
 });
+
+test("the displayed grade keeps its own state even with pending or failed siblings", () => {
+  const provisional = { label: "A", provisional: true };
+  const settled = { label: "E" };
+  for (const items of [
+    [provisional, settled],
+    [settled, provisional],
+  ]) {
+    expect(cellSummary(items)).toMatchObject({ primary: settled, provisional: false });
+  }
+  expect(cellSummary([provisional, { label: "!" }])).toMatchObject({
+    primary: { label: "!" },
+    provisional: false,
+  });
+});
+
+import { partialUsage } from "../src/core/coverage";
+import { recordedCellState } from "../src/shared/live-progress";
+
+test("timeline and inspector distinguish failed calls from historical unknowns", () => {
+  expect(recordedCellState({ state: "failed", grade: null })).toBe("settled");
+  expect(recordedCellState({ state: "failed" })).toBe("failed");
+});
+test("missing usage is unknown except for reused calls", () => {
+  const calls = [{ type: "scorer.done", ok: true, key: "app:a" }] as unknown as Parameters<
+    typeof partialUsage
+  >[0];
+  expect(partialUsage(calls)).toBe(true);
+  expect(auditCoverage([], calls, 0, [], 0, false).unknownUsage).toBe(true);
+  expect(partialUsage(calls.map((e) => ({ ...e, reused: true })))).toBe(false);
+});

@@ -401,7 +401,8 @@
 }
 .vote-table {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(42px, auto));
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(42px, auto));
   gap: 6px;
   border-bottom: 1px solid var(--rule);
   padding: 6px 0;
@@ -588,4 +589,22 @@
   .live-shimmer::after {
     display: none;
   }
+}
+.sibling-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.sibling-targets button {
+  flex: 1 1 12px;
+  min-width: 0;
+  padding: 4px 0;
+  border-bottom: 2px solid var(--rule);
+  font-size: 11px;
+}
+.sibling-targets button:is(:hover, :focus-visible, [aria-current="true"]) {
+  border-color: var(--accent);
+}
+.sibling-targets button:disabled {
+  opacity: 0.35;
 }

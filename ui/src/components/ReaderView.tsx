@@ -8,7 +8,7 @@ import { clauseLabel, clauseTextClass, gradeBadgeClass } from "../styles";
 import { BroadReadSection } from "./BroadReadSection";
 import { CellModal } from "./CellModal";
 import { coverage, missingReason } from "./coverage";
-import { groupRows } from "./criterionGrid";
+import { groupRows, subject } from "./criterionGrid";
 import { Explorer, type Panel, Panels, useWorkspace } from "./Explorer";
 import { Progress } from "./LiveHeader";
 import { Execution } from "./LiveRunView";
@@ -90,9 +90,12 @@ function ReaderCellPreview({ c, models }: { c: MergedCriterion; models?: StoredS
   );
 }
 
+function freshness(c: { stale?: boolean; trend?: string }) {
+  return c.stale ? "Stale" : c.trend === "carried" ? "Carried" : "Fresh";
+}
 function actionTitle(p: FixPacket) {
-  const subject = p.criteria[0]?.split(".").at(-1)?.replaceAll("-", " ") ?? p.area;
-  return `Fix ${subject}${p.criteria.length > 1 ? ` and ${p.criteria.length - 1} related checks` : ""}`;
+  const name = p.criteria[0] ? subject(p.criteria[0]) : p.area;
+  return `Fix ${name}${p.criteria.length > 1 ? ` and ${p.criteria.length - 1} related checks` : ""}`;
 }
 
 function FixBatchesSection({
@@ -340,7 +343,7 @@ function SavedExplorer({
         label: c.grade ?? "?",
         checks: Object.entries(c.checks).map(([id, result]) => ({ id, status: clauseLabel(result) })),
         status: [
-          c.stale ? "Stale" : c.trend === "carried" ? "Carried" : "Fresh",
+          freshness(c),
           c.grade ?? "Ungraded",
           c.single ? "Single-source grade" : "",
           c.disputed ? "Disputed" : "",
@@ -539,12 +542,7 @@ function checkRow(c: MergedCriterion, comparison?: RunComparison) {
       : comparison
         ? "No reported change"
         : "No comparison";
-  const values = [
-    c.grade ?? "Missing",
-    c.area,
-    change,
-    c.stale ? "Stale" : c.trend === "carried" ? "Carried" : "Fresh",
-  ];
+  const values = [c.grade ?? "Missing", c.area, change, freshness(c)];
   return { c, values, delta, rank: regression ? 0 : gradeRank(c.grade) };
 }
 function Checks({

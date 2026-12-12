@@ -3,6 +3,7 @@ import {
   isAreaScoringDone,
   type JobLive,
   type LiveModels,
+  recordedCellState,
   splitModelId,
 } from "../../../src/shared/live-progress";
 import type { AuditEvent } from "../../../src/shared/types";
@@ -301,7 +302,8 @@ export function EvidenceTimeline({ events, id }: { events: AuditEvent[]; id: str
           (e, i) =>
             e.type === "cell.state" && (
               <li key={e.at + i}>
-                <time>{new Date(e.at).toLocaleTimeString()}</time> · {e.state}
+                <time>{new Date(e.at).toLocaleTimeString()}</time> ·{" "}
+                {recordedCellState(e) === "settled" && e.grade === null ? "Ungraded" : e.state}
                 {e.grade ? ` · ${e.grade}` : e.provisionalGrade && ` provisional ${e.provisionalGrade}`}
                 {e.detail && <p>{e.detail}</p>}
                 {e.clauses?.map((c) => (

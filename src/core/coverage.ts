@@ -30,6 +30,18 @@ export const CoverageSchema = z.object({
 });
 export type Coverage = z.infer<typeof CoverageSchema>;
 
+export function isCall(e: AuditEvent) {
+  return e.type === "broad.done" || e.type === "scorer.done" || e.type === "checker.done";
+}
+
+export function partialUsage(events: readonly AuditEvent[]) {
+  return events.some(
+    (e) =>
+      isCall(e) &&
+      !("reused" in e && e.reused) &&
+      (!e.usage || e.usage.incomplete || (e.ok === false && !e.usage.inputTokens && !e.usage.outputTokens)),
+  );
+}
 export function auditCoverage(
   criteria: readonly (Observation & { trend?: string; gaps?: Record<string, string>; counted?: boolean })[],
   events: readonly AuditEvent[],
@@ -63,11 +75,6 @@ export function auditCoverage(
   );
   const result = events.find((e) => e.type === "broad.done");
   const broad = !requested ? "off" : !result ? "missing" : result.ok ? "available" : "failed";
-  const unknownUsage = events.some(
-    (e) =>
-      (e.type === "scorer.done" || e.type === "checker.done" || e.type === "broad.done") &&
-      (e.usage?.incomplete || (e.ok === false && !e.usage?.inputTokens && !e.usage?.outputTokens)),
-  );
   return {
     decisions,
     total: criteria.length,
@@ -75,7 +82,7 @@ export function auditCoverage(
     failedSlots,
     unruled,
     broad,
-    unknownUsage,
+    unknownUsage: partialUsage(events),
     excluded,
     implicitModes,
     incomplete:

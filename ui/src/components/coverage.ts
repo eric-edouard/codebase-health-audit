@@ -1,20 +1,13 @@
-import { auditCoverage, type Coverage, decisionSummary } from "../../../src/core/coverage";
+import {
+  auditCoverage,
+  type Coverage,
+  decisionSummary,
+  isCall,
+  partialUsage,
+} from "../../../src/core/coverage";
 import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
 import type { AuditEvent, RunDetail } from "../../../src/shared/types";
 
-type Call = Extract<AuditEvent, { type: "checker.done" | "broad.done" | "scorer.done" }>;
-function isCall(e: AuditEvent): e is Call {
-  return e.type === "broad.done" || e.type === "scorer.done" || e.type === "checker.done";
-}
-
-export function partialUsage(events: AuditEvent[]) {
-  return events.some(
-    (e) =>
-      isCall(e) &&
-      !("reused" in e && e.reused) &&
-      (!e.usage || e.usage.incomplete || (e.ok === false && !e.usage.inputTokens && !e.usage.outputTokens)),
-  );
-}
 function broadStatus({ scoreboard, events = [], broadMeta, broadRead }: RunDetail) {
   const inherited = broadMeta?.carriedFromRunId;
   const model = events.find((e) => e.type === "run.started")?.models ?? scoreboard?.models;
