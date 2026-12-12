@@ -186,10 +186,18 @@ function gapReasons(input: MergeCriterionInput, merged: SlotResult["answers"]) {
     if (merged[ch.id] !== null) continue;
     if (ch.staticRule) gaps[ch.id] = "Static tool unavailable";
     else if (ch.measured) gaps[ch.id] = "Measurement unavailable";
-    else if (ch.id in input.staticAnswers) gaps[ch.id] = "Complete scope exceeds prompt budget";
-    else if (input.rawA?.checks[ch.id] != null && input.rawB?.checks[ch.id] != null)
-      gaps[ch.id] = "Scorers disagree";
-    else gaps[ch.id] = "Insufficient evidence";
+    else if (ch.inventory) gaps[ch.id] = "Missing file inventory";
+    else if (ch.id in input.staticAnswers)
+      gaps[ch.id] = ch.sources
+        ? "Required sources missing or over budget"
+        : "Complete scope exceeds prompt budget";
+    else gaps[ch.id] = unresolved(input, ch.id);
   }
   return gaps;
+}
+
+function unresolved(input: MergeCriterionInput, id: string) {
+  return input.rawA?.checks[id] != null && input.rawB?.checks[id] != null
+    ? "Scorers disagree"
+    : "Insufficient evidence";
 }

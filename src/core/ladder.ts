@@ -88,6 +88,8 @@ export function criterionHash(criterion: Criterion): string {
           grade: c.grade,
           ask: c.ask,
           mode: c.mode,
+          sources: c.sources,
+          inventory: c.inventory,
           measured: c.measured,
           staticRule: c.staticRule,
         }))

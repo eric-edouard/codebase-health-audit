@@ -118,12 +118,17 @@ function references(file: string, text: string, gaps: string[]) {
   return refs;
 }
 
+interface PackageRoot {
+  dir: string;
+  exports: unknown;
+}
 async function workspaceRoots(repoDir: string, trackedFiles: readonly string[], gaps: string[]) {
-  const roots = new Map<string, string | null>();
+  const roots = new Map<string, PackageRoot | null>();
   for (const file of trackedFiles.filter((f) => /(^|\/)package\.json$/.test(f))) {
     try {
-      const { name } = JSON.parse(await readFile(join(repoDir, file), "utf8"));
-      if (typeof name === "string" && name) roots.set(name, roots.has(name) ? null : dirname(file));
+      const { name, exports } = JSON.parse(await readFile(join(repoDir, file), "utf8"));
+      if (typeof name === "string" && name)
+        roots.set(name, roots.has(name) ? null : { dir: dirname(file), exports });
     } catch {
       gaps.push(`${file} invalid manifest`);
     }
@@ -132,7 +137,12 @@ async function workspaceRoots(repoDir: string, trackedFiles: readonly string[], 
 }
 
 // Only direct, literal relative and package subpath imports. No absence proof for arbitrary aliases.
-function resolveImport(file: string, spec: string, files: Set<string>, roots: Map<string, string | null>) {
+function resolveImport(
+  file: string,
+  spec: string,
+  files: Set<string>,
+  roots: Map<string, PackageRoot | null>,
+) {
   if (file.endsWith(".py")) return resolvePythonTarget(file, spec, files);
   if (spec.startsWith(".")) return resolveRelativeTarget(file, spec, files);
   const name = spec
@@ -141,8 +151,26 @@ function resolveImport(file: string, spec: string, files: Set<string>, roots: Ma
     .join("/");
   if (!roots.has(name)) return undefined;
   const root = roots.get(name);
-  if (!root || spec === name) return null;
-  return resolveRelativeTarget("index.ts", join(root, spec.slice(name.length + 1)), files);
+  if (!root) return null;
+  const key = `.${spec.slice(name.length)}`;
+  if (root.exports !== undefined) return exportedTarget(root, key, files);
+  if (key === ".") return null;
+  return resolveRelativeTarget("index.ts", join(root.dir, key), files);
+}
+
+// Never fall back to the filesystem when a package restricts its surface.
+// Wildcards, arrays and conditions need the actual runtime resolver.
+function exportedTarget(root: PackageRoot, key: string, files: Set<string>) {
+  const table = root.exports;
+  const target =
+    table && typeof table === "object" && Object.hasOwn(table, key)
+      ? (table as Record<string, unknown>)[key]
+      : key === "."
+        ? table
+        : null;
+  if (typeof target !== "string" || !target.startsWith("./") || target.split("/").includes("..")) return null;
+  const path = join(root.dir, target);
+  return files.has(path) ? path : null;
 }
 
 export async function extractImportEdges(
@@ -157,14 +185,16 @@ export async function extractImportEdges(
     if (!/\.(?:[mc]?[jt]sx?|py)$/.test(file)) continue;
     try {
       const refs = references(file, await readFile(join(repoDir, file), "utf8"), gaps);
-      const seen = new Set<string>();
+      const seen = new Map<string, GraphEdge>();
       for (const { spec, kind, line } of refs) {
         const to = resolveImport(file, spec, files, roots);
         if (to === null) gaps.push(`${file}:${line} unresolved ${spec}`);
-        if (!to || to === file || seen.has(to)) continue;
-        edges.push({ from: file, to, kind, line, test: testFile.test(file) });
-        seen.add(to);
+        if (!to || to === file) continue;
+        const prior = seen.get(to);
+        if (!prior || prior.kind === "type")
+          seen.set(to, { from: file, to, kind, line, test: testFile.test(file) });
       }
+      edges.push(...seen.values());
     } catch {
       gaps.push(`${file} unreadable or unsupported syntax`);
     }

@@ -16,7 +16,7 @@ export function validateEvidence(
     const matches = score.grades.filter((g) => g.id === c.id);
     const g = matches[0];
     if (!g || matches.length !== 1) continue;
-    const rows = g.rows.filter(valid);
+    const rows = g.rows.filter((r) => valid(r) && (!r.clause || c.checks?.some((ch) => ch.id === r.clause)));
     const checks: Grade["checks"] = Object.create(null);
     for (const ch of c.checks ?? []) {
       const v = g.checks[ch.id] ?? null;
@@ -36,16 +36,22 @@ export function validateEvidence(
 }
 
 // Missing chunks count as unknown. One counterexample disproves all, one witness proves any.
-export function combineEvidence(c: Criterion, parts: (Grade | undefined)[]): Grade | undefined {
+export function combineEvidence(
+  c: Criterion,
+  parts: (Grade | undefined)[],
+  assignments?: Criterion[],
+): Grade | undefined {
   const present = parts.filter((p): p is Grade => !!p);
   const first = present[0];
   if (!first) return;
   const checks: Grade["checks"] = Object.create(null);
   for (const ch of c.checks ?? []) {
-    const values = parts.map((p) => p?.checks[ch.id] ?? null);
+    const values = parts.flatMap((p, i) =>
+      !assignments || assignments[i]?.checks?.some((x) => x.id === ch.id) ? [p?.checks[ch.id] ?? null] : [],
+    );
     const decisive = checkMode(ch) === "any";
     if (checkMode(ch) === "global") {
-      if (parts.length !== 1) throw new Error("Global checks require one complete assignment");
+      if (values.length !== 1) throw new Error("Global checks require one complete assignment");
       checks[ch.id] = values[0] ?? null;
       continue;
     }

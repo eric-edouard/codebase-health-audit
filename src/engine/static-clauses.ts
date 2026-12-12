@@ -1,6 +1,6 @@
 import { GRADES, type Grade } from "../core/grades";
 import type { MeasuredOutcome } from "../core/merge";
-import type { HealthMap, ProbeEvidence, StaticDossier } from "../core/schemas";
+import type { ClauseCheck, HealthMap, ProbeEvidence, StaticDossier } from "../core/schemas";
 import { matchesAnyGlob } from "../core/scope";
 import { runCommand, runPool } from "../static/exec";
 import type { EventLog } from "./events";
@@ -20,10 +20,17 @@ function staticToolForRule(rule: string): string | null {
   return null;
 }
 
+function directoryCount(rule: NonNullable<ClauseCheck["inventory"]>, tracked?: readonly string[]) {
+  if (!tracked?.length) return null;
+  const found = new Set(rule.directories.filter((dir) => tracked.some((f) => f.startsWith(`${dir}/`))));
+  return found.size >= rule.minimum;
+}
+
 /** Deterministically evaluate any clause tied to a staticRule against the static dossier. */
 export function evaluateStaticClauses(
   map: HealthMap,
   staticDossier: StaticDossier,
+  tracked?: readonly string[],
 ): Record<string, Record<string, boolean | null>> {
   const scopeByArea = new Map(map.areas.map((a) => [a.key, a.scope]));
   const doneTools = new Set(staticDossier.tools.filter((t) => t.status === "done").map((t) => t.tool));
@@ -39,20 +46,12 @@ export function evaluateStaticClauses(
 
     const answers: Record<string, boolean | null> = {};
     for (const check of checks) {
-      if (!check.staticRule) continue;
-      const rule = check.staticRule;
-      const expectedTool = staticToolForRule(rule);
-      if (!expectedTool || !doneTools.has(expectedTool)) {
-        answers[check.id] = null;
+      if (check.inventory) {
+        answers[check.id] = directoryCount(check.inventory, tracked);
         continue;
       }
-      const hit = areaFindings.some(
-        (f) =>
-          (!criterion.scope || matchesAnyGlob(f.file, criterion.scope)) &&
-          f.tool === expectedTool &&
-          (f.rule === rule || f.tool === rule),
-      );
-      answers[check.id] = !hit;
+      if (!check.staticRule) continue;
+      answers[check.id] = staticAnswer(check.staticRule, criterion.scope, areaFindings, doneTools);
     }
     if (Object.keys(answers).length > 0) result[criterion.id] = answers;
   }
@@ -131,6 +130,7 @@ export async function evaluateMeasuredCriteria(
     if (trustedProbes) recordProbes(c, results, probes);
     const m = c.measured;
     if (!m || c.checks) continue;
+    if (m.verify && !passed(results.get(m.verify))) continue;
     const r = results.get(m.command);
     if (r?.exitCode !== 0 || r.timedOut) continue;
     const last = r.stdout.trim().split("\n").at(-1);
@@ -142,37 +142,56 @@ export async function evaluateMeasuredCriteria(
   return evidence;
 }
 
+type CommandResult = Awaited<ReturnType<typeof runCommand>>;
+type Probe = NonNullable<ClauseCheck["probe"]>;
+function probeCommands(probe: Probe) {
+  return "commands" in probe ? probe.commands : [probe];
+}
+function passed(result?: CommandResult) {
+  return result?.exitCode === 0 && !result.timedOut;
+}
+
 function recordProbes(
   c: HealthMap["criteria"][number],
-  results: Map<string, Awaited<ReturnType<typeof runCommand>>>,
+  results: Map<string, CommandResult>,
   probes: ProbeEvidence,
 ) {
   for (const ch of c.checks ?? []) {
     if (!ch.probe) continue;
-    const r = results.get(ch.probe.command);
-    if (!r) continue;
-    // Diagnostics are hints. Do not send raw command text, logs or private paths.
-    const locations = [
-      ...new Set(`${r.stdout}\n${r.stderr}`.match(/^[a-zA-Z0-9_@.-][a-zA-Z0-9_@./-]*:\d+(?=:)/gm) ?? []),
-    ];
+    const runs = probeCommands(ch.probe).map(({ command }) => results.get(command));
+    const locations = new Set<string>();
+    for (const r of runs) {
+      if (!r) continue;
+      // Only diagnostic locations may leave the local run. Never embed command output.
+      for (const line of `${r.stdout}\n${r.stderr}`.match(/^[a-zA-Z0-9_@.-][a-zA-Z0-9_@./-]*:\d+(?=:)/gm) ??
+        [])
+        locations.add(line);
+    }
     probes[`${c.id}|${ch.id}`] = {
-      status: r.timedOut ? "timeout" : r.exitCode === 0 ? "exited zero" : "failed",
-      locations: locations.slice(0, 10),
+      status: runs.some((r) => r?.timedOut) ? "timeout" : runs.every(passed) ? "exited zero" : "failed",
+      locations: [...locations].slice(0, 10),
     };
   }
 }
 type Answers = Record<string, boolean | null>;
+function commandId(id: string) {
+  return /^[a-zA-Z0-9_.:-]{1,100}$/.test(id) ? id : "Measurement";
+}
 function measurementCommands(map: HealthMap, trustedProbes: boolean) {
   const commands = new Map<string, { ms: number; name: string }>();
   const add = (command: string, ms: number, id: string) => {
     const previous = commands.get(command);
-    const name = /^[a-zA-Z0-9_.:-]{1,100}$/.test(id) ? id : "Measurement";
+    const name = commandId(id);
     commands.set(command, { ms: Math.max(ms, previous?.ms ?? 0), name: previous?.name ?? name });
   };
   for (const c of map.criteria) {
-    if (c.measured && !c.checks) add(c.measured.command, 30000, c.id);
+    addNumeric(c, add);
+
     for (const ch of c.checks ?? []) {
-      if (trustedProbes && ch.probe) add(ch.probe.command, 60000, `${c.id}:${ch.id}`);
+      if (trustedProbes && ch.probe)
+        probeCommands(ch.probe).forEach(({ command, slow }) => {
+          add(command, slow ? 600000 : 60000, `${c.id}:${ch.id}`);
+        });
       if (ch.measured) {
         const { command, slow } = ch.measured;
         add(command, slow ? 600000 : 10000, `${c.id}:${ch.id}`);
@@ -206,4 +225,31 @@ function reserveGates(map: HealthMap, answers: Record<string, Answers>, probes: 
       }
       if (ch.probe) probes[`${c.id}|${ch.id}`] = { status: "unavailable", locations: [] };
     }
+}
+
+function staticAnswer(
+  rule: string,
+  scope: string[] | undefined,
+  areaFindings: StaticDossier["findings"],
+  doneTools: Set<StaticDossier["tools"][number]["tool"]>,
+) {
+  const expectedTool = staticToolForRule(rule);
+  if (!expectedTool || !doneTools.has(expectedTool)) {
+    return null;
+  }
+  const hit = areaFindings.some(
+    (f) =>
+      (!scope || matchesAnyGlob(f.file, scope)) &&
+      f.tool === expectedTool &&
+      (f.rule === rule || f.tool === rule),
+  );
+  return !hit;
+}
+function addNumeric(
+  c: HealthMap["criteria"][number],
+  add: (command: string, ms: number, id: string) => void,
+) {
+  if (!c.measured || c.checks) return;
+  add(c.measured.command, 30000, c.id);
+  if (c.measured.verify) add(c.measured.verify, 60000, `${c.id}:verify`);
 }

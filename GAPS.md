@@ -2,6 +2,14 @@
 
 The engine can reject weak evidence and avoid work that cannot produce a ruling. A higher score or lower bill still requires independent validation.
 
+## Offline planning checkpoint
+
+On the pinned 209-criterion fixture, a 150,000-token budget routed 625 distinct questions to 108 packets per scorer, answered 12 mechanically and left 295 blocked across 141 criteria. Six standalone counters also returned values. Five new directory checks and six joint source reviews explain the change from 306 blocked questions. These are routing results. No additional letter grades have been demonstrated.
+
+Replaying the same static findings raised approximate first-pass input per scorer from 13.31M to 13.47M. A wider 204,000-token budget still blocked 295 questions. Keep full scoring on hold. Inspect the first blocked tier per criterion and verify complete evidence on both passing and failing examples before expanding the map. The planner cannot prove the selected owners are exhaustive, that a verifier covers the intended property, or that a model will use the evidence correctly.
+
+The independent TypeScript and Bun comparison matched 14,086 unique pairs on this snapshot. Conditional exports, wildcard aliases, computed imports and native resolution remain gaps. Runtime summaries omit test and type-only edges. Dependency invalidation retains both.
+
 ## What remains
 
 | Gap | Evidence and impact | Next check |

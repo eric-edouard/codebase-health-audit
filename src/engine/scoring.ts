@@ -120,7 +120,9 @@ function reduceJobs(jobs: ScorerJob[], slot: "a" | "b"): ScoredSlotData {
       c.id,
       relevant.map((j, i) => ({ chunk: j.task.chunkId, answers: parts[i]?.checks ?? {} })),
     );
-    const grade = combineEvidence(c, parts);
+    const assignments = relevant.flatMap((j) => j.task.criteria.filter((x) => x.id === c.id));
+    const checks = [...new Map(assignments.flatMap((x) => x.checks ?? []).map((ch) => [ch.id, ch])).values()];
+    const grade = combineEvidence({ ...c, checks }, parts, assignments);
     if (grade) byCriterion.set(c.id, grade);
   }
   return {

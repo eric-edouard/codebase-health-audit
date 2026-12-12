@@ -34,6 +34,10 @@ bun run src/cli/index.ts audit /path/to/repo --areas core --angles scale,securit
 # Static-only fast check (0 LLM tokens)
 bun run src/cli/index.ts audit /path/to/repo --static-only
 
+# Check a supplied map against HEAD without scoring, publishing or changing audit history.
+# Review setup and measurement commands first. Keep embedded source files private.
+bun run src/cli/index.ts plan /path/to/repo --out /private/path --tokens 150000
+
 # Wait for the next UI/background run to finish and print its JSON report paths
 bun run src/cli/index.ts wait /path/to/repo
 ```

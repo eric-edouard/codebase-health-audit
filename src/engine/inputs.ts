@@ -6,6 +6,7 @@ import { testFile } from "../core/quotes";
 import type { HealthMap, StaticDossier } from "../core/schemas";
 import { matchesAnyGlob } from "../core/scope";
 import type { SelectedModel } from "../discovery/tiers";
+import { configurationHash } from "../git/snapshot";
 import type { GraphEdge } from "../graph/digest";
 import { runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
@@ -45,6 +46,27 @@ export function selectScope(map: HealthMap, tracked: readonly string[]) {
   };
 }
 
+// Explicit joint reviews can cross area boundaries, never repository exclusions.
+// Every pattern must contribute. Share identical file sets across checks.
+function sourceBundles(map: HealthMap, tracked: readonly string[], included: ReadonlyMap<string, string>) {
+  const groups = new Map<string, string[]>();
+  const bundles = new Map<string, string[]>();
+  for (const c of map.criteria)
+    for (const ch of c.checks ?? []) {
+      if (!ch.sources) continue;
+      const key = JSON.stringify(ch.sources);
+      let files = groups.get(key);
+      if (!files) {
+        const sets = ch.sources.map((pattern) => tracked.filter((f) => matchesAnyGlob(f, [pattern])));
+        const matches = [...new Set(sets.flat())];
+        files = sets.every((s) => s.length) && matches.every((f) => included.has(f)) ? matches.sort() : [];
+        groups.set(key, files);
+      }
+      bundles.set(`${c.id}|${ch.id}`, files);
+    }
+  return bundles;
+}
+
 // Imports outside a prompt can change the meaning of a call without changing its text.
 export async function indexInputs(
   src: string,
@@ -54,6 +76,7 @@ export async function indexInputs(
   dossier: StaticDossier,
   sha: string,
   selected = selectScope(map, tracked).scopes,
+  allTracked: readonly string[] = tracked,
 ) {
   const hashes = new Map(
     await runPool(
@@ -68,7 +91,8 @@ export async function indexInputs(
         ] as const,
     ),
   );
-  const closure = dependencyDigest(edges, hashes);
+  const bundles = sourceBundles(map, allTracked, hashes);
+  const closure = dependencyDigest(edges, hashes, await configurationHash(src, allTracked));
   const scopes = new Map<string, string[]>();
   const inputs: Record<string, string> = Object.create(null);
   for (const area of map.areas) {
@@ -84,7 +108,7 @@ export async function indexInputs(
       const workspace = area.key === WORKSPACE_AREA;
       const findings = dossier.findings.filter((f) => workspace || files.has(f.file));
       const common = digest([
-        "evidence-v3",
+        "evidence-v4",
         map.setup,
         area.scope,
         map.exclude,
@@ -95,29 +119,27 @@ export async function indexInputs(
       ]);
       criteria.forEach((c) => {
         scopes.set(c.id, paths);
-        const measured = c.measured || c.checks?.some((ch) => ch.measured || ch.probe);
+        const measured = c.measured || c.checks?.some((ch) => ch.measured || ch.probe || ch.inventory);
         inputs[c.id] = digest([
           criterionHash(c),
           common,
+          c.checks
+            ?.filter((ch) => ch.sources)
+            .map((ch) => {
+              const bundle = bundles.get(`${c.id}|${ch.id}`) ?? [];
+              const assigned = new Set(bundle);
+              return [closure(bundle), dossier.findings.filter((f) => assigned.has(f.file))];
+            }),
           c.checks?.map((ch) => ch.probe),
           measured ? [map.setup, sha] : null,
         ]);
       });
     }
   }
-  return { scopes, inputs, closure };
+  return { scopes, inputs, closure, bundles };
 }
 
-function dependencyDigest(edges: readonly GraphEdge[], hashes: Map<string, string>) {
-  const config = digest(
-    [...hashes]
-      .filter(([f]) =>
-        /(^|\/)(package\.json|tsconfig[^/]*\.json|[^/]+\.lockb?|pnpm-lock\.yaml|package-lock\.json|biome\.jsonc?)$/.test(
-          f,
-        ),
-      )
-      .sort(),
-  );
+function dependencyDigest(edges: readonly GraphEdge[], hashes: Map<string, string>, config: string) {
   const deps = Map.groupBy(edges, (e) => e.from);
   function closure(files: readonly string[]) {
     const seen = new Set(files);

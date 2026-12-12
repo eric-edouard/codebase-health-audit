@@ -117,6 +117,7 @@ export function summarizeGraph(
   edges: readonly GraphEdge[],
   areaOf: (file: string) => string | null,
 ): GraphSummary {
+  edges = edges.filter((e) => !e.test && e.kind !== "type");
   const callersByFile: Record<string, string[]> = {};
   const cross = new Map<string, GraphEdge[]>();
 

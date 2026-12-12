@@ -27,6 +27,7 @@ export type SlotResult = z.infer<typeof SlotResultSchema>;
 
 const MeasuredResultSchema = z.object({
   value: z.number(),
+  verify: z.string().optional(),
   command: z.string().min(1),
   max: z.record(GradeSchema, z.number()),
 });

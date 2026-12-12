@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { lstat, readFile, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -66,6 +67,29 @@ export function filterSourceFiles(files: readonly string[]): string[] {
   return files.filter((f) => !isExcludedAsset(f));
 }
 
+// Configuration can change resolution even when excluded from model input.
+export async function configurationHash(repo: string, tracked: readonly string[]) {
+  const hash = createHash("sha256");
+  for (const path of tracked
+    .filter((f) =>
+      /(^|\/)(package\.json|tsconfig[^/]*\.json|[^/]+\.lockb?|pnpm-lock\.yaml|package-lock\.json|biome\.jsonc?)$/.test(
+        f,
+      ),
+    )
+    .sort()) {
+    const file = join(repo, path);
+    if (!(await lstat(file)).isFile()) continue;
+    hash.update(
+      JSON.stringify([
+        path,
+        createHash("sha256")
+          .update(await readFile(file))
+          .digest("hex"),
+      ]),
+    );
+  }
+  return hash.digest("hex");
+}
 // Extensionless fixtures and symlinks must not leak bytes outside the snapshot into prompts.
 export async function snapshotSources(repo: string, tracked: string[]) {
   const files: string[] = [],
