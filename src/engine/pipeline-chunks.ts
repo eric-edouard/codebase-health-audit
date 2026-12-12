@@ -9,7 +9,7 @@ import { packForceFedPrompt } from "../llm/prompt-packer";
 import { runStaticEngine } from "../static/tools";
 import { buildWorkspaceSummary } from "../static/workspace-tree";
 import type { EventLog } from "./events";
-import { groupBy, type indexInputs } from "./inputs";
+import type { indexInputs } from "./inputs";
 import type { AreaChunkTask } from "./scoring";
 import { WORKSPACE_AREA } from "./workspace-area";
 
@@ -63,7 +63,7 @@ export async function prepareAreaChunks(
     const criteria = map.criteria.filter(
       (c) => c.area === area.key && c.checks?.some((ch) => !Object.hasOwn(opts.answers[c.id] ?? {}, ch.id)),
     );
-    const groups = groupBy(criteria, (c) => index.scopes.get(c.id));
+    const groups = Map.groupBy(criteria, (c) => index.scopes.get(c.id));
     const chunks: { id: string; fileCount: number; tokens: number }[] = [];
     const packGroup = async (paths: string[], group: HealthMap["criteria"]) => {
       const sized = await Promise.all(

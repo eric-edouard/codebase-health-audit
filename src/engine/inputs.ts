@@ -9,16 +9,6 @@ import type { GraphEdge } from "../graph/digest";
 import { runPool } from "../static/exec";
 import { WORKSPACE_AREA } from "./workspace-area";
 
-export function groupBy<T, K>(items: T[], key: (item: T) => K) {
-  const groups = new Map<K, T[]>();
-  for (const item of items) {
-    const k = key(item);
-    const list = groups.get(k) ?? [];
-    list.push(item);
-    groups.set(k, list);
-  }
-  return groups;
-}
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 // Imports outside a prompt can change the meaning of a call without changing its text.
@@ -49,7 +39,7 @@ export async function indexInputs(
   const testFile = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
   for (const area of map.areas) {
     const areaFiles = tracked.filter((f) => matchesAnyGlob(f, area.scope));
-    const groups = groupBy(
+    const groups = Map.groupBy(
       map.criteria.filter((c) => c.area === area.key),
       (c) => JSON.stringify(c.scope ?? []),
     );
@@ -85,15 +75,10 @@ export async function indexInputs(
 }
 
 function dependencyDigest(edges: readonly GraphEdge[], hashes: Map<string, string>) {
-  const deps = new Map<string, string[]>();
-  for (const { from, to } of edges) {
-    const list = deps.get(from) ?? [];
-    list.push(to);
-    deps.set(from, list);
-  }
+  const deps = Map.groupBy(edges, (e) => e.from);
   function closure(files: readonly string[]) {
     const seen = new Set(files);
-    for (const f of seen) for (const to of deps.get(f) ?? []) seen.add(to);
+    for (const f of seen) for (const { to } of deps.get(f) ?? []) seen.add(to);
     return digest([...seen].sort().map((f) => [f, hashes.get(f)]));
   }
   return closure;

@@ -75,12 +75,15 @@ export async function packForceFedPrompt(opts: {
     : opts.staticFindings.filter((f) => fileSet.has(f.file));
 
   const areaKey = opts.criteria[0]?.area ?? opts.chunkId.split("#")[0] ?? opts.chunkId;
-  const sections: string[] = [
+  // The stable source prefix goes before the angle-specific rubric and findings, for provider caching.
+  const head = [
     "# Codebase Health Audit",
     "Use only embedded files. No tools. Return each criterion and every check, using null for insufficient evidence. For all, true requires checking every relevant file here. For any, true requires a matching fine row with clause and verbatim text. For global, provide matching fine or problem rows with clause and text for cross-chunk verification. Never infer existence from silence. Every false needs a matching problem row and verbatim text. Use [] for empty defects and cuts.",
     "",
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
     formatOutputTemplate(areaKey),
+  ];
+  const tail = [
     `Chunk: ${opts.chunkId}`,
     "",
     "## Criteria to score",
@@ -98,7 +101,7 @@ export async function packForceFedPrompt(opts: {
 
   if (opts.extraContext?.trim()) {
     const maxExtraChars = Math.min(24_000, Math.max(2_000, Math.floor(maxTokens * 0.25) * 4));
-    sections.push(
+    tail.push(
       "",
       opts.extraContext.trim().slice(0, maxExtraChars),
       opts.extraContext.length > maxExtraChars ? "[workspace summary sampled]" : "",
@@ -106,7 +109,7 @@ export async function packForceFedPrompt(opts: {
   }
 
   if (relevantStatic.length > 0) {
-    sections.push(
+    tail.push(
       "",
       "## Static Engine Findings (already detected deterministically — use as X-ray pointers)",
       `Showing up to 100 of ${relevantStatic.length} findings`,
@@ -114,26 +117,20 @@ export async function packForceFedPrompt(opts: {
     );
   }
 
-  sections.push("", "## Embedded Source Files");
-  let usedChars = sections.join("\n").length;
+  const sources = ["", "## Embedded Source Files"];
+  let usedChars = [...head, ...sources, ...tail].join("\n").length;
   let included = 0;
 
   for (const rel of opts.files) {
     const content = await readFile(join(opts.repoDir, rel), "utf8");
     const block = `\n### FILE: ${rel}\n\`\`\`\n${content}\n\`\`\``;
     if (usedChars + 1 + block.length > maxChars && included > 0) break;
-    sections.push(block);
+    sources.push(block);
     usedChars += 1 + block.length;
     included++;
   }
 
-  // Put the stable source prefix before angle-specific rubric and findings.
-  const sourceStart = sections.indexOf("## Embedded Source Files");
-  const prompt = [
-    ...sections.slice(0, 5),
-    ...sections.slice(sourceStart),
-    ...sections.slice(5, sourceStart),
-  ].join("\n");
+  const prompt = [...head, ...sources, ...tail].join("\n");
   return {
     chunkId: opts.chunkId,
     fileCount: included,
