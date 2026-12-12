@@ -1,3 +1,4 @@
+import { auditCoverage } from "../../../src/core/coverage";
 import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
 import type { AuditEvent, RunDetail } from "../../../src/shared/types";
 
@@ -45,7 +46,13 @@ function checkerSummary(events: AuditEvent[]) {
 
 export function coverage(detail: RunDetail) {
   const { scoreboard, events = [] } = detail;
-  const missing = scoreboard?.criteria.filter((c) => c.grade === null).length;
+  const done = events.find((e) => e.type === "run.done");
+  const checker = checkerSummary(events);
+  const { broad, missingBroad } = broadStatus(detail);
+  const summary =
+    scoreboard?.coverage ??
+    done?.coverage ??
+    auditCoverage(scoreboard?.criteria ?? [], events, done?.unruled ?? checker.unruled, [], 0, missingBroad);
   const calls = events.filter(failedCall);
   const failures = calls.map(
     (e) => `${e.type === "broad.done" ? "Broad Read" : e.key} failed${e.error ? ` · ${e.error}` : ""}`,
@@ -53,30 +60,20 @@ export function coverage(detail: RunDetail) {
   const error = events.find((e) => e.type === "run.failed");
   if (error) failures.push(error.error);
   const unknownUsage =
-    !!scoreboard?.coverage?.unknownUsage ||
+    summary.unknownUsage ||
     !!scoreboard?.usage?.total.incomplete ||
     calls.some(
       ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
     );
-  const { broad, missingBroad } = broadStatus(detail);
-  const checker = checkerSummary(events);
-  const unresolved = events.find((e) => e.type === "run.done")?.unruled;
   return {
-    missing,
-    excluded: scoreboard?.coverage?.excluded ?? [],
+    missing: summary.ungraded,
+    excluded: summary.excluded,
     failures,
     unknownUsage,
     broad,
     checker,
-    unresolved,
-    incomplete:
-      !!scoreboard?.coverage?.incomplete ||
-      !scoreboard ||
-      !!missing ||
-      !!failures.length ||
-      missingBroad ||
-      !!checker.unruled ||
-      !!unresolved,
+    unresolved: summary.unruled,
+    incomplete: summary.incomplete || !!error || missingBroad || !scoreboard,
   };
 }
 

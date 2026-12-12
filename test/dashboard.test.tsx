@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { auditCoverage } from "../src/core/coverage";
 import { initialLiveState } from "../src/shared/live-progress";
 import type { RunDetail } from "../src/shared/types";
 import { coverage, missingReason } from "../ui/src/components/coverage";
@@ -62,6 +63,10 @@ test("completion with missing assessments, unruled claims and failed slots remai
   expect(coverage(detail).broad).toBe("off");
   detail.broadMeta = { carriedFromRunId: "earlier", freshCount: 1, totalCount: 2 };
   expect(coverage(detail).broad).toContain("inherited report from earlier");
+  detail.scoreboard.criteria = [];
+  expect(coverage(detail).incomplete).toBe(true);
+  detail.scoreboard.coverage = auditCoverage([{ grade: "A" }], [], 4, [], 0, false);
+  expect(coverage(detail)).toMatchObject({ missing: 0, unresolved: 4, incomplete: true });
 });
 
 test("replay starts from zero, pins latest, ignores bad lines and stale callbacks", async () => {

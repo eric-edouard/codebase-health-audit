@@ -244,6 +244,7 @@ test("repack overflow without skipping the remaining files", () =>
     expect(validateChunkPreflight(tasks, [model])).toBeNull();
   }));
 
+import { BroadReadSchema } from "../src/core/broad-schema";
 import { auditCoverage, formatCoverage } from "../src/core/coverage";
 import { checkMode, GeneratedMapSchema } from "../src/core/schemas";
 import { addUsage, emptyUsage } from "../src/core/usage";
@@ -428,23 +429,37 @@ test("Broad Read uses isolated tool-disabled CLIs, never repository instructions
         '#!/bin/sh\n[ ! -f AGENTS.md ] || exit 2\nprintf "%s\\n" "$PWD" "$@" > "$LOG"\ncat >> "$LOG"\necho \'{"headline":"ok"}\'\n',
         { mode: 0o755 },
       );
-      const result = await runBroadRead({
-        model: selected,
-        srcDir: dir,
-        runDir: dir,
-        runId: "test",
-        events,
-        dossierJson: "dossier",
-      });
-      expect(result?.headline).toBe("ok");
+      const read = () =>
+        runBroadRead({
+          model: selected,
+          srcDir: dir,
+          runDir: dir,
+          runId: "test",
+          events,
+          dossierJson: "dossier",
+        });
+      if (cli === "codex") {
+        await expect(read()).rejects.toThrow("requires Claude");
+        expect(await Bun.file(join(dir, "codex.log")).exists()).toBe(false);
+        await invokeLlmJson({ selected, prompt: "Score", schema: BroadReadSchema });
+      } else expect((await read())?.headline).toBe("ok");
       const log = await readFile(join(dir, `${cli}.log`), "utf8");
-      expect(log).toContain("Repository evidence only");
-      expect(log).toContain("Do not use tools");
+      if (cli === "claude") {
+        expect(log).toContain("Repository evidence only");
+        expect(log).toContain("Do not use tools");
+      }
       for (const flag of cli === "codex"
         ? [
             "--skip-git-repo-check",
             "--ignore-user-config",
             "shell_tool",
+            "code_mode_host",
+            "view_image",
+            "image_generation",
+            "goals",
+            "sleep_tool",
+            "browser_use",
+            "computer_use",
             "project_doc_max_bytes=0",
             "read-only",
             'web_search="disabled"',
@@ -452,7 +467,9 @@ test("Broad Read uses isolated tool-disabled CLIs, never repository instructions
         : ["--tools\n\n", "--strict-mcp-config", "--disable-slash-commands"])
         expect(log).toContain(flag);
     }
-    expect(recommendModels(["agy", "agent"].map((cli) => ({ ...model.model, cli })))?.broad).toBeNull();
+    expect(
+      recommendModels(["codex", "agy", "agent"].map((cli) => ({ ...model.model, cli })))?.broad,
+    ).toBeNull();
     const sleeper = join(dir, "slow");
     await writeFile(sleeper, "#!/bin/sh\nexec /bin/sleep 2\n", { mode: 0o755 });
     const timeout = await invokeLlmJson({

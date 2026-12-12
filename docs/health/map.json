@@ -4,6 +4,16 @@
   "hubs": ["src/core/schemas.ts", "src/static/exec.ts"],
   "inbox": [
     {
+      "command": "rg -n 'supportsBroad|CLI_BUILDERS' src",
+      "why": "Check actual outgoing tool declarations with an isolated local provider before allowing a CLI for evidence-only Broad Read. Feature flags alone can leave tools enabled.",
+      "from": "https://github.com/eric-edouard/codebase-health-audit/pull/55"
+    },
+    {
+      "command": "rg -n 'implicitModeCount|!ch.mode' src",
+      "why": "Check that discovery and completion use one definition of implicit modes.",
+      "from": "https://github.com/eric-edouard/codebase-health-audit/pull/55"
+    },
+    {
       "command": "rg -n 'function groupBy' src",
       "why": "Check whether a custom grouping helper duplicates Map.groupBy.",
       "from": "https://github.com/eric-edouard/codebase-health-audit/pull/44"

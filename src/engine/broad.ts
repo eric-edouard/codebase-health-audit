@@ -6,6 +6,7 @@ import type { PonytailMarker } from "../core/schemas";
 import type { TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
+import { supportsBroad } from "../shared/policy";
 import type { EventLog } from "./events";
 
 async function readDecisionDocs(srcDir: string): Promise<string> {
@@ -118,6 +119,12 @@ function buildBroadPrompt(opts: {
 }
 
 /** Run the top-tier Broad Read over cuts, debt markers, decision docs, prior risks, and scoreboard (structured JSON). */
+// Codex still advertises execution and delegation even with its feature flags disabled.
+export function requireBroadSupport(selected: SelectedModel) {
+  if (!supportsBroad(selected.model))
+    throw new Error("Broad Read requires Claude with tools disabled. Select Claude or use --no-broad.");
+}
+
 export async function runBroadRead(opts: {
   model: SelectedModel;
   srcDir: string;
@@ -131,6 +138,7 @@ export async function runBroadRead(opts: {
   events: EventLog;
   onUsage?: (modelId: string, usage: TokenUsage) => void;
 }): Promise<BroadRead | null> {
+  requireBroadSupport(opts.model);
   opts.events.emit({ type: "broad.started", at: new Date().toISOString(), model: opts.model.model.id });
   const decisionDocs = await readDecisionDocs(opts.srcDir);
   const prompt = buildBroadPrompt({

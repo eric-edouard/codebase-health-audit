@@ -4,7 +4,7 @@ import type { CutCandidate } from "../core/broad-schema";
 import { auditCoverage, type Coverage, formatCoverage } from "../core/coverage";
 import { applyCriterionLineage } from "../core/lineage";
 import type { MeasuredOutcome, Rulings } from "../core/merge";
-import type { HealthMap, PonytailMarker, StaticDossier } from "../core/schemas";
+import { type HealthMap, implicitModeCount, type PonytailMarker, type StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { summarizeRunUsage, type TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
@@ -16,8 +16,7 @@ import {
   resolveCommitUrl,
   resolveHeadSha,
 } from "../git/snapshot";
-import { supportsBroad } from "../shared/policy";
-import { runBroadRead } from "./broad";
+import { requireBroadSupport, runBroadRead } from "./broad";
 import { EventLog } from "./events";
 import { indexInputs, selectScope } from "./inputs";
 import { generateAutoMap } from "./mapper";
@@ -229,7 +228,7 @@ async function finalizeScoreboard(opts: {
     await events.readAll(),
     unruled.length,
     opts.excluded,
-    runOpts.map?.criteria.flatMap((c) => c.checks ?? []).filter((ch) => !ch.mode).length ?? 0,
+    implicitModeCount(runOpts.map?.criteria.flatMap((c) => c.checks ?? [])),
     !!runOpts.broadModel && !runOpts.staticOnly,
   );
   const finalBoard: StoredScoreboard = { ...scoreboard, usage, coverage };
@@ -540,10 +539,7 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   const ctx = await initRunContext(opts);
   const runsDir = opts.runsDir ?? defaultRunsDir();
   try {
-    if (!opts.staticOnly && opts.broadModel && !supportsBroad(opts.broadModel.model))
-      throw new Error(
-        "Broad Read requires a tool-disabled Codex or Claude CLI. Select one or use --no-broad.",
-      );
+    if (!opts.staticOnly && opts.broadModel) requireBroadSupport(opts.broadModel);
     return await executePipelineBody(opts, ctx, runsDir, startedAt);
   } catch (err) {
     ctx.events.emit({

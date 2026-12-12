@@ -138,7 +138,10 @@ function computePrefill(discovery: DiscoveryPayload, run: RunListEntry) {
       ? {
           a: prev.scorerA && ids.has(prev.scorerA) ? prev.scorerA : null,
           b: prev.scorerB && ids.has(prev.scorerB) ? prev.scorerB : null,
-          broad: prev.broad && ids.has(prev.broad) ? prev.broad : null,
+          broad:
+            prev.broad && discovery.models.some((m) => m.id === prev.broad && supportsBroad(m))
+              ? prev.broad
+              : null,
         }
       : null;
   const sc = run.scoredScope;
@@ -478,7 +481,6 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             type="checkbox"
             checked={f.staticOnly}
             onChange={(e) => f.setStaticOnly((e.target as HTMLInputElement).checked)}
-            class=""
           />
           <span>Static only (linters and import graph)</span>
         </label>
@@ -486,15 +488,15 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
           <label class="flex items-center gap-3 text-sm cursor-pointer">
             <input
               type="checkbox"
+              disabled={!discovery.models.some(supportsBroad)}
               checked={f.includeBroad}
               onChange={(e) => {
                 f.setBroadTouched(true);
                 f.setIncludeBroad((e.target as HTMLInputElement).checked);
               }}
-              class=""
             />
             <span>
-              Include Global Broad Read{" "}
+              Include Broad Read (requires Claude){" "}
               <span class="text-xs text-[var(--fg-muted)]">
                 ({f.isPartial ? "recommended off for targeted runs" : "recommended for full runs"})
               </span>

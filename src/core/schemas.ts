@@ -27,6 +27,9 @@ const SafeClauseKeySchema = z
 
 const ModeSchema = z.enum(["all", "any", "global"]);
 export type CheckMode = z.infer<typeof ModeSchema>;
+export function implicitModeCount(checks: readonly { mode?: CheckMode }[] = []) {
+  return checks.filter((ch) => !ch.mode).length;
+}
 export function checkMode(ch: { mode?: CheckMode }): CheckMode {
   return ch.mode ?? "all";
 }

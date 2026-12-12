@@ -86,7 +86,7 @@ When the user wants to iteratively improve a repo's health score:
 ## Exact-Match Model Routing & Telemetry
 
 - Set a mode on every map check. Use all for universal requirements, any for one witness and global for joint evidence. Legacy omissions default to all. Include implementations, generators and relevant tests in scope. Check test claims against production code before proposing fixes.
-- Broad Read accepts only Claude and Codex with tools disabled in an empty working directory. Allow up to two ten-minute attempts.
+- Broad Read accepts only Claude with tools disabled in an empty working directory. Allow up to two ten-minute attempts.
 - Override models explicitly with `--scorer-a`, `--scorer-b`, `--broad-model`, and `--effort low|medium|high`.
 - Model IDs must exactly match a locally discovered model (or a model declared in `$HEALTH_CONFIG` / `~/.config/codebase-health-audit/config.json`); mismatches exit immediately and print the discovered catalog.
 - Report token counts (`inputTokens`, `cachedInputTokens`, `cacheWriteTokens`, `outputTokens`) and USD cost (`scoreboard.json` → `usage.total` & `usage.byModel`, plus live `events.jsonl` and historical timing progress bars).

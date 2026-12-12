@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
+import { implicitModeCount } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
@@ -123,7 +124,7 @@ function streamDiscovery(repo: string): Response {
             area,
             angle,
             excluded: !scope?.scopes.get(id)?.length,
-            implicitModes: checks?.filter((ch) => !ch.mode).length ?? 0,
+            implicitModes: implicitModeCount(checks),
           })),
           areas: mapAreas,
           angles: mapAngles,
