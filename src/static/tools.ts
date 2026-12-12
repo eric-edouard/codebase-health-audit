@@ -110,12 +110,17 @@ function parseToolJson(
   stdout: string,
   repoDir: string,
 ): { parsed: StaticFinding[]; parseError: string | null } {
-  if (!stdout.trim()) return { parsed: [], parseError: null };
   try {
     const raw = extractJsonFromText(stdout);
     const valid = validateToolJsonSchema(spec.name, raw);
     if (!valid.ok) return { parsed: [], parseError: valid.error };
-    return { parsed: spec.parse(stdout, repoDir), parseError: null };
+    const parsed = spec.parse(stdout, repoDir);
+    if (
+      (spec.name === "biome" || spec.name === "oxlint") &&
+      parsed.length !== (raw as { diagnostics: unknown[] }).diagnostics.length
+    )
+      return { parsed: [], parseError: "Unlocated tool diagnostic" };
+    return { parsed, parseError: null };
   } catch (err) {
     return { parsed: [], parseError: err instanceof Error ? err.message : "unparseable JSON output" };
   }
@@ -166,13 +171,10 @@ export async function runStaticEngine(
     const res = await runCommand(argv, { cwd: repoDir, timeoutMs: spec.timeoutMs ?? 30_000 });
     const { parsed: raw, parseError } = parseToolJson(spec, res.stdout, repoDir);
     const parsed = scopeFindings(raw, repoDir, exclude);
-    findings.push(...parsed);
 
     const failed =
-      res.timedOut ||
-      parseError !== null ||
-      (res.exitCode !== 0 && !res.stdout.trim()) ||
-      (res.exitCode !== 0 && res.exitCode !== 1 && parsed.length === 0);
+      res.timedOut || parseError !== null || (res.exitCode !== 0 && !(res.exitCode === 1 && raw.length > 0));
+    if (!failed) findings.push(...parsed);
     const reason = parseError ?? (res.stderr.trim().slice(0, 2_000) || `exit ${res.exitCode}`);
     const summary: StaticToolRun = {
       tool: spec.name,

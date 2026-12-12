@@ -1,6 +1,7 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { matchesAnyGlob } from "../core/batches";
+import type { ProbeEvidence } from "../core/schemas";
 import { DEFAULT_MAX_CHUNK_TOKENS, type HealthMap, type StaticDossier } from "../core/schemas";
 import { type GraphEdge, summarizeGraph } from "../graph/digest";
 import { extractImportEdges } from "../graph/edges";
@@ -10,6 +11,7 @@ import { runStaticEngine } from "../static/tools";
 import { buildWorkspaceSummary } from "../static/workspace-tree";
 import type { EventLog } from "./events";
 import type { indexInputs } from "./inputs";
+
 import type { AreaChunkTask } from "./scoring";
 import { WORKSPACE_AREA } from "./workspace-area";
 
@@ -31,6 +33,31 @@ export function filterMapScope(
   return { ...map, areas: keptAreas, criteria };
 }
 
+// A partial source view has no admissible global verdict. Reserve the gap rather than
+// paying per chunk for observations the reducer must discard.
+function localQuestions(
+  group: HealthMap["criteria"],
+  answers: Record<string, Record<string, boolean | null>>,
+) {
+  return group.flatMap((c) => {
+    const checks = c.checks?.filter((ch) => {
+      if (ch.mode !== "global") return true;
+      const row = answers[c.id] ?? {};
+      row[ch.id] = null;
+      answers[c.id] = row;
+      return false;
+    });
+    return checks?.length ? [{ ...c, checks }] : [];
+  });
+}
+
+function unanswered(group: HealthMap["criteria"], answers: Record<string, Record<string, boolean | null>>) {
+  return group.map((c) => ({
+    ...c,
+    checks: c.checks?.filter((ch) => !Object.hasOwn(answers[c.id] ?? {}, ch.id)),
+  }));
+}
+
 export async function prepareAreaChunks(
   srcDir: string,
   runDir: string,
@@ -43,6 +70,7 @@ export async function prepareAreaChunks(
     staticOnly?: boolean;
     maxTokensPerChunk?: number;
     index?: Awaited<ReturnType<typeof indexInputs>>;
+    probes?: ProbeEvidence;
     answers: Record<string, Record<string, boolean | null>>;
   },
 ): Promise<{
@@ -65,47 +93,65 @@ export async function prepareAreaChunks(
     );
     const groups = Map.groupBy(criteria, (c) => index.scopes.get(c.id));
     const chunks: { id: string; fileCount: number; tokens: number }[] = [];
+    const workspace = area.key === WORKSPACE_AREA;
+    const pack = (files: string[], criteria: HealthMap["criteria"], chunkId: string) =>
+      packForceFedPrompt({
+        repoDir: srcDir,
+        chunkId,
+        files,
+        criteria,
+        probes: opts.probes,
+        staticFindings: staticDossier.findings,
+        includeAllStaticFindings: workspace,
+        extraContext: workspace ? buildWorkspaceSummary(tracked) : undefined,
+        maxTokens: budget,
+      });
+    const record = async (
+      id: string,
+      selected: string[],
+      packed: Awaited<ReturnType<typeof pack>>,
+      assigned: HealthMap["criteria"],
+    ) => {
+      await writeFile(join(promptsDir, `${id}.md`), packed.prompt);
+      const meta = { fileCount: packed.fileCount, tokens: packed.approxTokens };
+      chunks.push({ id, ...meta });
+      tasks.push({
+        area: area.key,
+        chunkId: id,
+        ...meta,
+        prompt: packed.prompt,
+        criteria: assigned,
+        files: selected,
+        dependencyHash: index.closure(selected),
+        budget,
+      });
+    };
     const packGroup = async (paths: string[], group: HealthMap["criteria"]) => {
+      const questions = unanswered(group, opts.answers);
+      const idFor = () => `${area.key}#${chunks.length + 1}`;
+      const wholeId = groups.size === 1 ? area.key : idFor();
+      // Check actual fit including rubric and findings before falling back to graph partitions.
+      const whole = await pack(paths, questions, wholeId);
+      const fits = whole.fileCount === paths.length && whole.approxTokens <= budget;
+      if (fits) {
+        await record(wholeId, paths, whole, questions);
+        return;
+      }
+      const assigned = localQuestions(questions, opts.answers);
+      if (!assigned.length) return;
       const sized = await Promise.all(
         paths.map(async (path) => ({ path, tokens: Math.ceil((await stat(join(srcDir, path))).size / 4) })),
       );
       const queue = splitAreaIntoChunks(area.key, sized, edges, splitBudget).map((c) => c.files);
-      const questions = group.map((c) => ({
-        ...c,
-        checks: c.checks?.filter((ch) => !Object.hasOwn(opts.answers[c.id] ?? {}, ch.id)),
-      }));
-      const workspace = area.key === WORKSPACE_AREA;
-      const nextId = () =>
-        groups.size === 1 && !queue.length && !chunks.length ? area.key : `${area.key}#${chunks.length + 1}`;
       for (let files = queue.shift(); files; files = queue.shift()) {
-        const id = nextId();
-        const packed = await packForceFedPrompt({
-          repoDir: srcDir,
-          chunkId: id,
-          files,
-          criteria: questions,
-          staticFindings: staticDossier.findings,
-          includeAllStaticFindings: workspace,
-          extraContext: workspace ? buildWorkspaceSummary(tracked) : undefined,
-          maxTokens: budget,
-        });
+        const id = idFor();
+        const packed = await pack(files, assigned, id);
         const selected = files.slice(0, packed.fileCount);
         if (selected.length < files.length) queue.unshift(files.slice(selected.length));
-        await writeFile(join(promptsDir, `${id}.md`), packed.prompt);
-        const meta = { fileCount: packed.fileCount, tokens: packed.approxTokens };
-        chunks.push({ id, ...meta });
-        tasks.push({
-          area: area.key,
-          chunkId: id,
-          ...meta,
-          prompt: packed.prompt,
-          criteria: group,
-          files: selected,
-          dependencyHash: index.closure(selected),
-          budget,
-        });
+        await record(id, selected, packed, assigned);
       }
     };
+
     for (const [paths, group] of groups) if (paths?.length) await packGroup(paths, group);
     chunksByArea[area.key] = chunks;
     if (chunks.length)
@@ -161,7 +207,9 @@ export async function runStaticAndGraph(
     phase: "graph",
     detail: "Extracting import graph, cycles, and caller blast radius",
   });
-  const edges = await extractImportEdges(srcDir, tracked);
+  const gaps: string[] = [];
+  const edges = await extractImportEdges(srcDir, tracked, gaps);
+  await writeFile(join(runDir, "imports.json"), JSON.stringify({ edges, gaps }));
   const areaOf = (file: string): string | null =>
     map?.areas.find((a) => a.scope.length > 0 && matchesAnyGlob(file, a.scope))?.key ?? null;
   const graphSummary = summarizeGraph(edges, areaOf);

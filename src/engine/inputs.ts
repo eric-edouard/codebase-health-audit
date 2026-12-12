@@ -84,6 +84,8 @@ export async function indexInputs(
       const workspace = area.key === WORKSPACE_AREA;
       const findings = dossier.findings.filter((f) => workspace || files.has(f.file));
       const common = digest([
+        "evidence-v3",
+        map.setup,
         area.scope,
         map.exclude,
         closure(paths),
@@ -93,7 +95,7 @@ export async function indexInputs(
       ]);
       criteria.forEach((c) => {
         scopes.set(c.id, paths);
-        const measured = c.measured || c.checks?.some((ch) => ch.measured);
+        const measured = c.measured || c.checks?.some((ch) => ch.measured || ch.probe);
         inputs[c.id] = digest([
           criterionHash(c),
           common,

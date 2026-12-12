@@ -1,7 +1,7 @@
 import { matchesAnyGlob } from "../core/batches";
 import { GRADES, type Grade } from "../core/grades";
 import type { MeasuredOutcome } from "../core/merge";
-import type { HealthMap, StaticDossier } from "../core/schemas";
+import type { HealthMap, ProbeEvidence, StaticDossier } from "../core/schemas";
 import { runCommand, runPool } from "../static/exec";
 import type { EventLog } from "./events";
 import { WORKSPACE_AREA } from "./workspace-area";
@@ -11,12 +11,12 @@ const GATING_RULES = new Set(["gating-coverage", "gating-enforcement", "duplicat
 
 function staticToolForRule(rule: string): string | null {
   if (rule === "duplicate") return "fallow-dupes";
-  if (GATING_RULES.has(rule) || rule.startsWith("gating")) return "gating";
-  if (FALLOW_RULES.has(rule) || rule.startsWith("fallow")) return "fallow";
-  if (rule.startsWith("biome")) return "biome";
-  if (rule.startsWith("oxlint")) return "oxlint";
-  if (rule.startsWith("swiftlint")) return "swiftlint";
-  if (rule.startsWith("ruff")) return "ruff";
+  if (GATING_RULES.has(rule)) return "gating";
+  if (FALLOW_RULES.has(rule)) return "fallow";
+  if (rule === "biome") return "biome";
+  if (rule === "oxlint") return "oxlint";
+  if (rule === "swiftlint") return "swiftlint";
+  if (rule === "ruff") return "ruff";
   return null;
 }
 
@@ -37,15 +37,19 @@ export function evaluateStaticClauses(
         ? staticDossier.findings
         : staticDossier.findings.filter((f) => matchesAnyGlob(f.file, scope));
 
-    const answers: Record<string, boolean> = {};
+    const answers: Record<string, boolean | null> = {};
     for (const check of checks) {
       if (!check.staticRule) continue;
       const rule = check.staticRule;
       const expectedTool = staticToolForRule(rule);
-      if (!expectedTool || !doneTools.has(expectedTool)) continue;
+      if (!expectedTool || !doneTools.has(expectedTool)) {
+        answers[check.id] = null;
+        continue;
+      }
       const hit = areaFindings.some(
         (f) =>
           (!criterion.scope || matchesAnyGlob(f.file, criterion.scope)) &&
+          f.tool === expectedTool &&
           (f.rule === rule || f.tool === rule),
       );
       answers[check.id] = !hit;
@@ -64,14 +68,46 @@ function gradeFromMeasuredMax(value: number, max: Partial<Record<Grade, number>>
   return "E";
 }
 
+async function run(
+  srcDir: string,
+  events: EventLog | undefined,
+  command: string,
+  timeoutMs: number,
+  name: string,
+) {
+  const base = { type: "measurement" as const, name, timeoutMs };
+  events?.emit({ ...base, at: new Date().toISOString(), status: "running" });
+  const result = await runCommand(["sh", "-c", command], { cwd: srcDir, timeoutMs });
+  const { exitCode, durationMs, timedOut } = result;
+  events?.emit({
+    ...base,
+    at: new Date().toISOString(),
+    status: timedOut ? "timeout" : exitCode === 0 ? "done" : "failed",
+    exitCode,
+    durationMs,
+  });
+  return result;
+}
+
+export async function prepareDependencies(map: HealthMap | undefined, srcDir: string, events?: EventLog) {
+  if (!map?.setup) return true;
+  const r = await run(srcDir, events, map.setup, 120000, "Setup");
+  return !r.timedOut && r.exitCode === 0;
+}
+
 /** Only repository-authored gates execute. Identical commands share one snapshot result. */
 export async function evaluateMeasuredCriteria(
   map: HealthMap,
   srcDir: string,
   answers: Record<string, Record<string, boolean | null>> = {},
   events?: EventLog,
+  probes: ProbeEvidence = {},
+  ready = true,
+  trustedProbes = false,
 ): Promise<Record<string, MeasuredOutcome>> {
-  const commands = measurementCommands(map, answers);
+  reserveGates(map, answers, probes);
+  if (!ready) return {};
+  const commands = measurementCommands(map, trustedProbes);
   if (!commands.size) return {};
   events?.emit({
     type: "phase.changed",
@@ -79,34 +115,18 @@ export async function evaluateMeasuredCriteria(
     phase: "measuring",
     detail: `${commands.size} measurements`,
   });
-  const run = async (command: string, timeoutMs: number, name: string) => {
-    const base = { type: "measurement" as const, name, timeoutMs };
-    events?.emit({ ...base, at: new Date().toISOString(), status: "running" });
-    const result = await runCommand(["sh", "-c", command], { cwd: srcDir, timeoutMs });
-    const { exitCode, durationMs, timedOut } = result;
-    events?.emit({
-      ...base,
-      at: new Date().toISOString(),
-      status: timedOut ? "timeout" : exitCode === 0 ? "done" : "failed",
-      exitCode,
-      durationMs,
-    });
-    return result;
-  };
-  if (map.setup) {
-    const setup = await run(map.setup, 120000, "Setup");
-    if (setup.timedOut || setup.exitCode !== 0) return {};
-  }
   const results = new Map(
     await runPool(
       [...commands],
       4,
-      async ([cmd, { ms, name }], i) => [cmd, await run(cmd, ms, `${i + 1}. ${name}`)] as const,
+      async ([cmd, { ms, name }], i) =>
+        [cmd, await run(srcDir, events, cmd, ms, `${i + 1}. ${name}`)] as const,
     ),
   );
   const outcomes: Record<string, MeasuredOutcome> = {};
   for (const c of map.criteria) {
     applyGates(c, results, answers[c.id]);
+    if (trustedProbes) recordProbes(c, results, probes);
     const m = c.measured;
     if (!m || c.checks) continue;
     const r = results.get(m.command);
@@ -120,8 +140,27 @@ export async function evaluateMeasuredCriteria(
   return outcomes;
 }
 
+function recordProbes(
+  c: HealthMap["criteria"][number],
+  results: Map<string, Awaited<ReturnType<typeof runCommand>>>,
+  probes: ProbeEvidence,
+) {
+  for (const ch of c.checks ?? []) {
+    if (!ch.probe) continue;
+    const r = results.get(ch.probe.command);
+    if (!r) continue;
+    // Diagnostics are hints. Do not send raw command text, logs or private paths.
+    const locations = [
+      ...new Set(`${r.stdout}\n${r.stderr}`.match(/^[a-zA-Z0-9_@.-][a-zA-Z0-9_@./-]*:\d+(?=:)/gm) ?? []),
+    ];
+    probes[`${c.id}|${ch.id}`] = {
+      status: r.timedOut ? "timeout" : r.exitCode === 0 ? "exited zero" : "failed",
+      locations: locations.slice(0, 10),
+    };
+  }
+}
 type Answers = Record<string, boolean | null>;
-function measurementCommands(map: HealthMap, answers: Record<string, Answers>) {
+function measurementCommands(map: HealthMap, trustedProbes: boolean) {
   const commands = new Map<string, { ms: number; name: string }>();
   const add = (command: string, ms: number, id: string) => {
     const previous = commands.get(command);
@@ -130,14 +169,13 @@ function measurementCommands(map: HealthMap, answers: Record<string, Answers>) {
   };
   for (const c of map.criteria) {
     if (c.measured && !c.checks) add(c.measured.command, 30000, c.id);
-    for (const ch of c.checks ?? [])
+    for (const ch of c.checks ?? []) {
+      if (trustedProbes && ch.probe) add(ch.probe.command, 60000, `${c.id}:${ch.id}`);
       if (ch.measured) {
         const { command, slow } = ch.measured;
         add(command, slow ? 600000 : 10000, `${c.id}:${ch.id}`);
-        const row = answers[c.id] ?? {};
-        row[ch.id] = null;
-        answers[c.id] = row;
       }
+    }
   }
   return commands;
 }
@@ -154,4 +192,16 @@ function applyGates(
 
     if (row) row[check.id] = r.exitCode === 0 ? true : r.exitCode === 1 && violation ? false : null;
   }
+}
+
+function reserveGates(map: HealthMap, answers: Record<string, Answers>, probes: ProbeEvidence) {
+  for (const c of map.criteria)
+    for (const ch of c.checks ?? []) {
+      if (ch.measured) {
+        const row = answers[c.id] ?? {};
+        row[ch.id] = null;
+        answers[c.id] = row;
+      }
+      if (ch.probe) probes[`${c.id}|${ch.id}`] = { status: "unavailable", locations: [] };
+    }
 }

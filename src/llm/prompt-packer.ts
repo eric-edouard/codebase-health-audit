@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { testFile } from "../core/quotes";
+import type { ProbeEvidence } from "../core/schemas";
 import { type Criterion, checkMode, DEFAULT_MAX_CHUNK_TOKENS, type StaticFinding } from "../core/schemas";
 
 interface PackedPrompt {
@@ -65,6 +66,7 @@ export async function packForceFedPrompt(opts: {
   criteria: readonly Criterion[];
   staticFindings: readonly StaticFinding[];
   extraContext?: string;
+  probes?: ProbeEvidence;
   includeAllStaticFindings?: boolean;
   maxTokens?: number;
 }): Promise<PackedPrompt> {
@@ -80,7 +82,7 @@ export async function packForceFedPrompt(opts: {
   const head = [
     "# Codebase Health Audit",
     "Separate production sources from tests. Never attribute a test-only import to the implementation. Check for worker delegation before alleging blocking work. Combine complementary assertions across tests. Return null when another chunk could change a conclusion and record local evidence.",
-    "Use only embedded files. No tools. Return each criterion and every check, using null for insufficient evidence. For all, true requires checking every relevant file here. For any, true requires a matching fine row with clause and verbatim text. For global, provide matching fine or problem rows with clause and text for cross-chunk verification. Each chunk is partial. For any, false requires examining all relevant inputs here. For global, record local observations for the checker even if your answer is null. Never infer existence from silence. Every false needs a matching problem row and verbatim text. Use [] for empty defects and cuts.",
+    "Use only embedded files. No tools. Return each criterion and every check, using null for insufficient evidence. For all, true requires checking every relevant file here. For any, true requires a matching fine row with clause and verbatim text. Global questions have their entire assigned source scope. Provide matching fine or problem rows with clause and text. For any, false requires examining all relevant inputs here. Never infer existence from silence. Every false needs a matching problem row and verbatim text. Use [] for empty defects and cuts.",
     "",
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
     formatOutputTemplate(areaKey),
@@ -89,12 +91,18 @@ export async function packForceFedPrompt(opts: {
     `Chunk: ${opts.chunkId}`,
     "",
     "## Criteria to score",
+    "Probe status and diagnostic locations are leads only. Never infer compliance or failure from command status. Verify against embedded sources.",
     JSON.stringify(
       opts.criteria.map((c) => ({
         id: c.id,
         angle: c.angle,
         question: c.question,
-        checks: c.checks?.map(({ id, grade, ask, mode }) => ({ id, grade, ask, mode: checkMode({ mode }) })),
+        checks: c.checks?.map(({ id, ask, mode }) => ({
+          id,
+          ask,
+          mode: checkMode({ mode }),
+          probe: opts.probes?.[`${c.id}|${id}`],
+        })),
       })),
       null,
       2,

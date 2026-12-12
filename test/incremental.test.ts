@@ -519,3 +519,134 @@ test("incomplete is a finished state, with known failures and omitted Broad dist
     incomplete: false,
   });
 });
+
+import { symlink } from "node:fs/promises";
+import type { ProbeEvidence } from "../src/core/schemas";
+import { prepareDependencies } from "../src/engine/static-clauses";
+import { snapshotSources } from "../src/git/snapshot";
+import { extractImportEdges } from "../src/graph/edges";
+import { validateToolJsonSchema } from "../src/static/parsers-extra";
+
+test("malformed, wrapped and partial reports cannot certify clean runs", () => {
+  for (const tool of ["fallow", "fallow-dupes", "biome", "oxlint"]) {
+    for (const value of [{}, null, { results: [] }, { issues: { unused_files: [] } }])
+      expect(validateToolJsonSchema(tool, value).ok).toBe(false);
+  }
+  expect(
+    validateToolJsonSchema("fallow", {
+      unused_files: [],
+      unused_exports: [],
+      unused_types: [],
+      boundary_violations: [],
+    }).ok,
+  ).toBe(true);
+  expect(validateToolJsonSchema("fallow-dupes", { clone_groups: [], clone_groups_omitted: 1 }).ok).toBe(
+    false,
+  );
+});
+
+test("snapshot omits binary and linked inputs and distinguishes type, lazy and test imports", () =>
+  fixture(async (dir) => {
+    await mkdir(join(dir, "lib"));
+    const files = {
+      "lib/package.json": '{"name":"@app/lib"}',
+      "lib/data.ts": "export type Data = number",
+      "other.ts": "export const n=1",
+      "a.test.ts":
+        '// import "./other"\nimport type {Data} from "@app/lib/data";\nimport("./other.js");\nimport(name);',
+      opaque: "a\0b",
+    };
+    for (const [path, text] of Object.entries(files)) await writeFile(join(dir, path), text);
+    await symlink(join(dir, "other.ts"), join(dir, "link.ts"));
+    const selection = await snapshotSources(dir, [...Object.keys(files), "link.ts", "audio.m4a"]);
+    expect(selection.omitted).toEqual(["opaque", "link.ts"]);
+    const gaps: string[] = [];
+    expect(await extractImportEdges(dir, selection.files, gaps)).toEqual([
+      { from: "a.test.ts", to: "lib/data.ts", kind: "type", line: 2, test: true },
+      { from: "a.test.ts", to: "other.ts", kind: "dynamic", line: 3, test: true },
+    ]);
+    expect(gaps).toEqual(["a.test.ts:4 computed import"]);
+  }));
+
+test("supplied setup precedes shared command and probe hints never become gate answers", () =>
+  fixture(async (dir) => {
+    const command = "test -f ready && echo once >> calls && echo a.ts:2:diagnostic";
+    const m = MapSchema.parse({
+      ...map,
+      setup: "touch ready",
+      criteria: [
+        {
+          ...c,
+          checks: c.checks.map((ch, i) => ({
+            ...ch,
+            ...(i === 0 ? { measured: { command } } : { probe: { command } }),
+          })),
+        },
+      ],
+    });
+    for (const unsafe of [
+      m,
+      { ...map, setup: "exit 1" },
+      { ...map, criteria: [{ ...c, checks: c.checks.map((ch) => ({ ...ch, probe: { command } })) }] },
+    ])
+      expect(GeneratedMapSchema.safeParse(unsafe).success).toBe(false);
+    const answers = {},
+      probes: ProbeEvidence = {};
+    await evaluateMeasuredCriteria(
+      m,
+      dir,
+      answers,
+      undefined,
+      probes,
+      await prepareDependencies(m, dir),
+      true,
+    );
+    expect(await readFile(join(dir, "calls"), "utf8")).toBe("once\n");
+    expect(answers).toEqual({ [c.id]: { reads: true } });
+    expect(probes[`${c.id}|cursor`]).toEqual({ status: "exited zero", locations: ["a.ts:2"] });
+    const failed = {};
+    await evaluateMeasuredCriteria(
+      m,
+      dir,
+      failed,
+      undefined,
+      {},
+      await prepareDependencies({ ...m, setup: "exit 1" }, dir),
+    );
+    expect(failed).toEqual({ [c.id]: { reads: null } });
+    expect(await readFile(join(dir, "calls"), "utf8")).toBe("once\n");
+  }));
+
+test("whole scoped evidence beats splitting, otherwise suppress only impossible globals", () =>
+  fixture(async (dir) => {
+    const files = ["a.ts", "b.ts"];
+    for (const path of files) await writeFile(join(dir, path), "a".repeat(3200));
+    const m = MapSchema.parse({ ...map, criteria: [c] });
+    const index = await indexInputs(dir, files, [], m, dossier, "sha");
+    for (const budget of [1800, 5000]) {
+      const answers: Record<string, Record<string, boolean | null>> = {};
+      const { tasks } = await prepareAreaChunks(
+        dir,
+        dir,
+        files,
+        [],
+        m,
+        dossier,
+        new EventLog(join(dir, "events.jsonl")),
+        {
+          answers,
+          index,
+          maxTokensPerChunk: budget,
+          probes: { [`${c.id}|cursor`]: { status: "failed", locations: ["a.ts:2"] } },
+        },
+      );
+      expect(tasks.flatMap((t) => t.files).sort()).toEqual(files);
+      expect(tasks.length).toBe(budget === 1800 ? 2 : 1);
+      for (const task of tasks) {
+        expect(task.prompt.includes("Consistent?")).toBe(budget === 5000);
+        expect(task.prompt).toContain("a.ts:2");
+        expect(task.prompt).not.toContain('"grade": "A"');
+      }
+      expect(answers[c.id]?.links).toBe(budget === 1800 ? null : undefined);
+    }
+  }));

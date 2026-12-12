@@ -4,17 +4,18 @@ import type { CutCandidate } from "../core/broad-schema";
 import { auditCoverage, type Coverage, formatCoverage } from "../core/coverage";
 import { applyCriterionLineage } from "../core/lineage";
 import type { MeasuredOutcome, Rulings } from "../core/merge";
+import type { ProbeEvidence } from "../core/schemas";
 import { type HealthMap, implicitModeCount, type PonytailMarker, type StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { summarizeRunUsage, type TokenUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import {
   createWorktreeSnapshot,
-  filterSourceFiles,
   listTrackedFiles,
   removeWorktreeSnapshot,
   resolveCommitUrl,
   resolveHeadSha,
+  snapshotSources,
 } from "../git/snapshot";
 import { requireBroadSupport, runBroadRead } from "./broad";
 import { EventLog } from "./events";
@@ -39,7 +40,7 @@ import {
   type ScoredSlotData,
   validateChunkPreflight,
 } from "./scoring";
-import { evaluateMeasuredCriteria, evaluateStaticClauses } from "./static-clauses";
+import { evaluateMeasuredCriteria, evaluateStaticClauses, prepareDependencies } from "./static-clauses";
 import {
   defaultRunsDir,
   estimateRunTimings,
@@ -56,6 +57,7 @@ interface RunOptions {
   runsDir?: string;
   runId?: string;
   staticOnly?: boolean;
+  trustedProbes?: boolean;
   skepticOnly?: boolean;
   noPublish?: boolean;
   maxTokensPerChunk?: number;
@@ -335,6 +337,38 @@ async function initRunContext(opts: RunOptions) {
   return { fullMap, filteredInitMap, scopedOpts, slug, runId, runDir, srcDir, events };
 }
 
+async function collectEvidence(
+  ctx: Awaited<ReturnType<typeof initRunContext>>,
+  activeMap: HealthMap | undefined,
+  scopedTracked: string[],
+  opts: RunOptions,
+) {
+  const ready = await prepareDependencies(ctx.fullMap ? activeMap : undefined, ctx.srcDir, ctx.events);
+  const probes: ProbeEvidence = Object.create(null);
+  const { staticDossier, edges, graphSummary } = await runStaticAndGraph(
+    ctx.srcDir,
+    ctx.runDir,
+    scopedTracked,
+    activeMap,
+    ctx.events,
+  );
+  const staticByCriterion = activeMap
+    ? evaluateStaticClauses(activeMap, ready ? staticDossier : { ...staticDossier, tools: [] })
+    : {};
+  const measuredOutcomes =
+    activeMap && ctx.fullMap
+      ? await evaluateMeasuredCriteria(
+          activeMap,
+          ctx.srcDir,
+          staticByCriterion,
+          ctx.events,
+          probes,
+          ready,
+          opts.trustedProbes,
+        )
+      : {};
+  return { ready, probes, staticDossier, edges, graphSummary, staticByCriterion, measuredOutcomes };
+}
 async function prepareRunArtifacts(
   opts: RunOptions,
   ctx: Awaited<ReturnType<typeof initRunContext>>,
@@ -345,7 +379,7 @@ async function prepareRunArtifacts(
   const estimates = await estimateRunTimings(runsDir, ctx.slug, ctx.runId);
   emitRunStart(ctx.events, ctx.scopedOpts, { runId: ctx.runId, slug: ctx.slug, sha, commitUrl, estimates });
   await createWorktreeSnapshot(opts.repo, ctx.srcDir, sha);
-  const tracked = filterSourceFiles(await listTrackedFiles(ctx.srcDir));
+  const { files: tracked, omitted } = await snapshotSources(ctx.srcDir, await listTrackedFiles(ctx.srcDir));
   const requested = await resolveActiveMap(
     opts,
     ctx.filteredInitMap,
@@ -361,18 +395,8 @@ async function prepareRunArtifacts(
   const runOpts = { ...ctx.scopedOpts, map: activeMap };
   const scopedTracked = selection?.included ?? tracked;
   emitQueued(ctx.events, runOpts);
-  const { staticDossier, edges, graphSummary } = await runStaticAndGraph(
-    ctx.srcDir,
-    ctx.runDir,
-    scopedTracked,
-    activeMap,
-    ctx.events,
-  );
-  const staticByCriterion = activeMap ? evaluateStaticClauses(activeMap, staticDossier) : {};
-  const measuredOutcomes =
-    activeMap && ctx.fullMap
-      ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir, staticByCriterion, ctx.events)
-      : {};
+  const { ready, probes, staticDossier, edges, graphSummary, staticByCriterion, measuredOutcomes } =
+    await collectEvidence(ctx, activeMap, scopedTracked, opts);
   ctx.events.emit({
     type: "phase.changed",
     at: new Date().toISOString(),
@@ -400,12 +424,17 @@ async function prepareRunArtifacts(
       maxTokensPerChunk: effectiveMaxTokens,
       index,
       answers: staticByCriterion,
+      probes,
     },
   );
   return {
     sha,
     commitUrl,
     whole,
+    omitted,
+    ready,
+    probes,
+    full,
     excluded: selection?.excluded ?? [],
     activeMap,
     runOpts,
@@ -419,12 +448,46 @@ async function prepareRunArtifacts(
   };
 }
 
+async function saveEvidence(
+  runDir: string,
+  opts: RunOptions,
+  prepared: Awaited<ReturnType<typeof prepareRunArtifacts>>,
+) {
+  const { sha, full, activeMap, omitted, ready, probes, staticByCriterion, measuredOutcomes, index, tasks } =
+    prepared;
+  await writeFile(
+    join(runDir, "evidence.json"),
+    JSON.stringify({
+      sha,
+      engine: "2.0.0/evidence-v3",
+      runtime: Bun.version,
+      map: full,
+      selected: activeMap?.criteria.map((c) => c.id),
+      omitted,
+      ready,
+      probes,
+      staticByCriterion,
+      measuredOutcomes,
+      inputs: index?.inputs,
+      models: [opts.scorerA, opts.scorerB, opts.broadModel].map(
+        (m) => m && { id: m.model.id, provider: m.model.provider, effort: m.effort },
+      ),
+      assignments: tasks.map((t) => ({
+        chunk: t.chunkId,
+        files: t.files,
+        criteria: t.criteria.map((c) => c.id),
+        dependencyHash: t.dependencyHash,
+      })),
+    }),
+  );
+}
 async function executePipelineBody(
   opts: RunOptions,
   ctx: Awaited<ReturnType<typeof initRunContext>>,
   runsDir: string,
   startedAt: number,
 ): Promise<RunOutcome> {
+  const prepared = await prepareRunArtifacts(opts, ctx, runsDir);
   const {
     sha,
     commitUrl,
@@ -433,13 +496,11 @@ async function executePipelineBody(
     activeMap,
     runOpts,
     staticDossier,
-    graphSummary,
     staticByCriterion,
     measuredOutcomes,
     chunksByArea,
-    index,
-    tasks,
-  } = await prepareRunArtifacts(opts, ctx, runsDir);
+  } = prepared;
+  await saveEvidence(ctx.runDir, opts, prepared);
   const prevEntry = await loadLatestScoreboardEntry(runsDir, ctx.slug, ctx.runId);
   const prevBoard = prevEntry?.board ?? null;
   const usageEntries: Array<{ model: string; usage: TokenUsage }> = [];
@@ -447,7 +508,7 @@ async function executePipelineBody(
   const { slotA, slotB, rulings, reused } = await runLlmStages({
     reuseDir: isPartial && prevEntry ? join(runsDir, ctx.slug, prevEntry.runId) : undefined,
     runOpts,
-    tasks,
+    tasks: prepared.tasks,
     staticByCriterion,
     measuredOutcomes,
     prevBoard,
@@ -473,14 +534,14 @@ async function executePipelineBody(
     activeMap,
   );
   const fullMerged = await carryForwardUntouched(
-    withLineage.map((c) => ({ ...c, inputHash: index?.inputs[c.id] })),
+    withLineage.map((c) => ({ ...c, inputHash: prepared.index?.inputs[c.id] })),
     runsDir,
     ctx.slug,
     ctx.runId,
     isPartial,
     whole,
     prevBoard,
-    index?.inputs,
+    prepared.index?.inputs,
   );
   const totals = await finalizeScoreboard({
     excluded,
@@ -497,7 +558,7 @@ async function executePipelineBody(
     unruled,
     cuts: dedupeCuts([...slotA.cuts, ...slotB.cuts]),
     markers: staticDossier.markers,
-    callersByFile: graphSummary.callersByFile,
+    callersByFile: prepared.graphSummary.callersByFile,
     events: ctx.events,
     startedAt,
     usageEntries,

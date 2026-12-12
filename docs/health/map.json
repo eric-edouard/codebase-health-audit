@@ -1,5 +1,6 @@
 {
   "repo": "codebase-health-audit",
+  "setup": "bun install --frozen-lockfile --ignore-scripts",
   "exclude": ["node_modules/**", "ui/dist/**"],
   "hubs": ["src/core/schemas.ts", "src/static/exec.ts"],
   "inbox": [
