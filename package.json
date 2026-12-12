@@ -13,7 +13,9 @@
     "test": "bun test",
     "ui:dev": "vite --config ui/vite.config.ts",
     "ui:build": "bun ui/build.ts",
-    "test:upgrade": "bun test/upgrade.ts"
+    "test:upgrade": "bun test/upgrade.ts",
+    "verify:release": "bun run test:upgrade",
+    "prepublishOnly": "bun run verify:release"
   },
   "dependencies": {
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",

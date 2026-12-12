@@ -27,7 +27,8 @@ function ModelMeta({
   recommended: boolean;
 }) {
   return (
-    <span class="flex items-center gap-1.5 shrink-0 text-[11px] font-medium tabular-nums">
+    <span class="flex flex-wrap items-center gap-1.5 text-[11px] font-medium tabular-nums">
+      <span>{model.defaultEffort} effort</span>
       {recommended && <span class="px-1.5 py-px bg-good-500 text-white">Recommended</span>}
       {isModelBelowFloor(model, purpose) && (
         <span class="px-1.5 py-px bg-warn-400 text-warn-950">Too low</span>
@@ -147,11 +148,11 @@ export function ModelPicker({
         aria-labelledby={`${id}-label ${id}`}
         onClick={() => (p.open ? p.close() : p.openList())}
         onKeyDown={p.onTriggerKey}
-        class={`w-full flex items-center justify-between gap-3 bg-[var(--surface-raised)] px-4 py-3 text-sm text-left hover:bg-stone-100 dark:hover:bg-stone-800/60 transition-colors ${
+        class={`w-full flex flex-wrap items-center justify-between gap-3 bg-[var(--surface-raised)] px-4 py-3 text-sm text-left hover:bg-stone-100 dark:hover:bg-stone-800/60 transition-colors ${
           tooLow ? "animate-drift ring-2 ring-warn-400" : ""
         }`}
       >
-        <span class="truncate font-medium">{selected ? (selected.cliModel ?? selected.id) : "None"}</span>
+        <span class="truncate font-medium">{selected ? selected.id : "None"}</span>
         <span class="flex items-center gap-3">
           {selected && (
             <ModelMeta model={selected} purpose={purpose} recommended={selected.id === recommendedId} />
@@ -219,11 +220,11 @@ function PickerOptions({
         data-index={index}
         onMouseEnter={() => picker.setActive(index)}
         onClick={() => picker.pick(index)}
-        class={`flex items-center justify-between gap-3 px-4 py-2 text-sm cursor-pointer ${
+        class={`flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm cursor-pointer ${
           picker.active === index ? "bg-stone-100 dark:bg-stone-800/70" : ""
         } ${isSelected ? "font-semibold" : ""}`}
       >
-        <span class="truncate">{model ? (model.cliModel ?? model.id) : "None"}</span>
+        <span class="truncate">{model ? model.id : "None"}</span>
         {model && <ModelMeta model={model} purpose={purpose} recommended={model.id === recommendedId} />}
       </div>
     );

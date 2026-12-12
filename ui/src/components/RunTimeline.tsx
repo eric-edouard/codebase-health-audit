@@ -12,30 +12,22 @@ function ratioTone(r: RunListEntry): string {
 
 /**
  * Run history as a score line: one point per run of this repo, height and color = pass ratio, score underneath.
- * Hovering previews a run instantly (no transition); clicking locks it into the URL; leaving restores the locked run.
  */
 export function RunTimeline({
   runs,
   selectedRun,
   onSelectRun,
-  onPreviewRun,
 }: {
   runs: RunListEntry[];
   selectedRun: RunListEntry;
   onSelectRun: (run: RunListEntry) => void;
-  onPreviewRun: (run: RunListEntry | null) => void;
 }) {
   const series = runs.filter((r) => r.repo === selectedRun.repo).reverse();
   if (series.length < 2) return null;
   const x = (i: number) => (i / (series.length - 1)) * 100;
   const y = (r: RunListEntry) => 100 - ratioOf(r) * 100;
   return (
-    <nav
-      aria-label="Run history"
-      class="space-y-1 animate-enter"
-      style={{ "--i": 2 }}
-      onMouseLeave={() => onPreviewRun(null)}
-    >
+    <nav aria-label="Run history" class="space-y-1 animate-enter" style={{ "--i": 2 }}>
       <div class="relative h-16 mx-2">
         <svg
           class="absolute inset-0 w-full h-full overflow-visible"
@@ -61,8 +53,6 @@ export function RunTimeline({
               aria-label={`${shortDate(r.at)} · ${r.sha.slice(0, 7)} · ${r.passing}/${r.counted}`}
               aria-current={active}
               onClick={() => onSelectRun(r)}
-              onMouseEnter={() => onPreviewRun(r)}
-              onFocus={() => onPreviewRun(r)}
               class="absolute -translate-x-1/2 -translate-y-1/2 p-2 group"
               style={{ left: `${x(i)}%`, top: `${y(r)}%` }}
             >

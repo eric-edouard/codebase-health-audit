@@ -4,6 +4,7 @@ import type { MergedCriterion, StoredScoreboard } from "../../../src/core/scoreb
 import { scorerLabel } from "../../../src/shared/live-progress";
 import type { RunListEntry } from "../../../src/shared/types";
 import { gradeBadgeClass, modalBackdropKeyDown, useDialogFocus } from "../styles";
+import { missingReason } from "./coverage";
 import { FixedLineagePill, LineagePill } from "./LineagePill";
 
 interface CellModalProps {
@@ -86,7 +87,7 @@ function CriterionFlags({ criterion }: { criterion: MergedCriterion }) {
   }
   if (criterion.grade === null) {
     flags.push({
-      label: "Not assessed (?) · passing grades require both scorers to agree",
+      label: missingReason(criterion),
       tone: "bg-bad-500/15 text-bad-700 dark:text-bad-300",
     });
   }

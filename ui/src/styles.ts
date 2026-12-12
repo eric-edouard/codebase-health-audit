@@ -55,34 +55,3 @@ export function useDialogFocus(onClose: () => void) {
   }, [onClose]);
   return dialogRef;
 }
-
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve));
-const cellTile = (id: string) => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(id)}"]`);
-
-/**
- * Runs a UI state change inside a view transition: screens cross-fade with blur, and a matrix tile
- * morphs into its modal (`morph.to`) or back (`morph.from`). Plain update when unsupported or reduced motion.
- */
-export function transition(update: () => void, morph?: { from: string | null; to: string | null }): void {
-  // A hidden tab renders no frames, so a view transition would never run its update; apply it directly.
-  if (
-    !document.startViewTransition ||
-    document.visibilityState !== "visible" ||
-    matchMedia("(prefers-reduced-motion: reduce)").matches
-  ) {
-    update();
-    return;
-  }
-  const opening = morph?.to ? cellTile(morph.to) : null;
-  const closing = morph?.from ? cellTile(morph.from) : null;
-  if (opening) opening.style.viewTransitionName = "cell";
-  const vt = document.startViewTransition(async () => {
-    if (opening) opening.style.viewTransitionName = "";
-    update();
-    await nextTask();
-    if (closing) closing.style.viewTransitionName = "cell";
-  });
-  void vt.finished.finally(() => {
-    if (closing) closing.style.viewTransitionName = "";
-  });
-}
