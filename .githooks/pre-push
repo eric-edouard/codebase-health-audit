@@ -1,3 +1,4 @@
 #!/usr/bin/env sh
+# CI runs locally here. Keep this check out of GitHub Actions.
 set -e
 bun run check
