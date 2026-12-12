@@ -155,6 +155,21 @@ describe("suitabilityWarnings, compareScoreboards, and UI HTTP server", () => {
     expect(cmp.passingDelta).toBe(1);
     expect(cmp.improved).toHaveLength(1);
     expect(cmp.regressed).toHaveLength(0);
+    for (const mutation of [
+      { hash: "different" },
+      { single: true },
+      { stale: true },
+      { trend: "carried" as const },
+      { grade: null },
+    ]) {
+      const changed = compareScoreboards("r1", base, "r2", {
+        ...head,
+        criteria: [{ ...first, ...mutation }],
+      });
+      expect(changed.comparable).toBe(0);
+      expect(changed.unchanged).toBe(0);
+      expect(changed.passingDelta).toBe(0);
+    }
   });
 });
 

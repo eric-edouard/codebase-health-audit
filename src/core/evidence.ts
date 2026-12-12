@@ -44,14 +44,12 @@ export function combineEvidence(c: Criterion, parts: (Grade | undefined)[]): Gra
   for (const ch of c.checks ?? []) {
     const values = parts.map((p) => p?.checks[ch.id] ?? null);
     const decisive = checkMode(ch) === "any";
-    checks[ch.id] =
-      checkMode(ch) === "global" && parts.length > 1
-        ? null
-        : values.includes(decisive)
-          ? decisive
-          : values.includes(null)
-            ? null
-            : !decisive;
+    if (checkMode(ch) === "global") {
+      if (parts.length !== 1) throw new Error("Global checks require one complete assignment");
+      checks[ch.id] = values[0] ?? null;
+      continue;
+    }
+    checks[ch.id] = values.includes(decisive) ? decisive : values.includes(null) ? null : !decisive;
   }
   return {
     ...first,
@@ -67,26 +65,30 @@ export interface DisputedClaim {
   criterionId: string;
   clauseId: string;
   ask: string;
-  slot: "a" | "b";
+  slot: "a" | "b" | "missing";
   why: string;
   quotes: (Quote & { verdict?: string; testFile?: boolean })[];
-  missing: boolean;
+
   positive: boolean;
   mode: CheckMode;
   observations?: { chunk: string; a: boolean | null; b: boolean | null }[];
   complete?: boolean;
 }
 
+// Dispatch and settlement must agree about what a packet can establish.
+export function permitsRuling(claim: DisputedClaim, failure: boolean) {
+  if (claim.slot !== "missing") return failure ? claim.mode === "all" || !!claim.complete : claim.positive;
+  return !!claim.complete || (failure ? claim.mode === "all" : claim.mode === "any");
+}
+
 export function verifyRuling(claim: DisputedClaim, decision: string | undefined, quote?: Quote) {
   if (decision !== "failure" && decision !== "compliance") return;
   const failure = decision === "failure";
-
-  if (!quote || !claim.quotes.some((q) => q.file === quote.file && findQuoteLine(q.text, quote.text))) return;
-  const decisive = (claim.mode === "all" && failure) || (claim.mode === "any" && !failure);
-  if (!claim.missing) {
-    if (!failure && !claim.positive) return;
-    if (failure && claim.mode !== "all" && !claim.complete) return;
-    return failure;
-  }
-  if (claim.complete || decisive) return { failure, quote: { file: quote.file, text: quote.text } };
+  if (
+    !permitsRuling(claim, failure) ||
+    !quote ||
+    !claim.quotes.some((q) => q.file === quote.file && findQuoteLine(q.text, quote.text))
+  )
+    return;
+  return claim.slot === "missing" ? { failure, quote: { file: quote.file, text: quote.text } } : failure;
 }

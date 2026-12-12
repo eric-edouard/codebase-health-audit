@@ -63,6 +63,7 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("phase.changed"),
+    skippedClaims: z.array(z.string()).optional(),
     at: z.string().min(1),
     phase: z.enum([
       "mapping",
@@ -161,6 +162,8 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     ok: z.boolean(),
     durationMs: z.number().nonnegative(),
     reused: z.boolean().optional(),
+    omitted: z.array(z.string()).optional(),
+    dropped: z.array(z.object({ id: z.string(), issues: z.array(z.string()) })).optional(),
     gradeCount: z.number().int().nonnegative().optional(),
     usage: TokenUsageSchema.optional(),
     error: z.string().optional(),

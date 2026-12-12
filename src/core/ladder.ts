@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { GRADES, type Grade } from "./grades";
+import { certified, GRADES, type Grade, type Observation } from "./grades";
 import { type ClauseCheck, type Criterion, TIERS } from "./schemas";
 
 export function gradeIndex(grade: Grade): number {
@@ -49,9 +49,9 @@ interface AreaPassRatio {
   counted: number;
 }
 
-export function areaPassRatio(criteria: readonly { grade: Grade | null; counted: boolean }[]): AreaPassRatio {
+export function areaPassRatio(criteria: readonly (Observation & { counted: boolean })[]): AreaPassRatio {
   const counted = criteria.filter((c) => c.counted);
-  const passing = counted.filter((c) => isPassing(c.grade)).length;
+  const passing = counted.filter((c) => certified(c)).length;
   return {
     worst: worstGrade(counted.map((c) => c.grade)),
     passing,
@@ -59,7 +59,7 @@ export function areaPassRatio(criteria: readonly { grade: Grade | null; counted:
   };
 }
 
-export function passSummary(criteria: readonly { grade: Grade | null; counted: boolean; trend?: string }[]): {
+export function passSummary(criteria: readonly (Observation & { counted: boolean; trend?: string })[]): {
   passing: number;
   counted: number;
   pct: number;

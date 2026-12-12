@@ -147,7 +147,6 @@ echo '{"area":"core","grades":[{"id":"x","checks":{"a":true,"b":true,"c":true},"
             why: "",
             quotes: [{ file: "sample", text: "example", line: 1 }],
             positive: true,
-            missing: false,
             mode: "all",
           },
         ],

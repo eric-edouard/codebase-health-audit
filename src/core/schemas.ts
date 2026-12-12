@@ -184,17 +184,6 @@ const RawGradeSchema = z.object({
   fix: z.string().max(4_000).default(""),
 });
 
-const ResilientGradesSchema = z
-  .array(z.unknown())
-  .max(500)
-  .transform((items) =>
-    items.flatMap((item) => {
-      const parsed = RawGradeSchema.safeParse(item);
-      return parsed.success ? [parsed.data] : [];
-    }),
-  )
-  .refine((grades) => grades.length > 0, { message: "grades must contain at least one valid grade" });
-
 export const DefectSchema = z.object({
   criterion: z.string().min(1),
   harm: z.string().min(1),
@@ -202,15 +191,40 @@ export const DefectSchema = z.object({
   text: z.string().min(1),
 });
 
-export const RawScoreSchema = z.object({
-  area: z.string().min(1),
-  grades: ResilientGradesSchema,
-  defects: z.array(DefectSchema).default([]),
-  cuts: z.array(CutCandidateSchema).default([]),
-  conventions: z
-    .array(z.object({ topic: z.string().min(1), rule: z.string().min(1), examples: z.string().default("") }))
-    .default([]),
-});
+export function scoreSchema(onDrop?: (id: string, issues: string[]) => void) {
+  const ResilientGradesSchema = z
+    .array(z.unknown())
+    .max(500)
+    .transform((items) =>
+      items.flatMap((item) => {
+        const parsed = RawGradeSchema.safeParse(item);
+        if (parsed.success) return [parsed.data];
+        const id =
+          item && typeof item === "object" && "id" in item && typeof item.id === "string"
+            ? item.id
+            : "unknown";
+        onDrop?.(
+          id,
+          parsed.error.issues.slice(0, 5).map((issue) => `${issue.path.join(".")} (${issue.code})`),
+        );
+        return [];
+      }),
+    )
+    .refine((grades) => grades.length > 0, { message: "grades must contain at least one valid grade" });
+
+  return z.object({
+    area: z.string().min(1),
+    grades: ResilientGradesSchema,
+    defects: z.array(DefectSchema).default([]),
+    cuts: z.array(CutCandidateSchema).default([]),
+    conventions: z
+      .array(
+        z.object({ topic: z.string().min(1), rule: z.string().min(1), examples: z.string().default("") }),
+      )
+      .default([]),
+  });
+}
+export const RawScoreSchema = scoreSchema();
 export type RawScore = z.infer<typeof RawScoreSchema>;
 
 export const CheckerRulingsSchema = z.object({

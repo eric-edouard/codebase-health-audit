@@ -296,8 +296,9 @@ function ReaderHeader({
                     : "text-bad-600 dark:text-bad-300"
                 }
               >
-                {comparison.passingDelta >= 0 ? `+${comparison.passingDelta}` : comparison.passingDelta} vs
-                baseline ({comparison.improved.length} ↑ · {comparison.regressed.length} ↓)
+                {comparison.passingDelta >= 0 ? `+${comparison.passingDelta}` : comparison.passingDelta}{" "}
+                across {comparison.comparable} comparable grades vs baseline ({comparison.improved.length} ↑ ·{" "}
+                {comparison.regressed.length} ↓)
               </span>
             )}
             {usage && !unknownUsage && (
@@ -523,6 +524,7 @@ function Coverage({ report, total }: { report: ReturnType<typeof coverage>; tota
         {report.incomplete ? "Incomplete audit" : "Assessment coverage"} · {report.missing ?? "Unknown"} of{" "}
         {total} ungraded
       </h2>
+      {report.decisions && <p>{report.decisions}</p>}
       <p>Broad Read {report.broad}</p>
       {!!report.excluded.length && (
         <details>

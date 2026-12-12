@@ -81,11 +81,12 @@ function CriterionFlags({ criterion }: { criterion: MergedCriterion }) {
   }
   if (criterion.single) {
     flags.push({
-      label: "Single-scorer grade · only one scorer confirmed",
+      label: "Single-source grade",
       tone: "bg-warn-500/15 text-warn-800 dark:text-warn-200",
     });
   }
-  if (criterion.grade === null) {
+  if (criterion.threshold) flags.push({ label: `B threshold · ${criterion.threshold}`, tone: "muted" });
+  if (criterion.grade === null || Object.keys(criterion.gaps ?? {}).length) {
     flags.push({
       label: missingReason(criterion),
       tone: "bg-bad-500/15 text-bad-700 dark:text-bad-300",

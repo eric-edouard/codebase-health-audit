@@ -46,7 +46,7 @@ health_job audit "$repo" --areas core --angles scale,security --no-broad
 health_job audit "$repo" --areas engine --angles gating,reliability --skeptic-only --no-broad
 
 # Static-only fast check (0 LLM tokens — Biome, Fallow dead-code + dupes, Oxlint, SwiftLint, Ruff, workspace gating + import graph)
-health_job audit "$repo" --static-only
+health_job audit "$repo" --static-only --no-publish
 
 # Check live or final progress of an audit run (never grep events.jsonl by hand)
 bun run "$cli" status "$repo" --json
@@ -82,6 +82,14 @@ When the user wants to iteratively improve a repo's health score:
    - Feed the top Fix Packet from `scoreboard.json` (worst grade, highest projected lift) to the builder, commit the fix, and re-audit **only the touched scope** (`audit <repo> --areas <area> --angles <angles> --no-broad`, plus `--skeptic-only` when only one scorer disagreed). Batch fixes sharing the same scope. Check stale criteria before claiming the target is met.
    - Repeat per Fix Packet (or wave) until every targeted cell reaches the target grade (`B` or `A`) or the agreed wave cap is reached.
 4. **Final confirmation pass:** Run one full dual-provider audit (all areas + Broad Read) to confirm the entire matrix meets the target with zero regressions and log final token/cost totals.
+
+## Evidence and coverage
+
+- Start with the static-only command above for a mechanical check. A supplied map can run setup and measurements. Review commands first. Generated maps cannot authorize commands.
+- Probe commands stay off unless explicitly enabled with `--trusted-probes` on a supplied map. Review each unique command before opting in. Probe status and locations are leads only.
+- Read the local evidence manifest, tool failures, exclusions and unresolved checks before expanding scope. A global question needs its complete scope. Split it only when the requirement really permits independent decisions.
+- Report confirmed B decisions separately from exact letters. Include single-source letters, gaps, carried and stale rows, reused slots and optional Broad Read status. Compare only current, matching criteria.
+- See [remaining gaps](../../GAPS.md) for the conditions for a paid pilot.
 
 ## Exact-Match Model Routing & Telemetry
 

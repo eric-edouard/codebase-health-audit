@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { matchesAnyGlob } from "../core/batches";
 import { criterionHash } from "../core/ladder";
 import { testFile } from "../core/quotes";
 import type { HealthMap, StaticDossier } from "../core/schemas";
+import { matchesAnyGlob } from "../core/scope";
 import type { SelectedModel } from "../discovery/tiers";
 import type { GraphEdge } from "../graph/digest";
 import { runPool } from "../static/exec";
@@ -109,11 +109,20 @@ export async function indexInputs(
 }
 
 function dependencyDigest(edges: readonly GraphEdge[], hashes: Map<string, string>) {
+  const config = digest(
+    [...hashes]
+      .filter(([f]) =>
+        /(^|\/)(package\.json|tsconfig[^/]*\.json|[^/]+\.lockb?|pnpm-lock\.yaml|package-lock\.json|biome\.jsonc?)$/.test(
+          f,
+        ),
+      )
+      .sort(),
+  );
   const deps = Map.groupBy(edges, (e) => e.from);
   function closure(files: readonly string[]) {
     const seen = new Set(files);
     for (const f of seen) for (const { to } of deps.get(f) ?? []) seen.add(to);
-    return digest([...seen].sort().map((f) => [f, hashes.get(f)]));
+    return digest([config, [...seen].sort().map((f) => [f, hashes.get(f)])]);
   }
   return closure;
 }

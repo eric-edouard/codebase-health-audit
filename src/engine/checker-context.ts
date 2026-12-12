@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { DisputedClaim } from "../core/evidence";
+import { type DisputedClaim, permitsRuling } from "../core/evidence";
 import { findQuoteLine, testFile } from "../core/quotes";
 import type { Quote } from "../core/schemas";
 import type { AreaChunkTask } from "./scoring";
@@ -35,7 +35,7 @@ function evidenceWindow(candidates: ReturnType<typeof rankSource>[]) {
 // Skip only chunks both scorers already established in the non-decisive direction.
 function needsReview(claim: DisputedClaim, t: AreaChunkTask) {
   if (!t.criteria.some((c) => c.id === claim.criterionId)) return false;
-  if (!claim.missing || claim.mode === "global") return true;
+  if (claim.slot !== "missing") return true;
   const seen = claim.observations?.find((o) => o.chunk === t.chunkId);
   const settled = claim.mode === "all";
   return seen?.a !== settled || seen.b !== settled;
@@ -66,4 +66,25 @@ export async function resolveQuoteLines(
     out.push({ ...claim, why: claim.why.slice(0, 1800), quotes, complete });
   }
   return out;
+}
+
+// Accusations go to the other slot. Missing evidence has no accuser. Fill open batch
+// capacity before opening another batch, preferring the less loaded provider on ties.
+export function checkerPlan(claims: DisputedClaim[]) {
+  const queues: { a: DisputedClaim[]; b: DisputedClaim[] } = { a: [], b: [] };
+  const skipped: string[] = [],
+    missing: DisputedClaim[] = [];
+  for (const c of claims) {
+    if (!c.quotes.some((q) => q.text.trim()) || !(permitsRuling(c, true) || permitsRuling(c, false)))
+      skipped.push(c.key);
+    else if (c.slot === "missing") missing.push(c);
+    else queues[c.slot].push(c);
+  }
+  for (const c of missing) {
+    const a = queues.a.length,
+      b = queues.b.length;
+    const fillA = (a % 15 === 0) === (b % 15 === 0) ? a <= b : a % 15 !== 0;
+    queues[fillA ? "a" : "b"].push(c);
+  }
+  return { queues, skipped };
 }

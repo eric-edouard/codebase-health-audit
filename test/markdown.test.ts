@@ -216,7 +216,7 @@ describe("Markdown reports, SVG badges, and single-scorer merge", () => {
     const dashMd = renderDashboardMarkdown(runs, detail, { repoWebUrl: "https://github.com/org/demo" });
     expect(dashMd).toContain("xychart-beta");
     expect(dashMd).toContain("badges/health.svg");
-    expect(dashMd).toContain("| +1 |");
+    expect(dashMd).not.toContain("| +1 |");
     expect(dashMd).toContain("runs/2026-12-12T08-00-00-000Z.md");
   });
 });

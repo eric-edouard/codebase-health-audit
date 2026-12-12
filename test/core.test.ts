@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { buildFixPackets, matchesAnyGlob } from "../src/core/batches";
+import { buildFixPackets } from "../src/core/batches";
 import { AuditEventSchema } from "../src/core/events-schema";
 import { allFailingClauses, areaPassRatio, criterionHash, ladder, worstGrade } from "../src/core/ladder";
 import { mergeCriterion } from "../src/core/merge";
 import { dedupeQuotes, extractQuotesByClause, findQuoteLine } from "../src/core/quotes";
 import type { Criterion } from "../src/core/schemas";
+import { matchesAnyGlob } from "../src/core/scope";
 import { estimateCostUsd } from "../src/core/usage";
 import { formatFixPacketMarkdown } from "../src/shared/policy";
 

@@ -149,6 +149,7 @@ export async function invokeLlmJson<T>(
   opts: LlmCallOptions & {
     schema: z.ZodType<T, z.ZodTypeDef, unknown>;
     acquire?: () => Promise<(ok: boolean, cause?: Backoff) => void>;
+    singleAttempt?: boolean;
     onStart?: () => void;
     onRetry?: (attempt: number, error: string) => void;
   },
@@ -160,7 +161,8 @@ export async function invokeLlmJson<T>(
   let totalUsage = emptyUsage();
   let lastError = "unknown error";
 
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  const limit = opts.singleAttempt ? 1 : 2;
+  for (let attempt = 1; attempt <= limit; attempt++) {
     const release = await opts.acquire?.();
     let call: LlmCallResult;
     try {
@@ -183,7 +185,7 @@ export async function invokeLlmJson<T>(
       lastError = parsed.error;
     }
     release?.(false, call.cause);
-    if (attempt < 2) opts.onRetry?.(attempt + 1, lastError);
+    if (attempt < limit) opts.onRetry?.(attempt + 1, lastError);
   }
   return { ok: false, error: lastError, durationMs: totalMs, usage: totalUsage };
 }

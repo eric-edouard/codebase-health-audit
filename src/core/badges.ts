@@ -74,7 +74,7 @@ function gradeSummary(board: StoredScoreboard): { text: string; color: string } 
   let graded = 0;
   let worstIdx = -1;
   for (const c of board.criteria) {
-    if (!c.counted || !c.grade) continue;
+    if (!c.counted || !c.grade || c.single || c.stale) continue;
     const idx = gradeIndex(c.grade);
     sumIdx += idx;
     graded++;

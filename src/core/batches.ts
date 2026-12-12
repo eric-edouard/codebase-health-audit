@@ -1,6 +1,7 @@
 import type { Grade } from "./grades";
 import { gradeIndex, isPassing, worstGrade } from "./ladder";
-import type { Quote, StaticFinding } from "./schemas";
+import type { Quote } from "./schemas";
+import { matchesAnyGlob } from "./scope";
 import type { FixPacket, MergedCriterion } from "./scoreboard-schema";
 
 interface WorkingBatch {
@@ -8,20 +9,6 @@ interface WorkingBatch {
   criteria: MergedCriterion[];
   joins: Set<string>;
   files: Set<string>;
-}
-
-const globCache = new Map<string, Bun.Glob>();
-
-export function matchesAnyGlob(file: string, patterns: readonly string[]): boolean {
-  for (const pat of patterns) {
-    let glob = globCache.get(pat);
-    if (!glob) {
-      glob = new Bun.Glob(pat);
-      globCache.set(pat, glob);
-    }
-    if (glob.match(file)) return true;
-  }
-  return false;
 }
 
 function problemFilesOf(criterion: MergedCriterion): Set<string> {
@@ -150,10 +137,4 @@ export function buildFixPackets(
         (a.criteria[0] ?? "").localeCompare(b.criteria[0] ?? ""),
     )
     .map((p, idx) => ({ ...p, id: `batch-${String(idx + 1).padStart(2, "0")}` }));
-}
-
-export function scopeFindings(raw: StaticFinding[], repoDir: string, exclude: readonly string[]) {
-  return raw
-    .filter((f) => !matchesAnyGlob(f.file.replace(`${repoDir}/`, ""), exclude))
-    .map((f) => ({ ...f, file: f.file.replace(`${repoDir}/`, "") }));
 }

@@ -1,7 +1,7 @@
-import { matchesAnyGlob } from "../core/batches";
 import { GRADES, type Grade } from "../core/grades";
 import type { MeasuredOutcome } from "../core/merge";
 import type { HealthMap, ProbeEvidence, StaticDossier } from "../core/schemas";
+import { matchesAnyGlob } from "../core/scope";
 import { runCommand, runPool } from "../static/exec";
 import type { EventLog } from "./events";
 import { WORKSPACE_AREA } from "./workspace-area";

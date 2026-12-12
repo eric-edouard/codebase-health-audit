@@ -1,10 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CutCandidate } from "../core/broad-schema";
-import { auditCoverage, type Coverage, formatCoverage } from "../core/coverage";
+import { auditCoverage, type Coverage, explainGaps, formatCoverage } from "../core/coverage";
 import { applyCriterionLineage } from "../core/lineage";
 import type { MeasuredOutcome, Rulings } from "../core/merge";
-
 import { type HealthMap, implicitModeCount, type PonytailMarker, type StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { summarizeRunUsage, type TokenUsage } from "../core/usage";
@@ -126,6 +125,7 @@ async function runLlmStages(opts: {
 
   const { scheduler, slotA, slotB, reused } = await runDualScorers({
     tasks: opts.tasks,
+    originals: new Map(map?.criteria.map((c) => [c.id, c])),
     scorerA,
     scorerB,
     forceSlot,
@@ -181,7 +181,8 @@ async function finalizeScoreboard(opts: {
   startedAt: number;
   usageEntries: Array<{ model: string; usage: TokenUsage }>;
 }): Promise<{ passing: number; counted: number; fixPacketCount: number; coverage: Coverage }> {
-  const { runOpts, merged, unruled, events } = opts;
+  const { runOpts, unruled, events } = opts;
+  const merged = explainGaps(opts.merged, await events.readAll(), !!runOpts.staticOnly);
   emitSettledCellEvents(merged, runOpts.map, events);
   const { passing, counted, fixPacketCount, scoreboard } = assembleScoreboard({
     runId: opts.runId,
@@ -485,22 +486,13 @@ async function executePipelineBody(
   startedAt: number,
 ): Promise<RunOutcome> {
   const prepared = await prepareRunArtifacts(opts, ctx, runsDir);
-  const {
-    sha,
-    commitUrl,
-    whole,
-    excluded,
-    activeMap,
-    runOpts,
-    staticDossier,
-    staticByCriterion,
-    measuredOutcomes,
-    chunksByArea,
-  } = prepared;
   await saveEvidence(ctx.runDir, opts, prepared);
+  const { sha, commitUrl, whole, excluded, activeMap, runOpts } = prepared;
+  const { staticDossier, staticByCriterion, measuredOutcomes, chunksByArea } = prepared;
   const prevEntry = await loadLatestScoreboardEntry(runsDir, ctx.slug, ctx.runId);
   const prevBoard = prevEntry?.board ?? null;
   const usageEntries: Array<{ model: string; usage: TokenUsage }> = [];
+
   const isPartial = Boolean(opts.areas?.length || opts.angles?.length);
   const { slotA, slotB, rulings, reused } = await runLlmStages({
     reuseDir: isPartial && prevEntry ? join(runsDir, ctx.slug, prevEntry.runId) : undefined,
@@ -514,6 +506,10 @@ async function executePipelineBody(
     events: ctx.events,
     onUsage: (model, usage) => usageEntries.push({ model, usage }),
   });
+  await writeFile(
+    join(ctx.runDir, "settlement.json"),
+    JSON.stringify({ rulings, reused, slotA: [...slotA.byCriterion], slotB: [...slotB.byCriterion] }),
+  );
   const { merged, unruled } = mergeAllCriteria(
     activeMap,
     staticByCriterion,

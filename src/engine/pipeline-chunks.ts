@@ -1,8 +1,8 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { matchesAnyGlob } from "../core/batches";
 import type { ProbeEvidence } from "../core/schemas";
 import { DEFAULT_MAX_CHUNK_TOKENS, type HealthMap, type StaticDossier } from "../core/schemas";
+import { matchesAnyGlob } from "../core/scope";
 import { type GraphEdge, summarizeGraph } from "../graph/digest";
 import { extractImportEdges } from "../graph/edges";
 import { splitAreaIntoChunks } from "../graph/splitter";
@@ -116,6 +116,7 @@ export async function prepareAreaChunks(
         chunkId: id,
         ...meta,
         prompt: packed.prompt,
+        retryPrompt: packed.retryPrompt,
         criteria: assigned,
         files: selected,
         dependencyHash: index.closure(selected),

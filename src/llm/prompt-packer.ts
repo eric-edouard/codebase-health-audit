@@ -9,6 +9,7 @@ interface PackedPrompt {
   fileCount: number;
   approxTokens: number;
   prompt: string;
+  retryPrompt: (ids: Set<string>) => string;
 }
 
 function formatOutputTemplate(areaKey: string): string {
@@ -87,26 +88,27 @@ export async function packForceFedPrompt(opts: {
     "## Required JSON Output Format (return ONLY valid JSON, no markdown prose)",
     formatOutputTemplate(areaKey),
   ];
+  const rubric = JSON.stringify(
+    opts.criteria.map((c) => ({
+      id: c.id,
+      angle: c.angle,
+      question: c.question,
+      checks: c.checks?.map(({ id, ask, mode }) => ({
+        id,
+        ask,
+        mode: checkMode({ mode }),
+        probe: opts.probes?.[`${c.id}|${id}`],
+      })),
+    })),
+    null,
+    2,
+  );
   const tail = [
     `Chunk: ${opts.chunkId}`,
     "",
     "## Criteria to score",
     "Probe status and diagnostic locations are leads only. Never infer compliance or failure from command status. Verify against embedded sources.",
-    JSON.stringify(
-      opts.criteria.map((c) => ({
-        id: c.id,
-        angle: c.angle,
-        question: c.question,
-        checks: c.checks?.map(({ id, ask, mode }) => ({
-          id,
-          ask,
-          mode: checkMode({ mode }),
-          probe: opts.probes?.[`${c.id}|${id}`],
-        })),
-      })),
-      null,
-      2,
-    ),
+    rubric,
   ];
 
   if (opts.extraContext?.trim()) {
@@ -140,11 +142,18 @@ export async function packForceFedPrompt(opts: {
     included++;
   }
 
-  const prompt = [...head, ...sources, ...tail].join("\n");
+  const prefix = `${[...head, ...sources].join("\n")}\n`;
+  const prompt = prefix + tail.join("\n");
+  const retryPrompt = (ids: Set<string>) => {
+    const subset = JSON.parse(rubric).filter((c: { id: string }) => ids.has(c.id));
+    return prefix + tail.map((line) => (line === rubric ? JSON.stringify(subset, null, 2) : line)).join("\n");
+  };
+
   return {
     chunkId: opts.chunkId,
     fileCount: included,
     approxTokens: Math.ceil(prompt.length / 4),
     prompt,
+    retryPrompt,
   };
 }
