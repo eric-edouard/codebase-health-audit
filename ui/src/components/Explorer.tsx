@@ -1,6 +1,7 @@
 import { type ComponentChildren, createContext } from "preact";
 import { useContext, useState } from "preact/hooks";
 import { GRADES } from "../../../src/core/grades";
+import { criterionGrid, groupRows } from "./criterionGrid";
 import type { ExecutionJob } from "./executionJobs";
 
 export type Panel = "Explorer" | "Improvements" | "Execution";
@@ -71,78 +72,128 @@ function subject(id: string) {
   return name.replaceAll("-", " ");
 }
 
+function moveInGrid(e: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
+  const direction = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (!direction) return;
+  e.preventDefault();
+  const button = e.currentTarget;
+  const cell = button.closest("td");
+  const row = button.closest("tr");
+  if (!cell || !row) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const buttons = Array.from(row.querySelectorAll("button")).filter((b) => !b.disabled);
+    buttons[buttons.indexOf(button) + direction]?.focus();
+    return;
+  }
+  const rows = button.closest("table")?.rows;
+  if (!rows) return;
+  for (let i = row.rowIndex + direction; rows[i]; i += direction) {
+    const target = rows[i]?.cells[cell.cellIndex]?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    if (target) {
+      target.focus();
+      return;
+    }
+  }
+}
+
+interface GridActions {
+  inspect: (id: string) => void;
+  open: (id: string) => void;
+}
+
+function Square({
+  t,
+  dimmed,
+  selected,
+  inspect,
+  open,
+}: GridActions & { t: Tile; dimmed: boolean; selected: boolean }) {
+  return (
+    <button
+      type="button"
+      data-cell={t.id}
+      data-grade={t.label}
+      data-letter={t.label}
+      disabled={dimmed}
+      onKeyDown={moveInGrid}
+      aria-label={`${t.area}, ${t.angle}, ${subject(t.id)}, ${t.status}`}
+      aria-current={selected ? "true" : undefined}
+      class={[
+        "audit-square",
+        t.provisional || ["Scoring", "Static check", "Cross-checking"].includes(t.status)
+          ? "live-shimmer"
+          : /^[A-E?]$/.test(t.label) && "animate-settle",
+        t.provisional && "provisional",
+        t.disputed && "dispute",
+        t.carried && "carried",
+        dimmed && "dim",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      onMouseEnter={() => inspect(t.id)}
+      onFocus={() => inspect(t.id)}
+      onClick={() => open(t.id)}
+    >
+      {t.label}
+    </button>
+  );
+}
+
 function Grid({
-  tiles,
+  rows,
+  angles,
   current,
   matches,
   inspect,
   open,
-}: {
-  tiles: Tile[];
-  current?: Tile;
-  matches: Set<string>;
-  inspect: (id: string) => void;
-  open: (id: string) => void;
-}) {
-  const areas = groupRows(tiles, (t) => t.area);
-  const rows = Array.from(areas, ([area, items]) => ({
-    area,
-    items: items.sort((a, b) => a.angle.localeCompare(b.angle) || a.id.localeCompare(b.id)),
-  }));
-  const column = rows.find((r) => r.area === current?.area)?.items.findIndex((t) => t.id === current?.id);
+}: GridActions &
+  ReturnType<typeof criterionGrid<Tile>> & {
+    current?: Tile;
+    matches: Set<string>;
+  }) {
   return (
     <div class="audit-scroll">
-      <table class="audit-grid" aria-label="Criteria by area, sorted by angle and name">
+      <table class="audit-grid" aria-label="Criteria by area and angle">
+        <thead>
+          <tr>
+            <th scope="col">Area</th>
+            {angles.map((angle) => (
+              <th key={angle} scope="col" data-lit={current?.angle === angle}>
+                <span>{angle}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
         <tbody>
-          {rows.map(({ area, items }) => (
-            <tr key={area} data-lit={current?.area === area}>
-              <th scope="row">{area}</th>
-              {items.map((t, i) => (
-                <td key={t.id} data-lit={i === column}>
-                  <button
-                    type="button"
-                    key={t.id}
-                    data-cell={t.id}
-                    data-grade={t.label}
-                    data-letter={t.label}
-                    disabled={!matches.has(t.id)}
-                    onKeyDown={(e) => {
-                      const direction = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
-                      if (!direction) return;
-                      e.preventDefault();
-                      const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
-                      const buttons = Array.from(
-                        e.currentTarget.closest("table")?.querySelectorAll<HTMLButtonElement>("button") ?? [],
-                      ).filter((b) => !b.disabled);
-                      const route = vertical
-                        ? buttons.filter((b) => (b.parentElement as HTMLTableCellElement).cellIndex === i + 1)
-                        : buttons;
-                      route[route.indexOf(e.currentTarget) + direction]?.focus();
-                    }}
-                    aria-label={`${area}, ${t.angle}, ${subject(t.id)}, ${t.status}`}
-                    aria-current={current?.id === t.id ? "true" : undefined}
-                    class={[
-                      "audit-square",
-                      t.provisional || ["Scoring", "Static check", "Cross-checking"].includes(t.status)
-                        ? "live-shimmer"
-                        : /^[A-E?]$/.test(t.label) && "animate-settle",
-                      t.provisional && "provisional",
-                      t.disputed && "dispute",
-                      t.carried && "carried",
-                      !matches.has(t.id) && "dim",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    onMouseEnter={() => inspect(t.id)}
-                    onFocus={() => inspect(t.id)}
-                    onClick={() => open(t.id)}
-                  >
-                    {t.label}
-                  </button>
-                </td>
-              ))}
-            </tr>
-          ))}
+          {rows.map(({ area, cells }) => {
+            return (
+              <tr key={area} data-lit={current?.area === area}>
+                <th scope="row">{area}</th>
+                {cells.map(({ angle, checks }) => {
+                  if (!checks) return <td key={angle} />;
+                  return (
+                    <td key={angle} data-lit={current?.angle === angle}>
+                      <div
+                        class="criterion-group"
+                        style={{ "--columns": checks.length === 4 ? 2 : Math.min(3, checks.length) }}
+                      >
+                        {checks.map((t) => (
+                          <Square
+                            key={t.id}
+                            t={t}
+                            selected={current?.id === t.id}
+                            dimmed={!matches.has(t.id)}
+                            inspect={inspect}
+                            open={open}
+                          />
+                        ))}
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -151,6 +202,7 @@ function Grid({
 
 export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) => void }) {
   const { query, search, angle, filter, hover, inspect, pinned, pin, grade, choose } = useWorkspace();
+  const { angles, rows } = criterionGrid(tiles);
   const distribution = groupRows(
     tiles.filter((t) => !t.provisional),
     (t) => t.label,
@@ -208,7 +260,7 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
           />
           <select aria-label="Filter by angle" value={angle} onChange={(e) => filter(e.currentTarget.value)}>
             <option value="">All angles</option>
-            {[...new Set(tiles.map((t) => t.angle))].map((a) => (
+            {angles.map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>
@@ -231,7 +283,8 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
           </small>
         </div>
         <Grid
-          tiles={tiles}
+          rows={rows}
+          angles={angles}
           matches={new Set(shown.map((t) => t.id))}
           current={current}
           inspect={inspect}
@@ -335,15 +388,4 @@ export function Pairs({
       })}
     </section>
   );
-}
-
-export function groupRows<T>(items: T[], key: (item: T) => string) {
-  const result = new Map<string, T[]>();
-  for (const item of items) {
-    const name = key(item);
-    const group = result.get(name) ?? [];
-    group.push(item);
-    result.set(name, group);
-  }
-  return result;
 }

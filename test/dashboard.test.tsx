@@ -237,3 +237,20 @@ test("legacy breakdown preserves recorded coverage and distinguishes uncertain a
   ];
   expect(coverage(detail).decisions).toContain("confirmed for 0");
 });
+
+import { criterionGrid } from "../ui/src/components/criterionGrid";
+
+test("each angle keeps its column across gaps and groups every check without moving the source tiles", () => {
+  const tiles = [
+    { area: "web", angle: "scale", id: "two" },
+    { area: "api", angle: "gating", id: "guard" },
+    { area: "web", angle: "scale", id: "one" },
+  ];
+  const { angles, rows } = criterionGrid(tiles);
+  expect(angles).toEqual(["gating", "scale"]);
+  expect(rows.map((row) => row.cells.map((c) => c.checks?.map((t) => t.id)))).toEqual([
+    [undefined, ["one", "two"]],
+    [["guard"], undefined],
+  ]);
+  expect(tiles[0]?.id).toBe("two");
+});

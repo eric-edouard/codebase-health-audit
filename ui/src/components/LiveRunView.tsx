@@ -5,7 +5,8 @@ import { formatCostUsd, formatTokens, runLimitUrl } from "../../../src/shared/po
 import type { AuditEvent } from "../../../src/shared/types";
 import { clauseTextClass, gradeBadgeClass } from "../styles";
 import { partialUsage } from "./coverage";
-import { Explorer, groupRows, Pairs, Panels, useWorkspace } from "./Explorer";
+import { groupRows } from "./criterionGrid";
+import { Explorer, Pairs, Panels, useWorkspace } from "./Explorer";
 import { type ExecutionJob, executionJobs } from "./executionJobs";
 import { LiveCellModal, liveStatusLabel, ScorerStatusPills } from "./LiveCellModal";
 import { Diagnostics, duration, Progress } from "./LiveHeader";
