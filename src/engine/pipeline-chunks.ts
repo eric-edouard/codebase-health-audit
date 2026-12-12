@@ -97,6 +97,9 @@ export async function prepareAreaChunks(
   const chunksByArea: Record<string, { id: string; fileCount: number; tokens: number }[]> = {};
   const tasks: AreaChunkTask[] = [];
   const gaps: Record<string, Record<string, null>> = Object.create(null);
+  for (const [id, row] of Object.entries(opts.answers))
+    for (const [check, answer] of Object.entries(row))
+      if (answer === null) gaps[id] = { ...gaps[id], [check]: null };
   if (!map || opts.staticOnly) return { chunksByArea, tasks, gaps };
 
   const promptsDir = join(runDir, "prompts");

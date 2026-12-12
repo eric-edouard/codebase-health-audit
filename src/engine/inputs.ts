@@ -127,7 +127,13 @@ export async function indexInputs(
         inputs[c.id] = digest([
           criterionHash(c),
           common,
-          c.checks?.filter((ch) => ch.sources).map((ch) => closure(bundles.get(`${c.id}|${ch.id}`) ?? [])),
+          c.checks
+            ?.filter((ch) => ch.sources)
+            .map((ch) => {
+              const bundle = bundles.get(`${c.id}|${ch.id}`) ?? [];
+              const assigned = new Set(bundle);
+              return [closure(bundle), dossier.findings.filter((f) => assigned.has(f.file))];
+            }),
           c.checks?.map((ch) => ch.probe),
           measured ? [map.setup, sha] : null,
         ]);

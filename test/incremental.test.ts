@@ -9,6 +9,7 @@ import { scopeFindings } from "../src/core/scope";
 import type { SelectedModel } from "../src/discovery/tiers";
 import { EventLog } from "../src/engine/events";
 import { evidenceKey, indexInputs } from "../src/engine/inputs";
+import { planEvidence } from "../src/engine/pipeline";
 import { prepareAreaChunks } from "../src/engine/pipeline-chunks";
 import { assembleScoreboard, carryForwardUntouched } from "../src/engine/pipeline-settle";
 import { runDualScorers, validateChunkPreflight } from "../src/engine/scoring";
@@ -868,6 +869,82 @@ test("directory inventories count distinct tracked paths only", () => {
   expect(check(["x/a", "y/b"])).toBe(true);
   expect(GeneratedMapSchema.safeParse(m).success).toBe(false);
 });
+
+test("only the criterion consuming a cross-area finding loses its input match", () =>
+  fixture(async (dir) => {
+    const files = ["a.ts", "other.ts"];
+    for (const file of files) await writeFile(join(dir, file), "export {}");
+    const grid = MapSchema.parse({
+      ...map,
+      areas: [{ key: "core", scope: ["a.ts"] }],
+      criteria: [
+        criterion,
+        {
+          ...criterion,
+          id: "core.joint",
+          checks: [c.checks[0], c.checks[1], { ...c.checks[2], sources: ["other.ts"] }],
+        },
+      ],
+    });
+    const changed = StaticDossierSchema.parse({
+      ...dossier,
+      findings: [
+        {
+          file: "other.ts",
+          angle: "scale",
+          tool: "lint",
+          rule: "limit",
+          line: 1,
+          severity: "error",
+          message: "too large",
+        },
+      ],
+    });
+    const before = await indexInputs(dir, files, [], grid, dossier, "abc");
+    const after = await indexInputs(dir, files, [], grid, changed, "abc");
+    expect(after.inputs[c.id]).toBe(before.inputs[c.id]);
+    expect(after.inputs["core.joint"]).not.toBe(before.inputs["core.joint"]);
+  }));
+
+test(
+  "offline planning reports each unavailable gate once and never settles",
+  () =>
+    fixture(async (dir) => {
+      await writeFile(join(dir, "a.ts"), "export {}");
+      for (const args of [
+        ["init", "-q"],
+        ["add", "a.ts"],
+        [
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.org",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-qm",
+          "fixture",
+        ],
+      ])
+        expect(Bun.spawnSync(["git", ...args], { cwd: dir }).exitCode).toBe(0);
+      const checks = c.checks.map((ch, i) => ({ ...ch, measured: { command: i ? "true" : "exit 2" } }));
+      const grid = MapSchema.parse({ ...map, criteria: [{ ...criterion, checks }] });
+      const plan = await planEvidence({
+        repo: dir,
+        map: grid,
+        runsDir: join(dir, "runs"),
+        maxTokensPerChunk: 20000,
+      });
+      const saved = await Bun.file(join(plan.runDir, "evidence.json")).json();
+      expect(saved.staticByCriterion[c.id]).toEqual({ reads: null, cursor: true, links: true });
+      expect(saved.gaps[c.id]).toEqual({ reads: null });
+      expect(plan.blockedChecks).toBe(1);
+      expect(plan.packets).toBe(0);
+      expect(await Bun.file(join(plan.runDir, "scoreboard.json")).exists()).toBe(false);
+      expect(await Bun.file(join(dir, "docs/health/scoreboard.json")).exists()).toBe(false);
+    }),
+  30000,
+);
 
 import { planningCoverage } from "../src/engine/inputs";
 import { loadRepoMap } from "../src/engine/store";
