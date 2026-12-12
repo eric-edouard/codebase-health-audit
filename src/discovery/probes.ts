@@ -2,11 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import type {
-  ModelTier as CapabilityTier,
-  DiscoveredModel,
-  EffortLevel as ThinkingEffort,
-} from "../shared/types";
+import type { DiscoveredModel, EffortLevel, ModelTier } from "../shared/types";
 import { runCommand } from "../static/exec";
 
 const NON_CODE_MODEL_RE = /(?:imagine|image|video|audio|whisper|tts|embed|speech|realtime)/i;
@@ -24,19 +20,16 @@ export function isCodeCapableModel(id: string): boolean {
 
 const DEFAULT_CONTEXT_WINDOW = 200_000;
 
-function inferTier(id: string): {
-  tier: CapabilityTier;
-  contextWindow: number;
-  defaultEffort: ThinkingEffort;
-} {
+function inferTier(id: string): { tier: ModelTier; defaultEffort: EffortLevel } {
   const lower = id.toLowerCase();
+  if (lower === "gpt-6.3-astra") return { tier: "top", defaultEffort: "medium" };
   if (TOP_TIER_RE.test(lower)) {
-    return { tier: "top", contextWindow: DEFAULT_CONTEXT_WINDOW, defaultEffort: "high" };
+    return { tier: "top", defaultEffort: "high" };
   }
   if (FAST_TIER_RE.test(lower)) {
-    return { tier: "fast", contextWindow: DEFAULT_CONTEXT_WINDOW, defaultEffort: "low" };
+    return { tier: "fast", defaultEffort: "low" };
   }
-  return { tier: "middle", contextWindow: DEFAULT_CONTEXT_WINDOW, defaultEffort: "medium" };
+  return { tier: "middle", defaultEffort: "medium" };
 }
 
 export async function readTextSafe(path: string): Promise<string | null> {
@@ -61,7 +54,7 @@ export function buildDiscoveredModel(opts: {
     provider: opts.provider,
     cli: opts.cli,
     ...inferTier(opts.cliModel),
-    ...(opts.contextWindow ? { contextWindow: opts.contextWindow } : {}),
+    contextWindow: opts.contextWindow || DEFAULT_CONTEXT_WINDOW,
     source: "cli" as const,
     ...(opts.env ? { env: opts.env } : {}),
   };
