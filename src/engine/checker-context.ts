@@ -149,6 +149,6 @@ export function checkerPayload(batch: DisputedClaim[]) {
   if (!first?.complete) return JSON.stringify(batch);
   return JSON.stringify({
     sharedSourcesForEveryClaim: first.quotes,
-    claims: batch.map(({ quotes, ...claim }) => claim),
+    claims: batch.map(({ quotes: _quotes, ...claim }) => claim),
   });
 }
