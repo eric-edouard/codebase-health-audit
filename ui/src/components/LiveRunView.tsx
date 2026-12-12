@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Grade } from "../../../src/core/grades";
 import { type CellLive, initialLiveState, type JobLive } from "../../../src/shared/live-progress";
-import { formatCostUsd, formatTokens, runStreamUrl } from "../../../src/shared/policy";
+import { formatCostUsd, formatTokens, runLimitUrl } from "../../../src/shared/policy";
 import { clauseDotClass, clauseTextClass, gradeBadgeClass } from "../styles";
 import { LiveCellModal, liveStatusLabel, ScorerStatusPills } from "./LiveCellModal";
 import { duration, LiveHeader } from "./LiveHeader";
@@ -434,7 +434,7 @@ export function LiveRunView({
             runId === "latest" ||
             !["scoring", "checking"].includes(live.phase)
           }
-          url={runStreamUrl(repoSlug, runId).replace(/stream$/, "limit")}
+          url={runLimitUrl(repoSlug, runId)}
         />
       ))}
       {!providers.length && (

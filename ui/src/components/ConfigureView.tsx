@@ -402,20 +402,17 @@ function useConfigureForm(discovery: DiscoveryPayload, latestRepoRun: RunListEnt
 
 function Workload({
   form,
-  scope,
+  count,
   blocked,
 }: {
   form: ReturnType<typeof useConfigureForm>;
-  scope: ReturnType<typeof scopeSummary>;
+  count: ReturnType<typeof scopeSummary>;
   blocked: boolean;
 }) {
-  const { count, excluded, implicit } = scope;
   return (
     <div role="status">
       {form.staticOnly ? "Static" : form.isPartial ? "Targeted" : "Full"} audit ·{" "}
       {count === undefined ? "Scope determined at launch" : `${count} matching criteria`}
-      {excluded > 0 && <p>{excluded} fully excluded. Review the map before launching.</p>}
-      {implicit > 0 && <p>Checks without an explicit mode · {implicit}</p>}
       {blocked && (
         <p>
           {count === 0
@@ -439,9 +436,9 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
         f.includeBroad ? discovery.models.find((m) => m.id === f.broadModel) : null,
       );
 
-  const scope = scopeSummary(discovery, f.selectedAreas, f.selectedAngles);
+  const count = scopeSummary(discovery, f.selectedAreas, f.selectedAngles);
   const blocked =
-    scope.count === 0 || (!f.staticOnly && (!f.scorerA || !f.scorerB || (f.includeBroad && !f.broadModel)));
+    count === 0 || (!f.staticOnly && (!f.scorerA || !f.scorerB || (f.includeBroad && !f.broadModel)));
   const startAudit = async () => {
     if (blocked || launching) return;
     setLaunching(true);
@@ -537,7 +534,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             f.setSelectedAngles((p) => toggleItem(p, g));
           }}
         />
-        <Workload form={f} scope={scope} blocked={blocked} />
+        <Workload form={f} count={count} blocked={blocked} />
         {error && <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-xs">{error}</div>}
       </div>
       <button

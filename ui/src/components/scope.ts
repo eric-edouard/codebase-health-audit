@@ -1,14 +1,11 @@
 import type { DiscoveryPayload } from "../../../src/shared/types";
 
-type ScopeItem = { area: string; angle: string; excluded?: boolean; implicitModes?: number };
 export function scopeSummary(
-  d: Pick<DiscoveryPayload, "hasMap"> & { criteria?: ScopeItem[] },
+  d: Pick<DiscoveryPayload, "hasMap" | "criteria">,
   areas: string[],
   angles: string[],
 ) {
-  const selected = d.criteria?.filter((c) => areas.includes(c.area) && angles.includes(c.angle));
-  const excluded = selected?.filter((c) => c.excluded).length ?? 0;
-  const implicit = selected?.reduce((sum, c) => sum + (c.implicitModes ?? 0), 0) ?? 0;
-  const count = !d.hasMap ? undefined : !areas.length || !angles.length ? 0 : selected?.length;
-  return { count, excluded, implicit };
+  if (!d.hasMap) return undefined;
+  if (!areas.length || !angles.length) return 0;
+  return d.criteria?.filter((c) => areas.includes(c.area) && angles.includes(c.angle)).length;
 }

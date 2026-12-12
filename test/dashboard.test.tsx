@@ -6,18 +6,18 @@ import { coverage, missingReason } from "../ui/src/components/coverage";
 import { followRun } from "../ui/src/components/liveStream";
 import { scopeSummary } from "../ui/src/components/scope";
 
-test("scope counts intersections, exclusion and missing modes without blocking auto-map", () => {
+test("scope counts intersections without blocking auto-map", () => {
   const map = {
     hasMap: true,
     criteria: [
-      { area: "app", angle: "ui", implicitModes: 3, excluded: true },
+      { area: "app", angle: "ui" },
       { area: "db", angle: "data" },
     ],
   };
-  expect(scopeSummary(map, ["app"], ["ui"])).toEqual({ count: 1, excluded: 1, implicit: 3 });
-  expect(scopeSummary(map, ["app"], ["data"]).count).toBe(0);
-  expect(scopeSummary(map, [], ["ui"]).count).toBe(0);
-  expect(scopeSummary({ hasMap: false }, [], []).count).toBeUndefined();
+  expect(scopeSummary(map, ["app"], ["ui"])).toBe(1);
+  expect(scopeSummary(map, ["app"], ["data"])).toBe(0);
+  expect(scopeSummary(map, [], ["ui"])).toBe(0);
+  expect(scopeSummary({ hasMap: false }, [], [])).toBeUndefined();
 });
 
 test("completion with missing assessments, unruled claims and failed slots remains incomplete", () => {
