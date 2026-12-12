@@ -238,7 +238,7 @@ test("legacy breakdown preserves recorded coverage and distinguishes uncertain a
   expect(coverage(detail).decisions).toContain("confirmed for 0");
 });
 
-import { criterionGrid } from "../ui/src/components/criterionGrid";
+import { cellSummary, criterionGrid } from "../ui/src/components/criterionGrid";
 
 test("each angle keeps its column across gaps and groups every check without moving the source tiles", () => {
   const tiles = [
@@ -253,4 +253,19 @@ test("each angle keeps its column across gaps and groups every check without mov
     [["guard"], undefined],
   ]);
   expect(tiles[0]?.id).toBe("two");
+});
+
+test("one intersection shows its lowest known grade, flagging partial coverage and provisional work", () => {
+  const a = { label: "A" },
+    e = { label: "E" },
+    unknown = { label: "?" },
+    failed = { label: "!" };
+  expect(cellSummary([a, e])).toEqual({ primary: e, partial: false, provisional: false });
+  expect(cellSummary([unknown, e, unknown])).toEqual({ primary: e, partial: true, provisional: false });
+  expect(cellSummary([unknown, unknown])).toEqual({ primary: unknown, partial: false, provisional: false });
+  expect(cellSummary([a, failed]).primary).toBe(failed);
+  expect(cellSummary([a, { label: "C", provisional: true }])).toMatchObject({
+    primary: { label: "C" },
+    provisional: true,
+  });
 });

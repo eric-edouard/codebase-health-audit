@@ -1,7 +1,7 @@
 import { type ComponentChildren, createContext } from "preact";
-import { useContext, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { GRADES } from "../../../src/core/grades";
-import { criterionGrid, groupRows } from "./criterionGrid";
+import { cellSummary, criterionGrid, groupRows } from "./criterionGrid";
 import type { ExecutionJob } from "./executionJobs";
 
 export type Panel = "Explorer" | "Improvements" | "Execution";
@@ -12,6 +12,7 @@ function useSelection() {
   const [grade, choose] = useState("");
   const [hover, inspect] = useState("");
   const [pinned, pin] = useState("");
+  const [picked, pick] = useState<string>();
   const [job, pickJob] = useState("");
   const [queue, setQueue] = useState("All");
   return {
@@ -27,6 +28,8 @@ function useSelection() {
     inspect,
     pinned,
     pin,
+    picked,
+    pick,
     job,
     pickJob,
     queue,
@@ -102,13 +105,91 @@ interface GridActions {
   open: (id: string) => void;
 }
 
+function CheckStrip({ items }: { items: Tile[] }) {
+  if (!items.some((t) => t.checks.length)) return null;
+  return (
+    <span class="check-strip" aria-hidden="true">
+      {items.flatMap((t) =>
+        t.checks.map((c) => (
+          <i
+            key={JSON.stringify([t.id, c.id])}
+            data-check={c.status}
+            title={`${subject(t.id)} · ${c.id} · ${c.status}`}
+          />
+        )),
+      )}
+    </span>
+  );
+}
+
+function CriterionPicker({
+  items,
+  open,
+  close,
+}: {
+  items: Tile[];
+  open: GridActions["open"];
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const first = items[0];
+  return (
+    <dialog ref={dialog} class="criterion-picker" aria-labelledby="picker-title" onClose={close}>
+      <div class="flex justify-between items-center">
+        <h2 id="picker-title" class="capitalize font-semibold">
+          {first?.area} · {first?.angle}
+        </h2>
+        <button type="button" onClick={() => dialog.current?.close()}>
+          Close
+        </button>
+      </div>
+      <p class="text-sm muted">Choose a criterion to open its evidence.</p>
+      {items.map((t) => (
+        <button
+          type="button"
+          class="picker-option"
+          key={t.id}
+          onClick={() => {
+            dialog.current?.close();
+            close();
+            open(t.id);
+          }}
+        >
+          <span>
+            <span class="grade-face" data-letter={t.label}>
+              {t.label}
+            </span>
+            <CheckStrip items={[t]} />
+          </span>
+          <span>
+            <strong>{subject(t.id)}</strong>
+            <small>{t.question || t.status}</small>
+          </span>
+        </button>
+      ))}
+    </dialog>
+  );
+}
+
 function Square({
-  t,
+  items,
   dimmed,
   selected,
   inspect,
-  open,
-}: GridActions & { t: Tile; dimmed: boolean; selected: boolean }) {
+  activate,
+}: {
+  items: Tile[];
+  dimmed: boolean;
+  selected: boolean;
+  inspect: GridActions["inspect"];
+  activate: (t: Tile) => void;
+}) {
+  const { primary: t, partial, provisional } = cellSummary(items);
+  if (!t) return null;
+  const active = items.some((item) => ["Scoring", "Static check", "Cross-checking"].includes(item.status));
   return (
     <button
       type="button"
@@ -117,36 +198,33 @@ function Square({
       disabled={dimmed}
       onKeyDown={moveInGrid}
       aria-label={[
-        `${t.area}, ${t.angle}, ${subject(t.id)}, ${t.status}`,
-        ...t.checks.map((c) => `${c.id} ${c.status}`),
-      ].join(", ")}
+        `${t.area}, ${t.angle}, ${t.label}`,
+        partial && "partial",
+        ...items.map((item) => `${subject(item.id)}: ${item.status}`),
+      ]
+        .filter(Boolean)
+        .join(", ")}
       aria-current={selected ? "true" : undefined}
+      aria-haspopup="dialog"
       class={[
         "audit-square",
-        t.provisional || ["Scoring", "Static check", "Cross-checking"].includes(t.status)
-          ? "live-shimmer"
-          : /^[A-E?]$/.test(t.label) && "animate-settle",
-        t.provisional && "provisional",
-        t.disputed && "dispute",
-        t.carried && "carried",
+        provisional || active ? "live-shimmer" : /^[A-E?]$/.test(t.label) && "animate-settle",
+        provisional && "provisional",
+        items.some((item) => item.disputed) && "dispute",
+        items.every((item) => item.carried) && "carried",
         dimmed && "dim",
       ]
         .filter(Boolean)
         .join(" ")}
       onMouseEnter={() => inspect(t.id)}
       onFocus={() => inspect(t.id)}
-      onClick={() => open(t.id)}
+      onClick={() => activate(t)}
     >
       <span class="grade-face" data-letter={t.label}>
         {t.label}
+        {partial && <sup>*</sup>}
       </span>
-      {t.checks.length > 0 && (
-        <span class="check-strip" aria-hidden="true">
-          {t.checks.map((c) => (
-            <i key={c.id} data-check={c.status} title={`${c.id} · ${c.status}`} />
-          ))}
-        </span>
-      )}
+      <CheckStrip items={items} />
     </button>
   );
 }
@@ -163,6 +241,13 @@ function Grid({
     current?: Tile;
     matches: Set<string>;
   }) {
+  const { picked, pick } = useWorkspace();
+  const options = picked
+    ? rows
+        .flatMap((row) => row.cells)
+        .find((c) => c.checks?.some((t) => t.id === picked))
+        ?.checks?.filter((t) => matches.has(t.id))
+    : undefined;
   return (
     <div class="audit-scroll">
       <table class="audit-grid" aria-label="Criteria by area and angle">
@@ -183,23 +268,16 @@ function Grid({
                 <th scope="row">{area}</th>
                 {cells.map(({ angle, checks }) => {
                   if (!checks) return <td key={angle} />;
+                  const visible = checks.filter((t) => matches.has(t.id));
                   return (
                     <td key={angle} data-lit={current?.angle === angle}>
-                      <div
-                        class="criterion-group"
-                        style={{ "--columns": checks.length === 4 ? 2 : Math.min(3, checks.length) }}
-                      >
-                        {checks.map((t) => (
-                          <Square
-                            key={t.id}
-                            t={t}
-                            selected={current?.id === t.id}
-                            dimmed={!matches.has(t.id)}
-                            inspect={inspect}
-                            open={open}
-                          />
-                        ))}
-                      </div>
+                      <Square
+                        items={visible.length ? visible : checks}
+                        selected={current?.area === area && current.angle === angle}
+                        dimmed={!visible.length}
+                        inspect={inspect}
+                        activate={(t) => (visible.length > 1 ? pick(t.id) : open(t.id))}
+                      />
                     </td>
                   );
                 })}
@@ -208,6 +286,7 @@ function Grid({
           })}
         </tbody>
       </table>
+      {options?.length ? <CriterionPicker items={options} open={open} close={() => pick(undefined)} /> : null}
     </div>
   );
 }
@@ -226,7 +305,10 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
       (!angle || angle === t.angle) &&
       [t.id, subject(t.id), t.area, t.question, t.status].join(" ").toLowerCase().includes(needle),
   );
-  const current = shown.find((t) => t.id === pinned) ?? shown.find((t) => t.id === hover) ?? shown[0];
+  const focus = shown[0];
+  const peers = shown.filter((t) => t.area === focus?.area && t.angle === focus?.angle);
+  const current =
+    shown.find((t) => t.id === pinned) ?? shown.find((t) => t.id === hover) ?? cellSummary(peers).primary;
   if (!tiles.length)
     return (
       <p role="status" class="audit-empty">
@@ -291,9 +373,12 @@ export function Explorer({ tiles, open }: { tiles: Tile[]; open: (id: string) =>
             Reset
           </button>
           <small role="status">
-            {shown.length} of {tiles.length}
+            {shown.length} of {tiles.length} criteria
           </small>
         </div>
+        <p class="grid-note">
+          Each cell shows the lowest matching grade. * Some criteria are ungraded. Select a cell for evidence.
+        </p>
         <Grid
           rows={rows}
           angles={angles}

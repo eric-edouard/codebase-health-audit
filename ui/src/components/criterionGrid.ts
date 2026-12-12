@@ -1,3 +1,4 @@
+import { GRADES } from "../../../src/core/grades";
 export function groupRows<T>(items: T[], key: (item: T) => string) {
   const result = new Map<string, T[]>();
   for (const item of items) {
@@ -22,4 +23,23 @@ export function criterionGrid<T extends { area: string; angle: string; id: strin
     },
   );
   return { angles, rows };
+}
+
+// A display summary only. Keep missing grades visible without hiding known failures.
+export function cellSummary<T extends { label: string; provisional?: boolean }>(items: T[]) {
+  const letters: readonly string[] = GRADES;
+  const graded = items.filter((t) => letters.includes(t.label));
+  const primary =
+    items.find((t) => t.label === "!") ??
+    graded.reduce<T | undefined>(
+      (worst, t) => (!worst || letters.indexOf(t.label) > letters.indexOf(worst.label) ? t : worst),
+      undefined,
+    ) ??
+    items.find((t) => t.label === "⇄" || t.label === "···") ??
+    items[0];
+  return {
+    primary,
+    partial: !!graded.length && graded.length < items.length && primary?.label !== "!",
+    provisional: items.some((t) => t.provisional),
+  };
 }
