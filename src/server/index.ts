@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { implicitModeCount } from "../core/schemas";
+import { type HealthMap, implicitModeCount } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
@@ -81,6 +81,16 @@ function unsafeSegment(seg: string): boolean {
   return seg.includes("\0") || seg.startsWith(".") || /[/\\]/.test(seg);
 }
 
+export function discoveryCriteria(map: HealthMap, tracked: readonly string[]) {
+  const excluded = new Set(selectScope(map, tracked).excluded.map((c) => c.id));
+  return map.criteria.map(({ id, area, angle, checks }) => ({
+    area,
+    angle,
+    excluded: excluded.has(id),
+    implicitModes: implicitModeCount(checks),
+  }));
+}
+
 function streamDiscovery(repo: string): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -107,8 +117,8 @@ function streamDiscovery(repo: string): Response {
             )
           : [];
         const effective = map ? ensureWorkspaceArea(map) : undefined;
-        const scope = effective
-          ? selectScope(effective, filterSourceFiles(await listTrackedFiles(repo, "HEAD")))
+        const criteria = effective
+          ? discoveryCriteria(effective, filterSourceFiles(await listTrackedFiles(repo, "HEAD")))
           : undefined;
         const mapAreas = effective?.areas.map((a) => a.key) ?? [];
         const mapAngles = [...new Set((effective?.criteria ?? []).map((c) => c.angle))];
@@ -120,12 +130,7 @@ function streamDiscovery(repo: string): Response {
           repo,
           repoSlug,
           hasMap: Boolean(map),
-          criteria: effective?.criteria.map(({ id, area, angle, checks }) => ({
-            area,
-            angle,
-            excluded: !scope?.scopes.get(id)?.length,
-            implicitModes: implicitModeCount(checks),
-          })),
+          criteria,
           areas: mapAreas,
           angles: mapAngles,
         });

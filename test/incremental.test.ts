@@ -1244,3 +1244,14 @@ test("corroboration survives a simultaneous B dispute through settlement", () =>
   expect(final.threshold).toBe("met");
   expect(final.grade).toBe("A");
 });
+
+import { discoveryCriteria } from "../src/server";
+
+test("setup keeps custom evidence routes and excludes only unmatched default scopes", () => {
+  const routed = { ...c, id: "core.routed", reviewSources: { include: ["owner.ts"] } };
+  const grid = MapSchema.parse({ ...map, criteria: [criterion, routed] });
+  for (const files of [["owner.ts"], ["unrelated.ts"]]) {
+    expect(discoveryCriteria(grid, files).map((row) => row.excluded)).toEqual([true, false]);
+  }
+  expect(discoveryCriteria(grid, ["a.ts", "owner.ts"]).map((row) => row.excluded)).toEqual([false, false]);
+});
