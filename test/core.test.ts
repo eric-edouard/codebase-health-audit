@@ -84,7 +84,7 @@ describe("core/merge & batches", () => {
     expect(matchesAnyGlob("lib/a.ts", ["src/**"])).toBe(false);
   });
 
-  test("settles lone false via checker ruling and rejects lone pass on A/B", () => {
+  test("settles lone false via checker ruling and flags lone pass with single: true", () => {
     const rawA = {
       id: CRIT.id,
       checks: { d: true, c: true, b: false, a: true },
@@ -124,7 +124,8 @@ describe("core/merge & batches", () => {
       rulings: {},
       previousGrade: null,
     });
-    expect(lonePass.record.grade).toBeNull();
+    expect(lonePass.record.grade).toBe("A");
+    expect(lonePass.record.single).toBe(true);
   });
 
   test("groups shared non-hub files into 1-PR Fix Packets with all quotes & callers", () => {

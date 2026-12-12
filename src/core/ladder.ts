@@ -59,6 +59,18 @@ export function areaPassRatio(criteria: readonly { grade: Grade | null; counted:
   };
 }
 
+export function passSummary(criteria: readonly { grade: Grade | null; counted: boolean; trend?: string }[]): {
+  passing: number;
+  counted: number;
+  pct: number;
+  freshCount: number;
+} {
+  const ratio = areaPassRatio(criteria);
+  const pct = ratio.counted > 0 ? Math.round((ratio.passing / ratio.counted) * 100) : 0;
+  const freshCount = criteria.filter((c) => c.trend !== "carried").length;
+  return { passing: ratio.passing, counted: ratio.counted, pct, freshCount };
+}
+
 function sortChecksCanonically(checks: readonly ClauseCheck[]): ClauseCheck[] {
   return [...checks].sort(
     (a, b) => TIERS.indexOf(a.grade) - TIERS.indexOf(b.grade) || a.id.localeCompare(b.id),

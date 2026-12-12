@@ -2,21 +2,26 @@
 import { existsSync, mkdirSync, readdirSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { Command } from "commander";
+import { renderReadmeBadgesBlock } from "../core/badges";
 import type { AuditEvent } from "../core/events-schema";
+import { PublishConfigSchema } from "../core/publish-schema";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
+import { exportAndPublishRepo } from "../engine/publish";
 import { summarizeRunEvents } from "../engine/status";
 import {
   compareScoreboards,
   defaultRunsDir,
   listRuns,
+  loadPublishConfig,
   loadRepoMap,
   loadRunDetail,
   resolveLatestRunId,
   resolveRepoSlug,
 } from "../engine/store";
+import { resolveRepoWebUrl } from "../git/snapshot";
 import { startUiServer } from "../server/index";
 import { formatCostUsd, formatTokens } from "../shared/policy";
 import type { EffortLevel as ThinkingEffort } from "../shared/types";
@@ -88,6 +93,10 @@ program
     "--skeptic-only",
     "Re-run only the harsher/failing scorer from the previous run (fast iterative mode)",
   )
+  .option(
+    "--no-publish",
+    "Skip automatic Markdown/badge git publishing even if docs/health/publish.json enables it",
+  )
   .option("--runs-dir <dir>", "Directory to store run artifacts")
   .option("--json", "Output summary as JSON")
   .action(
@@ -104,6 +113,7 @@ program
         angles?: string;
         staticOnly?: boolean;
         skepticOnly?: boolean;
+        publish?: boolean;
         runsDir?: string;
         json?: boolean;
       },
@@ -131,6 +141,7 @@ program
         runsDir: opts.runsDir,
         staticOnly: opts.staticOnly,
         skepticOnly: opts.skepticOnly,
+        noPublish: opts.publish === false,
         map,
         areas,
         angles,
@@ -357,6 +368,66 @@ program
     console.log(parts.join(" · "));
     if (summary.error) console.log(`Error: ${summary.error}`);
   });
+
+program
+  .command("export")
+  .description("Render Markdown reports and SVG badges for local runs and publish to a dedicated git branch")
+  .argument("[repo]", "Path to git repository", ".")
+  .option("--all", "Export and backfill all local runs (up to 50) instead of only the latest run")
+  .option("--run <runId>", "Export a specific run ID")
+  .option(
+    "--branch <name>",
+    "Target branch override (default from docs/health/publish.json or health-reports)",
+  )
+  .option("--dir <path>", "Target directory override (default: docs/health)")
+  .option("--push", "Push the branch to origin after committing")
+  .option("--print-badges-snippet", "Print the README.md badge snippet for this repository and exit")
+  .option("--runs-dir <dir>", "Directory storing run artifacts")
+  .action(
+    async (
+      repoArg: string,
+      opts: {
+        all?: boolean;
+        run?: string;
+        branch?: string;
+        dir?: string;
+        push?: boolean;
+        printBadgesSnippet?: boolean;
+        runsDir?: string;
+      },
+    ) => {
+      const repoDir = resolve(repoArg);
+      const existing = await loadPublishConfig(repoDir);
+      const config = PublishConfigSchema.parse({
+        ...existing,
+        mode: "branch",
+        ...(opts.branch ? { branch: opts.branch } : {}),
+        ...(opts.dir ? { dir: opts.dir } : {}),
+        ...(opts.push ? { push: true } : {}),
+      });
+      if (opts.printBadgesSnippet) {
+        const repoWebUrl = await resolveRepoWebUrl(repoDir);
+        console.log(renderReadmeBadgesBlock({ dir: config.dir, repoWebUrl, branch: config.branch }));
+        return;
+      }
+      const runsDir = opts.runsDir ?? defaultRunsDir();
+      const repoSlug = resolveRepoSlug(repoDir, await loadRepoMap(repoDir));
+      const res = await exportAndPublishRepo({
+        repo: repoDir,
+        runsDir,
+        repoSlug,
+        config,
+        all: opts.all,
+        runId: opts.run,
+      });
+      if (!res) {
+        throw new Error(`No audit runs found for ${repoSlug} in ${runsDir}`);
+      }
+      console.log(
+        `Exported ${res.runsExported} run(s) to branch ${res.git.branch} (${res.git.committed ? `commit ${res.git.commitSha?.slice(0, 7)}` : "no changes"}${res.git.pushed ? ", pushed" : ""})`,
+      );
+    },
+  );
 
 program
   .command("wait")

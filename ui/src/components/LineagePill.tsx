@@ -1,10 +1,38 @@
 import type { Lineage } from "../../../src/core/lineage-schema";
+import { formatRunLabel } from "../../../src/shared/policy";
 import type { RunListEntry } from "../../../src/shared/types";
-import { shortDate } from "./RunTimeline";
 
-function formatRunLabel(runId: string, runs: readonly RunListEntry[]): { label: string; found: boolean } {
-  const hit = runs.find((r) => r.runId === runId);
-  return hit ? { label: shortDate(hit.at), found: true } : { label: runId.slice(0, 10), found: false };
+function RunJumpChip({
+  runId,
+  text,
+  title,
+  found,
+  onJumpToRun,
+}: {
+  runId: string;
+  text: string;
+  title: string;
+  found: boolean;
+  onJumpToRun?: (runId: string) => void;
+}) {
+  const cls =
+    "px-1.5 py-0.5 text-[10px] font-mono bg-stone-200/80 dark:bg-stone-800 text-[var(--fg-muted)] shrink-0";
+  if (found && onJumpToRun) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onJumpToRun(runId);
+        }}
+        title={title}
+        class={`${cls} hover:bg-stone-300/80 dark:hover:bg-stone-700 hover:text-[var(--fg)] cursor-pointer transition-colors`}
+      >
+        {text} ↗
+      </button>
+    );
+  }
+  return <span class={cls}>{text}</span>;
 }
 
 /** Displays `New` or clickable `Since <audit>` (plain text if the source audit is no longer in history). */
@@ -29,24 +57,15 @@ export function LineagePill({
   }
   const { label, found } = formatRunLabel(lineage.firstSeenRunId, runs);
   const text = lineage.unconfirmedCount ? `Since ${label} · not re-confirmed` : `Since ${label}`;
-  const cls =
-    "px-1.5 py-0.5 text-[10px] font-mono bg-stone-200/80 dark:bg-stone-800 text-[var(--fg-muted)] shrink-0";
-  if (found && onJumpToRun) {
-    return (
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onJumpToRun(lineage.firstSeenRunId);
-        }}
-        title={`Jump to audit ${lineage.firstSeenRunId}`}
-        class={`${cls} hover:bg-stone-300/80 dark:hover:bg-stone-700 hover:text-[var(--fg)] cursor-pointer transition-colors`}
-      >
-        {text} ↗
-      </button>
-    );
-  }
-  return <span class={cls}>{text}</span>;
+  return (
+    <RunJumpChip
+      runId={lineage.firstSeenRunId}
+      text={text}
+      title={`Jump to audit ${lineage.firstSeenRunId}`}
+      found={found}
+      onJumpToRun={onJumpToRun}
+    />
+  );
 }
 
 /** Displays `Fixed` with an optional clickable link back to the audit where the issue was first seen. */
@@ -65,25 +84,15 @@ export function FixedLineagePill({
       <span class="px-1.5 py-0.5 text-[10px] font-mono font-medium bg-good-500/15 text-good-700 dark:text-good-300">
         Fixed
       </span>
-      {origin &&
-        firstSeenRunId &&
-        (origin.found && onJumpToRun ? (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onJumpToRun(firstSeenRunId);
-            }}
-            title={`First seen in audit ${firstSeenRunId}`}
-            class="px-1.5 py-0.5 text-[10px] font-mono bg-stone-200/70 dark:bg-stone-800 text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer transition-colors"
-          >
-            from {origin.label} ↗
-          </button>
-        ) : (
-          <span class="px-1.5 py-0.5 text-[10px] font-mono bg-stone-200/70 dark:bg-stone-800 text-[var(--fg-muted)]">
-            from {origin.label}
-          </span>
-        ))}
+      {origin && firstSeenRunId && (
+        <RunJumpChip
+          runId={firstSeenRunId}
+          text={`from ${origin.label}`}
+          title={`First seen in audit ${firstSeenRunId}`}
+          found={origin.found}
+          onJumpToRun={onJumpToRun}
+        />
+      )}
     </span>
   );
 }

@@ -6,7 +6,7 @@ Ships with an optional thin agent skill ([skills/codebase-health-audit/SKILL.md]
 
 ## Features
 
-- **Zero machine or repo pollution:** never installs global packages or modifies the target repo's `package.json`, lockfiles, or `node_modules`. Audits run against a clean detached git worktree snapshot with unified `SIGINT`/`SIGTERM`/`SIGHUP` cleanup.
+- **Zero machine or repo pollution:** never installs global packages or modifies the target repo's `package.json`, lockfiles, or `node_modules`. Audits run against a clean detached git worktree snapshot with unified `SIGINT`/`SIGTERM`/`SIGHUP` cleanup. Optional GitHub Markdown history & SVG status badges publish only when opted in via `docs/health/publish.json`, inside a separate temporary worktree on a dedicated branch (default `health-reports`).
 - **Static-first:** runs Biome, Fallow (dead code & layer boundaries), Oxlint, SwiftLint, and Ruff in parallel with Zod-validated parsers, plus intra-repo import graph extraction (Tarjan SCC cycles, two-way area pairs, caller blast radius).
 - **Code-driven dual-provider verification:** plain Bun/TypeScript drives every stage, force-feeds full source files + related test files + static findings into two opposing-provider scorers (splitting oversized areas into dependency communities sized to the scorers' context windows), shards disputed clauses to cross-checkers, and produces a structured JSON Broad Read.
 - **Actionable Agent Fix Packets:** preserves *all* deduplicated `file:line` quotes per clause, groups overlapping failures into 1-PR batches with caller blast radius, and exports copy-pasteable fix packets.

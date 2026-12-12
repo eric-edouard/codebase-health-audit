@@ -29,6 +29,7 @@ import {
   hydrateCarriedSlot,
   mergeAllCriteria,
 } from "./pipeline-settle";
+import { exportAndPublishRepo } from "./publish";
 import {
   type AreaChunkTask,
   resolveEffectiveChunkBudget,
@@ -43,6 +44,7 @@ import {
   estimateRunTimings,
   findCarriedBroadRead,
   loadLatestScoreboardEntry,
+  loadPublishConfig,
   resolveRepoSlug,
 } from "./store";
 import { ensureWorkspaceArea } from "./workspace-area";
@@ -54,6 +56,7 @@ interface RunOptions {
   runId?: string;
   staticOnly?: boolean;
   skepticOnly?: boolean;
+  noPublish?: boolean;
   maxTokensPerChunk?: number;
   map?: HealthMap;
   areas?: string[];
@@ -454,6 +457,7 @@ async function executePipelineBody(
     startedAt,
     usageEntries,
   });
+  await maybePublishRun(opts, runsDir, ctx.slug, ctx.runId);
   return {
     runId: ctx.runId,
     repoSlug: ctx.slug,
@@ -465,6 +469,23 @@ async function executePipelineBody(
     ...totals,
     unruled: unruled.length,
   };
+}
+
+async function maybePublishRun(
+  opts: RunOptions,
+  runsDir: string,
+  slug: string,
+  runId: string,
+): Promise<void> {
+  if (opts.noPublish) return;
+  try {
+    const publishCfg = await loadPublishConfig(opts.repo);
+    if (publishCfg?.mode === "branch") {
+      await exportAndPublishRepo({ repo: opts.repo, runsDir, repoSlug: slug, config: publishCfg, runId });
+    }
+  } catch (err) {
+    console.error(`[publish] non-fatal publish error:`, err instanceof Error ? err.message : String(err));
+  }
 }
 
 /** Run an end-to-end codebase health audit inside an isolated git worktree with zero repo pollution. */

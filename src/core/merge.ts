@@ -1,5 +1,5 @@
 import type { Grade } from "./grades";
-import { allFailingClauses, criterionHash, gradeIndex, isPassing, ladder } from "./ladder";
+import { allFailingClauses, criterionHash, gradeIndex, ladder } from "./ladder";
 import { dedupeQuotes, extractQuotesByClause } from "./quotes";
 import type { Criterion, Quote, RawScore } from "./schemas";
 import type { MeasuredResult, MergedCriterion, SlotResult } from "./scoreboard-schema";
@@ -109,12 +109,8 @@ export function mergeCriterion(input: MergeCriterionInput): { record: MergedCrit
     if (combined.length > 0) quotesByClause[check.id] = combined;
   }
 
-  let grade = checks.length > 0 ? ladder(checks, merged) : (input.measuredOutcome?.grade ?? null);
-  let single = checks.length > 0 && grade !== null && ladder(checks, proven) !== grade;
-  if (single && isPassing(grade)) {
-    grade = null;
-    single = false;
-  }
+  const grade = checks.length > 0 ? ladder(checks, merged) : (input.measuredOutcome?.grade ?? null);
+  const single = checks.length > 0 && grade !== null && ladder(checks, proven) !== grade;
 
   const disputed =
     slotA?.grade != null &&

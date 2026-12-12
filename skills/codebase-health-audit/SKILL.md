@@ -53,7 +53,20 @@ bun run src/cli/index.ts status <path-to-repo> --json
 # List past runs or compare two runs
 bun run src/cli/index.ts runs --repo <slug> --json
 bun run src/cli/index.ts compare <repo-slug> <base-run-id> <head-run-id>
+
+# Export Markdown history + SVG status badges to a dedicated branch (e.g. health-reports)
+bun run src/cli/index.ts export <path-to-repo> --all --push
+bun run src/cli/index.ts export <path-to-repo> --print-badges-snippet
 ```
+
+## GitHub Markdown History & README Status Pills (Opt-In)
+
+- A repo opts into automatic Markdown + SVG badge publishing (on every full or partial audit) by adding `docs/health/publish.json`:
+  ```json
+  { "mode": "branch", "dir": "docs/health", "branch": "health-reports", "push": true, "badges": true }
+  ```
+- On first setup for a repo without `docs/health/publish.json`, ask the user once whether they want automatic GitHub Markdown history on `health-reports` and the 5 status pills on `README.md`. Never create `publish.json` or edit `README.md` without approval.
+- Publishing runs in an isolated temporary worktree on `health-reports` — it never dirties the user's working tree or `main`. Pass `--no-publish` on `audit` to skip publishing for a throwaway run.
 
 ## Guided Improvement Loop (Gating-First, Step-by-Step to B or A)
 

@@ -82,13 +82,17 @@ export interface ScoredSlotData {
 
 function mergeSlotChunk(target: ScoredSlotData, score: RawScore): void {
   for (const g of score.grades) {
+    const quotedClauses = new Set(
+      g.rows.filter((r) => r.verdict === "problem" && r.clause).map((r) => r.clause),
+    );
     const existing = target.byCriterion.get(g.id);
     if (!existing) {
       target.byCriterion.set(g.id, g);
     } else {
       const mergedChecks = { ...existing.checks };
       for (const [k, v] of Object.entries(g.checks)) {
-        if (v === false || mergedChecks[k] === undefined) mergedChecks[k] = v;
+        if (v === false && !quotedClauses.has(k)) continue;
+        if (v === false || mergedChecks[k] === undefined || mergedChecks[k] === null) mergedChecks[k] = v;
       }
       target.byCriterion.set(g.id, {
         ...existing,
