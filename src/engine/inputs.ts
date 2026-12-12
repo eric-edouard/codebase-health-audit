@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { criterionHash } from "../core/ladder";
+import type { MeasuredOutcome } from "../core/merge";
 import { testFile } from "../core/quotes";
 import type { HealthMap, StaticDossier } from "../core/schemas";
 import { matchesAnyGlob } from "../core/scope";
@@ -161,4 +162,27 @@ export function evidenceKey(
     task.criteria,
     task.prompt,
   ]);
+}
+
+// Count structural blockers before scoring. An assigned check still needs evidence.
+export function planningCoverage(
+  map: HealthMap,
+  answers: Record<string, Record<string, boolean | null>>,
+  measured: Record<string, MeasuredOutcome>,
+  assigned: Set<string>,
+) {
+  const blockedThroughB: string[] = [];
+  const blockedOnlyAtA: string[] = [];
+  for (const c of map.criteria) {
+    if (!c.checks) {
+      if (!measured[c.id]) blockedThroughB.push(c.id);
+      continue;
+    }
+    const missing = c.checks.filter(
+      (ch) => answers[c.id]?.[ch.id] == null && !assigned.has(`${c.id}|${ch.id}`),
+    );
+    if (missing.some((ch) => ch.grade !== "A")) blockedThroughB.push(c.id);
+    else if (missing.length) blockedOnlyAtA.push(c.id);
+  }
+  return { criteria: map.criteria.length, blockedThroughB, blockedOnlyAtA };
 }

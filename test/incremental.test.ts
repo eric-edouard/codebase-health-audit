@@ -869,7 +869,7 @@ test("directory inventories count distinct tracked paths only", () => {
   expect(GeneratedMapSchema.safeParse(m).success).toBe(false);
 });
 
-import { planningCoverage } from "../src/engine/pipeline";
+import { planningCoverage } from "../src/engine/inputs";
 import { loadRepoMap } from "../src/engine/store";
 
 test("a supplied shortlist is reversible and invalid IDs never silently shrink the grid", () =>
@@ -901,9 +901,9 @@ test("declared scopes keep their own tests without bringing in external callers"
     expect(index.scopes.get(c.id)).toEqual(["a.test.ts", "a.ts"]);
   }));
 test("planning separates exact-letter gaps, decision blockers and unavailable measurements", () => {
-  const keys = new Set([c.id + "|reads", c.id + "|cursor"]);
+  const keys = new Set([`${c.id}|reads`, `${c.id}|cursor`]);
   expect(planningCoverage(map, {}, {}, keys).blockedOnlyAtA).toEqual([c.id]);
-  keys.delete(c.id + "|cursor");
+  keys.delete(`${c.id}|cursor`);
   expect(planningCoverage(map, { [c.id]: { cursor: null } }, {}, keys).blockedThroughB).toEqual([c.id]);
   expect(planningCoverage(map, { [c.id]: { cursor: false, links: true } }, {}, keys).blockedThroughB).toEqual(
     [],

@@ -18,7 +18,7 @@ import {
 } from "../git/snapshot";
 import { requireBroadSupport, runBroadRead } from "./broad";
 import { EventLog } from "./events";
-import { indexInputs, selectScope } from "./inputs";
+import { indexInputs, planningCoverage, selectScope } from "./inputs";
 import { generateAutoMap } from "./mapper";
 import { filterMapScope, prepareAreaChunks, runStaticAndGraph } from "./pipeline-chunks";
 import {
@@ -614,29 +614,6 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
     if (!opts.staticOnly && opts.broadModel) requireBroadSupport(opts.broadModel);
     return executePipelineBody(opts, ctx, runsDir, startedAt);
   });
-}
-
-// Count structural blockers before scoring. An assigned check still needs evidence.
-export function planningCoverage(
-  map: HealthMap,
-  answers: Record<string, Record<string, boolean | null>>,
-  measured: Record<string, MeasuredOutcome>,
-  assigned: Set<string>,
-) {
-  const blockedThroughB: string[] = [];
-  const blockedOnlyAtA: string[] = [];
-  for (const c of map.criteria) {
-    if (!c.checks) {
-      if (!measured[c.id]) blockedThroughB.push(c.id);
-      continue;
-    }
-    const missing = c.checks.filter(
-      (ch) => answers[c.id]?.[ch.id] == null && !assigned.has(c.id + "|" + ch.id),
-    );
-    if (missing.some((ch) => ch.grade !== "A")) blockedThroughB.push(c.id);
-    else if (missing.length) blockedOnlyAtA.push(c.id);
-  }
-  return { criteria: map.criteria.length, blockedThroughB, blockedOnlyAtA };
 }
 
 // Uses the production planner but never enters scoring, settlement, history or publishing.
