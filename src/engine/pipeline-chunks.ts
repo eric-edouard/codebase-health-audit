@@ -74,6 +74,14 @@ function groupQuestions(criteria: HealthMap["criteria"], index: Awaited<ReturnTy
   }
   return groups;
 }
+function unavailableChecks(answers: Record<string, Record<string, boolean | null>>) {
+  const gaps: Record<string, Record<string, null>> = Object.create(null);
+  for (const [id, row] of Object.entries(answers))
+    for (const [check, answer] of Object.entries(row))
+      if (answer === null) gaps[id] = { ...gaps[id], [check]: null };
+  return gaps;
+}
+
 export async function prepareAreaChunks(
   srcDir: string,
   runDir: string,
@@ -96,7 +104,7 @@ export async function prepareAreaChunks(
 }> {
   const chunksByArea: Record<string, { id: string; fileCount: number; tokens: number }[]> = {};
   const tasks: AreaChunkTask[] = [];
-  const gaps: Record<string, Record<string, null>> = Object.create(null);
+  const gaps = unavailableChecks(opts.answers);
   if (!map || opts.staticOnly) return { chunksByArea, tasks, gaps };
 
   const promptsDir = join(runDir, "prompts");
@@ -132,6 +140,10 @@ export async function prepareAreaChunks(
     ) => {
       await writeFile(join(promptsDir, `${id}.md`), packed.prompt);
       const meta = { fileCount: packed.fileCount, tokens: packed.approxTokens };
+      // One oversized piece invalidates coverage even if sibling chunks fit.
+      if (meta.tokens > budget)
+        for (const c of assigned)
+          for (const ch of c.checks ?? []) gaps[c.id] = { ...gaps[c.id], [ch.id]: null };
       chunks.push({ id, ...meta });
       tasks.push({
         area: area.key,

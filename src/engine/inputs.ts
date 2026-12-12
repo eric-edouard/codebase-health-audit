@@ -128,6 +128,7 @@ export async function indexInputs(
       const findings = dossier.findings.filter((f) => workspace || files.has(f.file));
       const common = digest([
         EVIDENCE_VERSION,
+        ...(map.linkedTests === false ? ["declared-tests-only"] : []),
         map.setup,
         area.scope,
         map.exclude,
@@ -142,7 +143,13 @@ export async function indexInputs(
         inputs[c.id] = digest([
           criterionHash(c),
           common,
-          c.checks?.filter((ch) => ch.sources).map((ch) => closure(bundles.get(`${c.id}|${ch.id}`) ?? [])),
+          c.checks
+            ?.filter((ch) => ch.sources)
+            .map((ch) => {
+              const bundle = bundles.get(`${c.id}|${ch.id}`) ?? [];
+              const assigned = new Set(bundle);
+              return [closure(bundle), dossier.findings.filter((f) => assigned.has(f.file))];
+            }),
           c.checks?.map((ch) => ch.probe),
           measured ? [map.setup, sha] : null,
         ]);
@@ -185,14 +192,9 @@ export function planningCoverage(
   map: HealthMap,
   answers: Record<string, Record<string, boolean | null>>,
   measured: Record<string, MeasuredOutcome>,
-  assignments: Iterable<string>,
+  assignments: Iterable<HealthMap["criteria"][number]>,
 ) {
-  const assigned = new Set<string>();
-  const split = new Set<string>();
-  for (const key of assignments) {
-    if (assigned.has(key)) split.add(key);
-    assigned.add(key);
-  }
+  const { assigned, assignedChecks, splitChecks } = countAssignments(assignments);
   const blockedThroughB: string[] = [];
   const blockedOnlyAtA: string[] = [];
   for (const c of map.criteria) {
@@ -201,16 +203,35 @@ export function planningCoverage(
       continue;
     }
     const missing = c.checks.filter(
-      (ch) => answers[c.id]?.[ch.id] == null && !assigned.has(`${c.id}|${ch.id}`),
+      (ch) =>
+        answers[c.id]?.[ch.id] === null ||
+        (answers[c.id]?.[ch.id] === undefined && !assigned.get(c.id)?.has(ch.id)),
     );
     if (missing.some((ch) => ch.grade !== "A")) blockedThroughB.push(c.id);
     else if (missing.length) blockedOnlyAtA.push(c.id);
   }
   return {
     criteria: map.criteria.length,
-    assignedChecks: assigned.size,
-    splitChecks: split.size,
+    assignedChecks,
+    splitChecks,
     blockedThroughB,
     blockedOnlyAtA,
   };
+}
+
+function countAssignments(assignments: Iterable<HealthMap["criteria"][number]>) {
+  const assigned = new Map<string, Map<string, number>>();
+  let assignedChecks = 0;
+  let splitChecks = 0;
+  for (const c of assignments) {
+    const ids = assigned.get(c.id) ?? new Map<string, number>();
+    for (const ch of c.checks ?? []) {
+      const count = ids.get(ch.id) ?? 0;
+      if (count === 0) assignedChecks++;
+      if (count === 1) splitChecks++;
+      ids.set(ch.id, count + 1);
+    }
+    assigned.set(c.id, ids);
+  }
+  return { assigned, assignedChecks, splitChecks };
 }
