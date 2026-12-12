@@ -149,11 +149,10 @@ describe("Markdown reports, SVG badges, and single-scorer merge", () => {
       scoreboard: detail.scoreboard,
       broadRead: detail.broadRead,
     });
-    expect(badges.health).toContain("1/2 passing · 50%");
-    expect(badges.grades).toContain("1A · 1C");
+    expect(badges.health).toContain("1/2 · 50%");
+    expect(badges.grade).toContain("avg B · worst C");
     expect(badges.risks).toContain("1 high");
-    expect(badges.cuts).toContain("-120 lines");
-    expect(badges.audited).toContain("2026-12-12 · abc1234 · partial");
+    expect(badges.audited).toContain("12 Dec · abc1234");
     for (const svg of Object.values(badges)) {
       expect(svg.startsWith("<svg ")).toBe(true);
       expect(svg.endsWith("</svg>")).toBe(true);
@@ -166,7 +165,7 @@ describe("Markdown reports, SVG badges, and single-scorer merge", () => {
     });
     expect(snippet).toContain("https://github.com/org/demo/raw/health-reports/docs/health/badges/health.svg");
     expect(snippet).toContain(
-      "https://github.com/org/demo/blob/health-reports/docs/health/README.md#cut-ledger",
+      "https://github.com/org/demo/blob/health-reports/docs/health/README.md#latest-matrix",
     );
   });
 

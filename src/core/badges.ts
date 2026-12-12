@@ -3,7 +3,7 @@ import { GRADES, type Grade } from "./grades";
 import { gradeIndex, passSummary } from "./ladder";
 import type { StoredScoreboard } from "./scoreboard-schema";
 
-type BadgeName = "health" | "grades" | "risks" | "cuts" | "audited";
+type BadgeName = "health" | "grade" | "risks" | "audited";
 
 const COLORS = {
   label: "#1f2328",
@@ -12,6 +12,8 @@ const COLORS = {
   bad: "#e11d48",
   neutral: "#59636e",
 } as const;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function escapeXml(value: string): string {
   return value
@@ -22,21 +24,22 @@ function escapeXml(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function estimateTextWidth(text: string): number {
+function estimateTextWidth(text: string, bold = false): number {
   let px = 0;
   for (const ch of text) {
-    if ("il1.,:;!|'· ".includes(ch)) px += 4.2;
-    else if ("mwMW%".includes(ch)) px += 9.2;
-    else if (/[A-Z]/.test(ch)) px += 7.4;
-    else px += 6.4;
+    if ("il1.,:;!|'· ".includes(ch)) px += 4.6;
+    else if ("mwMW%".includes(ch)) px += 9.8;
+    else if (/[A-Z]/.test(ch)) px += 7.8;
+    else px += 6.8;
   }
-  return Math.ceil(px) + 14;
+  const scaled = bold ? px * 1.12 : px;
+  return Math.ceil(scaled) + (bold ? 20 : 16);
 }
 
 /** Flat-square SVG badge matching GitHub's flat-square style (zero network, works on private repos). */
 function renderFlatSquareSvg(label: string, value: string, valueColor: string): string {
-  const lw = estimateTextWidth(label);
-  const vw = estimateTextWidth(value);
+  const lw = estimateTextWidth(label, false);
+  const vw = estimateTextWidth(value, true);
   const total = lw + vw;
   const lx = Math.round((lw / 2) * 10);
   const vx = Math.round((lw + vw / 2) * 10);
@@ -66,28 +69,23 @@ function ratioColor(passing: number, counted: number): string {
   return COLORS.bad;
 }
 
-function gradeDistSummary(board: StoredScoreboard): { text: string; color: string } {
-  const counts = new Map<Grade, number>();
-  let ungraded = 0;
+function gradeSummary(board: StoredScoreboard): { text: string; color: string } {
+  let sumIdx = 0;
+  let graded = 0;
   let worstIdx = -1;
   for (const c of board.criteria) {
-    if (!c.counted) continue;
-    if (!c.grade) {
-      ungraded++;
-      continue;
-    }
-    counts.set(c.grade, (counts.get(c.grade) ?? 0) + 1);
-    worstIdx = Math.max(worstIdx, gradeIndex(c.grade));
+    if (!c.counted || !c.grade) continue;
+    const idx = gradeIndex(c.grade);
+    sumIdx += idx;
+    graded++;
+    if (idx > worstIdx) worstIdx = idx;
   }
-  const parts: string[] = [];
-  for (const g of GRADES) {
-    const n = counts.get(g) ?? 0;
-    if (n > 0) parts.push(`${n}${g}`);
-  }
-  if (ungraded > 0) parts.push(`${ungraded}?`);
-  const color =
-    worstIdx < 0 ? COLORS.neutral : worstIdx <= 1 ? COLORS.good : worstIdx === 2 ? COLORS.warn : COLORS.bad;
-  return { text: parts.join(" · ") || "none", color };
+  if (graded === 0 || worstIdx < 0) return { text: "ungraded", color: COLORS.neutral };
+  const avgIdx = Math.round(sumIdx / graded);
+  const avgGrade: Grade = GRADES[avgIdx] ?? "C";
+  const worstGrade: Grade = GRADES[worstIdx] ?? "E";
+  const color = avgIdx <= 1 ? COLORS.good : avgIdx === 2 ? COLORS.warn : COLORS.bad;
+  return { text: `avg ${avgGrade} · worst ${worstGrade}`, color };
 }
 
 function risksBadge(broad: BroadRead | null): { value: string; color: string } {
@@ -104,40 +102,29 @@ function risksBadge(broad: BroadRead | null): { value: string; color: string } {
   return { value: parts.join(" · ") || "0 risks", color };
 }
 
+function formatCompactDate(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m?.[2] || !m[3]) return iso.slice(0, 10);
+  const month = MONTHS[Number(m[2]) - 1];
+  return month ? `${Number(m[3])} ${month}` : iso.slice(0, 10);
+}
+
 export function renderHealthBadges(input: {
   runId: string;
   scoreboard: StoredScoreboard;
   broadRead: BroadRead | null;
 }): Record<BadgeName, string> {
   const { scoreboard, broadRead } = input;
-  const { passing, counted, pct, freshCount } = passSummary(scoreboard.criteria);
-
-  const dist = gradeDistSummary(scoreboard);
+  const { passing, counted, pct } = passSummary(scoreboard.criteria);
+  const grade = gradeSummary(scoreboard);
   const risks = risksBadge(broadRead);
-  const cleanLines = broadRead?.netSavings.cleanLines ?? 0;
-  const cutsValue = broadRead
-    ? cleanLines > 0
-      ? `-${cleanLines.toLocaleString("en-US")} lines`
-      : "0 lines"
-    : "n/a";
-  const cutsColor = !broadRead ? COLORS.neutral : cleanLines === 0 ? COLORS.good : COLORS.neutral;
-  const dateLabel = (scoreboard.at ?? input.runId).slice(0, 10);
-  const partialTag = freshCount > 0 && freshCount < scoreboard.criteria.length ? " · partial" : "";
+  const dateLabel = formatCompactDate(scoreboard.at ?? input.runId);
 
   return {
-    health: renderFlatSquareSvg(
-      "health",
-      `${passing}/${counted} passing · ${pct}%`,
-      ratioColor(passing, counted),
-    ),
-    grades: renderFlatSquareSvg("grades", dist.text, dist.color),
-    risks: renderFlatSquareSvg("systemic risks", risks.value, risks.color),
-    cuts: renderFlatSquareSvg("clean cuts", cutsValue, cutsColor),
-    audited: renderFlatSquareSvg(
-      "audited",
-      `${dateLabel} · ${scoreboard.sha.slice(0, 7)}${partialTag}`,
-      COLORS.neutral,
-    ),
+    health: renderFlatSquareSvg("health", `${passing}/${counted} · ${pct}%`, ratioColor(passing, counted)),
+    grade: renderFlatSquareSvg("grade", grade.text, grade.color),
+    risks: renderFlatSquareSvg("risks", risks.value, risks.color),
+    audited: renderFlatSquareSvg("audited", `${dateLabel} · ${scoreboard.sha.slice(0, 7)}`, COLORS.neutral),
   };
 }
 
@@ -147,7 +134,7 @@ export function renderReadmeBadgesBlock(opts: {
   repoWebUrl?: string | null;
   branch?: string | null;
 }): string {
-  const { dir } = opts;
+  const dir = opts.dir.replace(/^\/+|\/+$/g, "");
   const imgBase =
     opts.repoWebUrl && opts.branch ? `${opts.repoWebUrl}/raw/${opts.branch}/${dir}/badges` : `${dir}/badges`;
   const docUrl =
@@ -156,9 +143,8 @@ export function renderReadmeBadgesBlock(opts: {
       : `${dir}/README.md`;
   const pills: Array<[string, BadgeName, string]> = [
     ["Health", "health", ""],
-    ["Grades", "grades", "#latest-matrix"],
-    ["Systemic Risks", "risks", "#systemic-risks"],
-    ["Clean Cuts", "cuts", "#cut-ledger"],
+    ["Grade", "grade", "#latest-matrix"],
+    ["Risks", "risks", "#systemic-risks"],
     ["Audited", "audited", ""],
   ];
   const links = pills.map(

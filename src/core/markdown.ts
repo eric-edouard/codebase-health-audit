@@ -437,9 +437,8 @@ export function renderDashboardMarkdown(
     out.push(
       '<p align="center">',
       '  <a href="#latest-matrix"><img src="badges/health.svg" alt="Health"></a>',
-      '  <a href="#latest-matrix"><img src="badges/grades.svg" alt="Grades"></a>',
-      '  <a href="#systemic-risks"><img src="badges/risks.svg" alt="Systemic Risks"></a>',
-      '  <a href="#cut-ledger"><img src="badges/cuts.svg" alt="Clean Cuts"></a>',
+      '  <a href="#latest-matrix"><img src="badges/grade.svg" alt="Grade"></a>',
+      '  <a href="#systemic-risks"><img src="badges/risks.svg" alt="Risks"></a>',
       `  <a href="runs/${latest.runId}.md"><img src="badges/audited.svg" alt="Audited"></a>`,
       "</p>",
       "",

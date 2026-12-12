@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { matchesAnyGlob } from "../core/batches";
 import type { CutCandidate } from "../core/broad-schema";
 import { applyCriterionLineage } from "../core/lineage";
 import type { MeasuredOutcome } from "../core/merge";
@@ -343,10 +344,12 @@ async function prepareRunArtifacts(
     ctx.events,
   );
   const runOpts = activeMap === ctx.scopedOpts.map ? ctx.scopedOpts : { ...ctx.scopedOpts, map: activeMap };
+  const excludes = activeMap?.exclude ?? [];
+  const scopedTracked = excludes.length > 0 ? tracked.filter((f) => !matchesAnyGlob(f, excludes)) : tracked;
   const { staticDossier, edges, graphSummary } = await runStaticAndGraph(
     ctx.srcDir,
     ctx.runDir,
-    tracked,
+    scopedTracked,
     activeMap,
     ctx.events,
   );
@@ -360,7 +363,7 @@ async function prepareRunArtifacts(
   const { chunksByArea, tasks } = await prepareAreaChunks(
     ctx.srcDir,
     ctx.runDir,
-    tracked,
+    scopedTracked,
     edges,
     activeMap,
     staticDossier,
