@@ -225,10 +225,8 @@ program
   .action(async (repoArg: string, opts: { port: string; runsDir?: string; open: boolean }) => {
     const pkgRoot = resolve(import.meta.dir, "../..");
     const uiDist = join(pkgRoot, "ui/dist");
-    if (!existsSync(join(uiDist, "index.html"))) {
-      console.log("Building UI bundle…");
-      await runCommand(["bun", "run", "ui:build"], { cwd: pkgRoot, timeoutMs: 60_000 });
-    }
+    const build = await runCommand(["bun", "run", "ui:build"], { cwd: pkgRoot, timeoutMs: 60000 });
+    if (build.exitCode !== 0) throw Error(build.stderr || "UI build failed");
     const server = startUiServer({
       repo: resolve(repoArg),
       runsDir: opts.runsDir,
@@ -367,6 +365,10 @@ program
         : null,
     ].filter(Boolean);
     console.log(parts.join(" · "));
+    for (const p of Object.values(summary.providers))
+      console.log(
+        `${p.provider}: ${p.active} active, ${p.queued} queued, limit ${p.limit ?? "auto"} (${p.reason ?? "unrestricted"}), requested ${p.requested ?? "auto"}`,
+      );
     if (summary.error) console.log(`Error: ${summary.error}`);
   });
 

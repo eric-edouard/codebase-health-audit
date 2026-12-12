@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [preact(), tailwindcss()],
   build: {
     outDir: resolve(rootDir, "dist"),
-    emptyOutDir: true,
+    emptyOutDir: false,
   },
   server: {
     proxy: {

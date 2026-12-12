@@ -121,7 +121,7 @@ async function runLlmStages(opts: {
     expectedScorerCalls: opts.tasks.length * activeSlots.length,
   });
 
-  const { slotA, slotB, reused } = await runDualScorers({
+  const { scheduler, slotA, slotB, reused } = await runDualScorers({
     tasks: opts.tasks,
     scorerA,
     scorerB,
@@ -145,6 +145,7 @@ async function runLlmStages(opts: {
       detail: `Cross-checking ${claims.length} disputed clause(s)`,
     });
     rulings = await runCrossCheckers({
+      scheduler,
       claims,
       tasks: opts.tasks,
       scorerA,
@@ -355,7 +356,15 @@ async function prepareRunArtifacts(
   );
   const staticByCriterion = activeMap ? evaluateStaticClauses(activeMap, staticDossier) : {};
   const measuredOutcomes =
-    activeMap && ctx.fullMap ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir, staticByCriterion) : {};
+    activeMap && ctx.fullMap
+      ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir, staticByCriterion, ctx.events)
+      : {};
+  ctx.events.emit({
+    type: "phase.changed",
+    at: new Date().toISOString(),
+    phase: "preparing",
+    detail: "Indexing files and preparing evidence chunks",
+  });
   emitStaticCellEvents(activeMap, staticByCriterion, ctx.events, measuredOutcomes);
   const effectiveMaxTokens = resolveEffectiveChunkBudget(
     [runOpts.scorerA, runOpts.scorerB],

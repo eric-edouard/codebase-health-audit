@@ -42,29 +42,42 @@ async function readValidatedJson<T>(
   }
 }
 
-export async function listRuns(runsDir: string, repoSlug?: string): Promise<RunListEntry[]> {
+async function directories(path: string) {
+  return (await readdir(path, { withFileTypes: true }))
+    .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+    .map((d) => d.name);
+}
+export async function listRuns(
+  runsDir: string,
+  repoSlug?: string,
+  onIncomplete?: (repo: string, id: string) => Promise<void>,
+): Promise<RunListEntry[]> {
   const entries: RunListEntry[] = [];
   let repos: string[];
   try {
-    repos = repoSlug ? [repoSlug] : await readdir(runsDir);
+    repos = (await directories(runsDir)).filter((name) => !repoSlug || repoSlug === name);
   } catch {
     return [];
   }
 
   for (const repo of repos) {
-    if (repo.startsWith(".")) continue;
     let runIds: string[];
     try {
-      runIds = (await readdir(join(runsDir, repo))).sort().reverse().slice(0, 50);
+      runIds = (await directories(join(runsDir, repo))).sort().reverse();
+      if (!onIncomplete) runIds = runIds.slice(0, 50);
     } catch {
       continue;
     }
-    const loaded = await runPool(runIds, 6, async (runId) => {
+    const loaded = await runPool(runIds, 6, async (runId, index) => {
+      if (index >= 50 && existsSync(join(runsDir, repo, runId, "scoreboard.json"))) return null;
       const board = await readValidatedJson(
         join(runsDir, repo, runId, "scoreboard.json"),
         StoredScoreboardSchema,
       );
-      if (!board) return null;
+      if (!board) {
+        await onIncomplete?.(repo, runId);
+        return null;
+      }
       const counted = board.criteria.filter((c) => c.counted);
       const passing = counted.filter((c) => isPassing(c.grade)).length;
       const fresh = board.criteria.filter((c) => c.trend !== "carried");

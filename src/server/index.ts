@@ -1,10 +1,23 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, watch } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  watch,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
 import { runAuditPipeline } from "../engine/pipeline";
+import { filterMapScope } from "../engine/pipeline-chunks";
+import { LimitSchema, requestLimit } from "../engine/scheduler";
+import { summarizeRunEvents } from "../engine/status";
 import {
   compareScoreboards,
   defaultRunsDir,
@@ -14,6 +27,7 @@ import {
   resolveLatestRunId,
   resolveRepoSlug,
 } from "../engine/store";
+import { ensureWorkspaceArea } from "../engine/workspace-area";
 import { runStreamUrl, suitabilityWarnings } from "../shared/policy";
 import { buildGraphifyHtml, graphifyHtmlPath, isGraphifyInstalled } from "./graphify";
 
@@ -61,7 +75,7 @@ function isLocalRequest(req: Request): boolean {
 
 /** A decoded run-path segment that could escape the runs dir. */
 function unsafeSegment(seg: string): boolean {
-  return seg.startsWith(".") || /[/\\]/.test(seg);
+  return seg.includes("\0") || seg.startsWith(".") || /[/\\]/.test(seg);
 }
 
 function streamDiscovery(repo: string): Response {
@@ -89,8 +103,9 @@ function streamDiscovery(repo: string): Response {
               recommended.broad?.model,
             )
           : [];
-        const mapAreas = map?.areas.map((a) => a.key) ?? [];
-        const mapAngles = [...new Set((map?.criteria ?? []).map((c) => c.angle))];
+        const effective = map ? ensureWorkspaceArea(map) : undefined;
+        const mapAreas = effective?.areas.map((a) => a.key) ?? [];
+        const mapAngles = [...new Set((effective?.criteria ?? []).map((c) => c.angle))];
         send("discover.done", {
           providers,
           models,
@@ -99,6 +114,7 @@ function streamDiscovery(repo: string): Response {
           repo,
           repoSlug,
           hasMap: Boolean(map),
+          criteria: effective?.criteria.map(({ area, angle }) => ({ area, angle })),
           areas: mapAreas,
           angles: mapAngles,
         });
@@ -188,24 +204,68 @@ function streamEventsFile(eventsPath: string): Response {
   return sseResponse(stream);
 }
 
-interface ActiveRunInfo {
-  repoSlug: string;
-  runId: string;
-  streamUrl: string;
+const ControlSchema = z.object({ provider: z.string().min(1), limit: LimitSchema }).strict();
+
+async function control(req: Request, runsDir: string, repo: string, id: string) {
+  const body = ControlSchema.safeParse(await req.json().catch(() => null));
+  const dir = join(runsDir, repo, id);
+  const path = join(dir, "events.jsonl");
+  if (
+    !body.success ||
+    !repo ||
+    !id ||
+    unsafeSegment(repo) ||
+    unsafeSegment(id) ||
+    id === "latest" ||
+    ![join(runsDir, repo), dir, path].every((p) => existsSync(p) && !lstatSync(p).isSymbolicLink()) ||
+    !lstatSync(path).isFile()
+  )
+    return json({ error: "Invalid control request" }, 400);
+  const events = await new EventLog(path).readAll();
+  const summary = summarizeRunEvents(events, repo, id);
+  const { provider, limit } = body.data;
+  if (
+    !events.some((e) => e.type === "run.started" && e.repo === repo && e.runId === id) ||
+    !["scoring", "checking"].includes(summary.phase) ||
+    !Object.hasOwn(summary.providers, provider)
+  )
+    return json({ error: "Provider control unavailable" }, 409);
+  requestLimit(dir, provider, limit);
+  return json(body.data, 202);
 }
 
-async function handleLaunchRun(
-  req: Request,
-  repo: string,
-  runsDir: string,
-  activeRuns: Map<string, ActiveRunInfo>,
-): Promise<Response> {
+async function history(runsDir: string, repo?: string) {
+  const incomplete: (ReturnType<typeof summarizeRunEvents> & { repoSlug: string; streamUrl: string })[] = [];
+  const runs = await listRuns(runsDir, repo, async (repoSlug, runId) => {
+    const events = await new EventLog(join(runsDir, repoSlug, runId, "events.jsonl")).readAll();
+    if (!events.length) return;
+    const summary = summarizeRunEvents(events, repoSlug, runId);
+    if (summary.state !== "done")
+      incomplete.push({ ...summary, repoSlug, streamUrl: runStreamUrl(repoSlug, runId) });
+  });
+  incomplete.sort((a, b) => b.runId.localeCompare(a.runId));
+  return json({
+    runs,
+    activeRuns: incomplete.filter((r) => r.state === "running"),
+    stalledRuns: incomplete.filter((r) => r.state === "stalled"),
+    failedRuns: incomplete.filter((r) => r.state === "failed"),
+  });
+}
+
+async function handleLaunchRun(req: Request, repo: string, runsDir: string): Promise<Response> {
   const body = LaunchRunSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return json({ error: body.error.issues[0]?.message ?? "Invalid request" }, 400);
 
   const opts = body.data;
   const map = await loadRepoMap(repo);
   const repoSlug = resolveRepoSlug(repo, map);
+  if (
+    map &&
+    (opts.areas?.length === 0 ||
+      opts.angles?.length === 0 ||
+      !filterMapScope(ensureWorkspaceArea(map), opts.areas, opts.angles)?.criteria.length)
+  )
+    return json({ error: "Empty audit scope" }, 400);
   const runId = new Date().toISOString().replace(/[:.]/g, "-");
 
   let resolved: Awaited<ReturnType<typeof resolveRunModels>>;
@@ -216,9 +276,6 @@ async function handleLaunchRun(
   }
 
   const streamUrl = runStreamUrl(repoSlug, runId);
-  const activeKey = `${repoSlug}/${runId}`;
-  activeRuns.set(activeKey, { repoSlug, runId, streamUrl });
-
   void runAuditPipeline({
     repo,
     ref: opts.ref,
@@ -229,20 +286,16 @@ async function handleLaunchRun(
     areas: opts.areas,
     angles: opts.angles,
     ...resolved,
-  })
-    .catch((err: unknown) => {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(`[run ${runId}] failed:`, message);
-      const runDir = join(runsDir, repoSlug, runId);
-      mkdirSync(runDir, { recursive: true });
-      const eventsPath = join(runDir, "events.jsonl");
-      if (!existsSync(eventsPath) || !readFileSync(eventsPath, "utf8").includes('"type":"run.failed"')) {
-        new EventLog(eventsPath).emit({ type: "run.failed", at: new Date().toISOString(), error: message });
-      }
-    })
-    .finally(() => {
-      activeRuns.delete(activeKey);
-    });
+  }).catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[run ${runId}] failed:`, message);
+    const runDir = join(runsDir, repoSlug, runId);
+    mkdirSync(runDir, { recursive: true });
+    const eventsPath = join(runDir, "events.jsonl");
+    if (!existsSync(eventsPath) || !readFileSync(eventsPath, "utf8").includes('"type":"run.failed"')) {
+      new EventLog(eventsPath).emit({ type: "run.failed", at: new Date().toISOString(), error: message });
+    }
+  });
 
   return json({ runId, repoSlug, streamUrl });
 }
@@ -329,13 +382,7 @@ async function handleGraphifyRoutes(
   return null;
 }
 
-async function handleApi(
-  req: Request,
-  url: URL,
-  repo: string,
-  runsDir: string,
-  activeRuns: Map<string, ActiveRunInfo>,
-): Promise<Response | null> {
+async function handleApi(req: Request, url: URL, repo: string, runsDir: string): Promise<Response | null> {
   const { pathname } = url;
   const graphifyRes = await handleGraphifyRoutes(req, pathname, repo, runsDir);
   if (graphifyRes) return graphifyRes;
@@ -343,11 +390,13 @@ async function handleApi(
   if (pathname === "/api/runs" && req.method === "GET") {
     const repoParam = url.searchParams.get("repo") ?? undefined;
     if (repoParam && unsafeSegment(repoParam)) return json({ error: "Invalid repo" }, 400);
-    const active = [...activeRuns.values()].filter((r) => !repoParam || r.repoSlug === repoParam);
-    return json({ runs: await listRuns(runsDir, repoParam), activeRuns: active });
+    return history(runsDir, repoParam);
   }
+  const match = pathname.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/limit$/);
+  if (req.method === "POST" && match?.[1] && match[2])
+    return control(req, runsDir, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
   if (pathname === "/api/runs" && req.method === "POST") {
-    return handleLaunchRun(req, repo, runsDir, activeRuns);
+    return handleLaunchRun(req, repo, runsDir);
   }
   if (req.method === "GET") {
     return handleRunItemRoutes(pathname, runsDir);
@@ -360,7 +409,6 @@ export function startUiServer(opts: ServerOptions): ReturnType<typeof Bun.serve>
   const repo = resolve(opts.repo);
   const runsDir = opts.runsDir ?? defaultRunsDir();
   const uiDistDir = opts.uiDistDir ?? resolve(import.meta.dir, "../../ui/dist");
-  const activeRuns = new Map<string, ActiveRunInfo>();
 
   return Bun.serve({
     port: opts.port ?? 4173,
@@ -370,18 +418,29 @@ export function startUiServer(opts: ServerOptions): ReturnType<typeof Bun.serve>
       const url = new URL(req.url);
       if (url.pathname.startsWith("/api/")) {
         if (!isLocalRequest(req)) return json({ error: "Forbidden" }, 403);
-        const res = await handleApi(req, url, repo, runsDir, activeRuns);
+        try {
+          decodeURIComponent(url.pathname);
+        } catch {
+          return json({ error: "Invalid path" }, 400);
+        }
+        const res = await handleApi(req, url, repo, runsDir);
         return res ?? json({ error: "Not found" }, 404);
       }
 
-      const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "");
-      const filePath = join(uiDistDir, rel);
-      const file = Bun.file(filePath);
-      if (await file.exists()) return new Response(file);
-
-      const fallback = Bun.file(join(uiDistDir, "index.html"));
-      if (await fallback.exists()) return new Response(fallback);
-      return new Response("UI bundle not built. Run `bun run ui:build`.", { status: 404 });
+      return serveBundle(uiDistDir, url);
     },
   });
+}
+
+async function serveBundle(uiDistDir: string, url: URL) {
+  const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "");
+  const filePath = join(uiDistDir, rel);
+  const file = Bun.file(filePath);
+  const html = { headers: { "cache-control": "no-cache" } };
+  if (await file.exists()) return new Response(file, rel.endsWith(".html") ? html : undefined);
+  if (rel.startsWith("assets/")) return new Response("Asset not found", { status: 404 });
+
+  const fallback = Bun.file(join(uiDistDir, "index.html"));
+  if (await fallback.exists()) return new Response(fallback, html);
+  return new Response("UI bundle not built. Run `bun run ui:build`.", { status: 404 });
 }

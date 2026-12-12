@@ -16,7 +16,6 @@ Ships with an optional thin agent skill ([skills/codebase-health-audit/SKILL.md]
 
 ```bash
 bun install
-bun run ui:build
 
 # Launch the local live UI and open your default browser (http://127.0.0.1:4173)
 bun run src/cli/index.ts ui /path/to/repo
@@ -34,6 +33,12 @@ bun run src/cli/index.ts audit /path/to/repo --static-only
 # Wait for the next UI/background run to finish and print its JSON report paths
 bun run src/cli/index.ts wait /path/to/repo
 ```
+
+## Live audits
+
+Scoring and checking start every ready call per provider. Throttling, timeouts, host pressure or a live limit slow new calls. Existing calls finish. Use `bun run src/cli/index.ts status /path/to/repo --json` for provider limits and last activity. A stalled run has been quiet for 15 minutes. Check the worker before retrying.
+
+The UI command builds before serving. To update a running server, run `bun run ui:build` in its checkout and refresh the same URL once. Keep the process running, especially for dashboard launches. Old workers keep their original scheduling and event capabilities. See the [live API and upgrade fixture](docs/architecture.md#live-audit-contract).
 
 ## Development & Self-Audit
 

@@ -15,7 +15,34 @@ const CellStateValue = z.enum([
   "failed",
 ]);
 
+const retryFields = {
+  at: z.string().min(1),
+  key: z.string().min(1),
+  attempt: z.number().int().positive(),
+  error: z.string(),
+};
+
 export const AuditEventSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("provider.state"),
+    at: z.string().min(1),
+    provider: z.string().min(1),
+    active: z.number().int().nonnegative(),
+    queued: z.number().int().nonnegative(),
+    limit: z.number().int().nonnegative().nullable(),
+    requested: z.number().int().positive().nullable(),
+    reason: z.enum(["user", "memory", "load", "throttle", "timeout"]).nullable(),
+    backoffUntil: z.number().nonnegative().nullable(),
+  }),
+  z.object({
+    type: z.literal("measurement"),
+    at: z.string().min(1),
+    name: z.string().min(1),
+    status: z.enum(["running", "done", "failed", "timeout"]),
+    timeoutMs: z.number().positive(),
+    durationMs: z.number().nonnegative().optional(),
+    exitCode: z.number().int().nullable().optional(),
+  }),
   z.object({
     type: z.literal("run.started"),
     at: z.string().min(1),
@@ -36,7 +63,18 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("phase.changed"),
     at: z.string().min(1),
-    phase: z.enum(["mapping", "snapshot", "static", "graph", "scoring", "checking", "broad", "done"]),
+    phase: z.enum([
+      "mapping",
+      "snapshot",
+      "static",
+      "graph",
+      "measuring",
+      "preparing",
+      "scoring",
+      "checking",
+      "broad",
+      "done",
+    ]),
     detail: z.string(),
     activeSlots: z.array(z.enum(["a", "b"])).optional(),
     expectedScorerCalls: z.number().int().nonnegative().optional(),
@@ -111,10 +149,7 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("scorer.retry"),
-    at: z.string().min(1),
-    key: z.string().min(1),
-    attempt: z.number().int().positive(),
-    error: z.string(),
+    ...retryFields,
   }),
   z.object({
     type: z.literal("scorer.done"),
@@ -137,7 +172,13 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
     model: z.string().min(1),
   }),
   z.object({
+    type: z.literal("checker.retry"),
+    ...retryFields,
+  }),
+  z.object({
     type: z.literal("checker.done"),
+    ok: z.boolean().optional(),
+    error: z.string().optional(),
     at: z.string().min(1),
     key: z.string().min(1),
     confirmed: z.number().int().nonnegative(),

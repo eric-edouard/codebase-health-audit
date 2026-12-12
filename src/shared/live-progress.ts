@@ -33,6 +33,7 @@ export interface JobLive {
   detail: string;
   startedAtMs?: number;
   expectedMs?: number;
+  durationMs?: number;
   usage?: TokenUsage;
 }
 
@@ -58,6 +59,9 @@ interface LiveGraphStats {
 }
 
 export interface LiveStreamState {
+  providers: Record<string, Extract<AuditEvent, { type: "provider.state" }>>;
+  measurements: Record<string, Extract<AuditEvent, { type: "measurement" }> & { startedAtMs: number }>;
+  stages: { phase: string; startedAtMs: number; endedAtMs?: number }[];
   resolvedRunId: string | null;
   phase: string;
   phaseDetail: string;
@@ -122,7 +126,10 @@ function isCellDone(c: { grade?: string | null; state: string }): boolean {
 }
 
 /** Single source of truth for live progress counts shared by both the web UI and `codebase-health status`. */
-export function computeLiveProgress(live: LiveStreamState) {
+export function computeLiveProgress(live: LiveStreamState, nowMs = Date.now()) {
+  const last = Date.parse(live.lastEventAt ?? "");
+  const activityAgeMs = Number.isFinite(last) ? Math.max(0, nowMs - last) : null;
+  const stalled = !live.terminal && (activityAgeMs === null || activityAgeMs > 15 * 60_000);
   const cells = Object.values(live.cells);
   const totalBlocks = cells.length;
   const doneBlocks = cells.filter(isCellDone).length;
@@ -152,6 +159,8 @@ export function computeLiveProgress(live: LiveStreamState) {
   const blockRatio = totalBlocks > 0 ? doneBlocks / totalBlocks : 0;
   const jobRatio = expectedScorers > 0 ? doneScorers / expectedScorers : 0;
   return {
+    activityAgeMs,
+    stalled,
     totalAreas,
     doneAreas,
     totalBlocks,
@@ -167,6 +176,9 @@ export function computeLiveProgress(live: LiveStreamState) {
 
 export function initialLiveState(): LiveStreamState {
   return {
+    providers: {},
+    measurements: {},
+    stages: [],
     resolvedRunId: null,
     phase: "starting",
     phaseDetail: "Preparing isolated git snapshot…",
@@ -233,6 +245,7 @@ function updateScorerJob(
     area: ev.area ?? base.area,
     slot: ev.slot ?? base.slot,
     status: ev.ok ? "done" : "failed",
+    durationMs: ev.durationMs,
     usage: ev.usage ?? ("usage" in base ? base.usage : undefined),
     detail: ev.ok
       ? `${ev.gradeCount ?? 0} criteria in ${(ev.durationMs / 1000).toFixed(1)}s`
@@ -259,12 +272,19 @@ function updateJobFromEvent(
         startedAtMs: eventTimeMs(ev),
         expectedMs: 25_000,
       };
+    case "checker.retry":
+      return {
+        ...(jobs[ev.key] ?? { key: ev.key, kind: "checker", model: "" }),
+        status: "retrying",
+        detail: ev.error,
+      };
     case "checker.done":
       return {
         ...(jobs[ev.key] ?? { key: ev.key, kind: "checker", model: "" }),
-        status: "done",
+        status: ev.ok === false ? "failed" : "done",
+        durationMs: ev.durationMs,
         usage: ev.usage,
-        detail: `${ev.confirmed} confirmed · ${ev.refuted} refuted · ${ev.unruled} unruled`,
+        detail: ev.error ?? `${ev.confirmed} confirmed · ${ev.refuted} refuted · ${ev.unruled} unruled`,
       };
     case "broad.started":
       return {
@@ -280,6 +300,7 @@ function updateJobFromEvent(
       return {
         ...(jobs.broad ?? { key: "broad", kind: "broad", model: "" }),
         status: ev.ok ? "done" : "failed",
+        durationMs: ev.durationMs,
         usage: ev.usage,
         detail: ev.ok ? `Completed in ${(ev.durationMs / 1000).toFixed(1)}s` : (ev.error ?? "failed"),
       };
@@ -324,13 +345,34 @@ function applyCellEvent(
   };
 }
 
-export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStreamState {
-  const base = {
+function advance(state: LiveStreamState, ev: AuditEvent, at: number): LiveStreamState {
+  let phase = state.phase;
+  if (ev.type === "phase.changed") phase = ev.phase;
+  if (ev.type === "graph.done") phase = "preparing";
+  if (ev.type === "run.done") phase = "done";
+  if (ev.type === "run.failed") phase = "failed";
+  const stages = state.stages;
+  const last = stages.at(-1);
+  return {
     ...state,
+    phase,
+    stages:
+      phase === last?.phase
+        ? stages
+        : [
+            ...(last ? [...stages.slice(0, -1), { ...last, endedAtMs: at }] : []),
+            ...(phase === "done" || phase === "failed" ? [] : [{ phase, startedAtMs: at }]),
+          ],
     startedAt: state.startedAt ?? ev.at,
     lastEventAt: ev.at,
     eventLog: [...state.eventLog.slice(-80), ev],
   };
+}
+
+export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStreamState {
+  if (state.terminal) return state;
+  const at = eventTimeMs(ev);
+  const base = advance(state, ev, at);
   if (ev.type === "run.started") {
     return {
       ...base,
@@ -354,6 +396,16 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
     return { ...base, tools: { ...state.tools, [toolUpdate.tool]: toolUpdate } };
   }
   switch (ev.type) {
+    case "provider.state":
+      return { ...base, providers: { ...state.providers, [ev.provider]: ev } };
+    case "measurement":
+      return {
+        ...base,
+        measurements: {
+          ...state.measurements,
+          [ev.name]: { ...ev, startedAtMs: state.measurements[ev.name]?.startedAtMs ?? at },
+        },
+      };
     case "phase.changed":
       return {
         ...base,
@@ -365,6 +417,7 @@ export function applyLiveEvent(state: LiveStreamState, ev: AuditEvent): LiveStre
     case "graph.done":
       return {
         ...base,
+        phaseDetail: "Graph complete. Preparing audit…",
         graphStats: { fileCount: ev.fileCount, edgeCount: ev.edgeCount, cycleCount: ev.cycleCount },
       };
     case "area.split":

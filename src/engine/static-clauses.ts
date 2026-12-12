@@ -3,6 +3,7 @@ import { GRADES, type Grade } from "../core/grades";
 import type { MeasuredOutcome } from "../core/merge";
 import type { HealthMap, StaticDossier } from "../core/schemas";
 import { runCommand, runPool } from "../static/exec";
+import type { EventLog } from "./events";
 import { WORKSPACE_AREA } from "./workspace-area";
 
 const FALLOW_RULES = new Set(["boundary-violation", "unused-file", "unused-export", "unused-type"]);
@@ -68,17 +69,40 @@ export async function evaluateMeasuredCriteria(
   map: HealthMap,
   srcDir: string,
   answers: Record<string, Record<string, boolean | null>> = {},
+  events?: EventLog,
 ): Promise<Record<string, MeasuredOutcome>> {
   const commands = measurementCommands(map, answers);
   if (!commands.size) return {};
-  const run = (command: string, timeoutMs: number) =>
-    runCommand(["sh", "-c", command], { cwd: srcDir, timeoutMs });
+  events?.emit({
+    type: "phase.changed",
+    at: new Date().toISOString(),
+    phase: "measuring",
+    detail: `${commands.size} measurements`,
+  });
+  const run = async (command: string, timeoutMs: number, name: string) => {
+    const base = { type: "measurement" as const, name, timeoutMs };
+    events?.emit({ ...base, at: new Date().toISOString(), status: "running" });
+    const result = await runCommand(["sh", "-c", command], { cwd: srcDir, timeoutMs });
+    const { exitCode, durationMs, timedOut } = result;
+    events?.emit({
+      ...base,
+      at: new Date().toISOString(),
+      status: timedOut ? "timeout" : exitCode === 0 ? "done" : "failed",
+      exitCode,
+      durationMs,
+    });
+    return result;
+  };
   if (map.setup) {
-    const setup = await run(map.setup, 120000);
+    const setup = await run(map.setup, 120000, "Setup");
     if (setup.timedOut || setup.exitCode !== 0) return {};
   }
   const results = new Map(
-    await runPool([...commands], 4, async ([cmd, ms]) => [cmd, await run(cmd, ms)] as const),
+    await runPool(
+      [...commands],
+      4,
+      async ([cmd, { ms, name }], i) => [cmd, await run(cmd, ms, `${i + 1}. ${name}`)] as const,
+    ),
   );
   const outcomes: Record<string, MeasuredOutcome> = {};
   for (const c of map.criteria) {
@@ -98,13 +122,18 @@ export async function evaluateMeasuredCriteria(
 
 type Answers = Record<string, boolean | null>;
 function measurementCommands(map: HealthMap, answers: Record<string, Answers>) {
-  const commands = new Map<string, number>();
+  const commands = new Map<string, { ms: number; name: string }>();
+  const add = (command: string, ms: number, id: string) => {
+    const previous = commands.get(command);
+    const name = /^[a-zA-Z0-9_.:-]{1,100}$/.test(id) ? id : "Measurement";
+    commands.set(command, { ms: Math.max(ms, previous?.ms ?? 0), name: previous?.name ?? name });
+  };
   for (const c of map.criteria) {
-    if (c.measured && !c.checks) commands.set(c.measured.command, 30000);
+    if (c.measured && !c.checks) add(c.measured.command, 30000, c.id);
     for (const ch of c.checks ?? [])
       if (ch.measured) {
         const { command, slow } = ch.measured;
-        commands.set(command, Math.max(commands.get(command) ?? 0, slow ? 600000 : 10000));
+        add(command, slow ? 600000 : 10000, `${c.id}:${ch.id}`);
         const row = answers[c.id] ?? {};
         row[ch.id] = null;
         answers[c.id] = row;
