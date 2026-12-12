@@ -242,14 +242,22 @@ describe("UI HTTP server security and static clause evaluation", () => {
 
   test("CLI exits non-zero on unknown model ID and UI bundle exists", async () => {
     const res = await runCommand(
-      ["bun", "run", "src/cli/index.ts", "audit", ".", "--scorer-a", "definitely-unknown-model-xyz"],
-      { cwd: process.cwd(), timeoutMs: 15_000 },
+      [
+        process.execPath,
+        "run",
+        "src/cli/index.ts",
+        "audit",
+        ".",
+        "--scorer-a",
+        "definitely-unknown-model-xyz",
+      ],
+      { cwd: process.cwd(), env: { PATH: "" }, timeoutMs: 15_000 },
     );
     expect(res.exitCode).not.toBe(0);
-    expect(res.stderr.length).toBeGreaterThan(0);
+    expect(res.stderr).toContain("definitely-unknown-model-xyz");
     const build = await runCommand(["bun", "run", "ui:build"], { cwd: process.cwd(), timeoutMs: 30_000 });
     expect(build.exitCode).toBe(0);
-  });
+  }, 50_000);
 });
 
 describe("Ponytail cut ledger and debt-marker harvester", () => {
