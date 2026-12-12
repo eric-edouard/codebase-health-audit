@@ -8,7 +8,7 @@ import {
 } from "../shared/policy";
 import type { BroadMeta, RunDetail, RunListEntry } from "../shared/types";
 import type { BroadRead, CutCandidate } from "./broad-schema";
-import { certified, GRADES, type Grade } from "./grades";
+import { certified, GRADES, type Grade, needsRecheck } from "./grades";
 import { gradeIndex, passSummary } from "./ladder";
 import type { Lineage } from "./lineage-schema";
 import type { StaticDossier } from "./schemas";
@@ -221,7 +221,7 @@ function renderCriterionBody(c: MergedCriterion, ctx: RenderCtx): string[] {
   const flags = [
     c.stale ? "stale, requires reassessment" : c.trend === "carried" ? "carried from previous run" : null,
     c.disputed ? "disputed between scorers" : null,
-    c.single ? "single-source letter" : null,
+    c.single ? "single-source grade" : null,
     c.threshold && `B threshold ${c.threshold}`,
     c.previous && c.grade && c.previous !== c.grade ? `${c.previous} → ${c.grade}` : null,
   ].filter(Boolean);
@@ -269,8 +269,8 @@ function renderCellsBreakdown(board: StoredScoreboard, ctx: RenderCtx): string[]
     byArea.set(c.area, list);
   }
   for (const [area, items] of byArea) {
-    const nonA = items.filter((c) => c.grade !== "A" || c.single || c.stale);
-    const passingA = items.filter((c) => c.grade === "A" && !c.single && !c.stale);
+    const nonA = items.filter(needsRecheck);
+    const passingA = items.filter((c) => !needsRecheck(c));
     out.push(`### ${area}`, "");
     const seenAnchors = new Set<string>();
     const emitCriteria = (list: readonly MergedCriterion[]) => {

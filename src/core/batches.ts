@@ -1,5 +1,5 @@
-import type { Grade } from "./grades";
-import { gradeIndex, isPassing, worstGrade } from "./ladder";
+import { type Grade, isPassing } from "./grades";
+import { gradeIndex, worstGrade } from "./ladder";
 import type { Quote } from "./schemas";
 import { matchesAnyGlob } from "./scope";
 import type { FixPacket, MergedCriterion } from "./scoreboard-schema";

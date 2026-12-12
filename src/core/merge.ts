@@ -1,4 +1,4 @@
-import type { Grade } from "./grades";
+import { type Grade, isPassing } from "./grades";
 import { allFailingClauses, criterionHash, gradeIndex, ladder } from "./ladder";
 import { dedupeQuotes, extractQuotesByClause } from "./quotes";
 import type { Criterion, Quote, RawScore } from "./schemas";
@@ -109,7 +109,7 @@ function support(
   const checks = input.criterion.checks ?? [];
   if (!checks.length)
     return grade
-      ? { threshold: grade === "A" || grade === "B" ? "met" : "below" }
+      ? { threshold: isPassing(grade) ? "met" : "below" }
       : { threshold: "uncertain", gaps: { measurement: "Measurement unavailable" } };
   const gaps = gapReasons(input, merged);
   const ids = checks.filter((ch) => ch.grade !== "A").map((ch) => ch.id);

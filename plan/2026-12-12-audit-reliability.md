@@ -4,7 +4,7 @@ Updated: 2026-12-12
 Branch: audit/settlement
 Thread: mcp:launch:a75aa2180cc3c817f2f4eb83bc6fd50c8d4708619e931475a8290bbab52226d4
 Worktree: codebase-health-audit
-PRs: #59
+PRs: #59, #61
 
 ## Objective
 Improve evidence reliability, coverage and speed without weakening verification.
@@ -27,6 +27,8 @@ Plan review incorporated. PR 1 merged with all three corrections and 78 passing 
 - D08 · 2026-12-12 · Agent. Retain the legacy counted field for archived boards (#23), centralize totals. Separate a supported B decision from the observed exact grade. Keep global completeness validation for single-packet checker claims. Missing evidence is routed separately and balanced. One targeted repair within three attempts maximum.
 
 - D09 · 2026-12-12 · Agent. Replace split-global settlement with an invariant guard. Drop unqualified historical pass deltas from exports. Compare only current, supported letters with matching hashes. Reuse one test-path rule, keeping declaration files separately excluded for workspace checks.
+
+- D10 · 2026-12-12 · Agent, Opus review. Include stale and single-source A grades in suggested reruns until an A is supported. Use the same rule in exports. Share the passing rule, neutral chip styling and single-source grade terminology.
 
 ## Open questions
 None for this change.

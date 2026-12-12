@@ -6,11 +6,6 @@ export function gradeIndex(grade: Grade): number {
   return GRADES.indexOf(grade);
 }
 
-/** True when a grade meets the passing bar (A or B). */
-export function isPassing(grade: Grade | null): boolean {
-  return grade === "A" || grade === "B";
-}
-
 /** Walk D -> C -> B -> A: first false stops one letter below its tier; null before false -> null. */
 export function ladder(
   checks: readonly ClauseCheck[],

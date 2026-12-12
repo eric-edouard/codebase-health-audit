@@ -2,6 +2,11 @@
 export const GRADES = ["A", "B", "C", "D", "E"] as const;
 export type Grade = (typeof GRADES)[number];
 
+/** True when a grade meets the passing bar (A or B). */
+export function isPassing(grade: Grade | null): boolean {
+  return grade === "A" || grade === "B";
+}
+
 export interface Observation {
   grade: Grade | null;
   single?: boolean;
@@ -13,6 +18,10 @@ export function thresholdOf(c: Observation) {
   if (c.threshold) return c.threshold;
   if (!c.grade) return "uncertain";
   if (c.single) return "single";
-  return c.grade === "A" || c.grade === "B" ? "met" : "below";
+  return isPassing(c.grade) ? "met" : "below";
 }
 export const certified = (c: Observation) => thresholdOf(c) === "met";
+
+export function needsRecheck(c: Observation) {
+  return c.grade !== "A" || !!c.single || !!c.stale;
+}

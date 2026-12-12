@@ -92,7 +92,7 @@ export function auditCoverage(
 
 export function decisionSummary(d: Coverage["decisions"]) {
   if (!d) return "";
-  return `B or better confirmed for ${d.met} · ${d.below} below B · ${d.single} single-source decisions · ${d.uncertain} undecided · ${d.unsupported} single-source letters · ${d.open} evidence gaps · ${d.fresh} in scope · ${d.carried} carried · ${d.stale} stale · ${d.cached} cached slots`;
+  return `B or better confirmed for ${d.met} · ${d.below} below B · ${d.single} single-source decisions · ${d.uncertain} undecided · ${d.unsupported} single-source grades · ${d.open} evidence gaps · ${d.fresh} in scope · ${d.carried} carried · ${d.stale} stale · ${d.cached} cached slots`;
 }
 export function formatCoverage(c: Coverage) {
   return [

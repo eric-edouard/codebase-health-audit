@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { z } from "zod";
 import { type BroadRead, BroadReadSchema } from "../core/broad-schema";
-import { certified } from "../core/grades";
+import { certified, needsRecheck } from "../core/grades";
 import { gradeIndex } from "../core/ladder";
 import { type PublishConfig, PublishConfigSchema } from "../core/publish-schema";
 import { type HealthMap, MapSchema, StaticDossierSchema } from "../core/schemas";
@@ -82,7 +82,7 @@ export async function listRuns(
       const counted = board.criteria.filter((c) => c.counted);
       const passing = counted.filter((c) => certified(c)).length;
       const fresh = board.criteria.filter((c) => c.trend !== "carried");
-      const nonA = board.criteria.filter((c) => c.grade !== "A");
+      const nonA = board.criteria.filter(needsRecheck);
       return {
         runId,
         repo,

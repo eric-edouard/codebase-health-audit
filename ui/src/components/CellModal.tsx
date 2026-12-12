@@ -66,11 +66,12 @@ function MeasuredSection({ criterion }: { criterion: MergedCriterion }) {
 }
 
 function CriterionFlags({ criterion }: { criterion: MergedCriterion }) {
+  const neutral = "bg-stone-200/80 dark:bg-stone-800 text-[var(--fg-muted)]";
   const flags: { label: string; tone: string }[] = [];
   if (criterion.trend === "carried") {
     flags.push({
       label: "Carried from previous run",
-      tone: "bg-stone-200/80 dark:bg-stone-800 text-[var(--fg-muted)]",
+      tone: neutral,
     });
   }
   if (criterion.disputed) {
@@ -85,7 +86,7 @@ function CriterionFlags({ criterion }: { criterion: MergedCriterion }) {
       tone: "bg-warn-500/15 text-warn-800 dark:text-warn-200",
     });
   }
-  if (criterion.threshold) flags.push({ label: `B threshold · ${criterion.threshold}`, tone: "muted" });
+  if (criterion.threshold) flags.push({ label: `B threshold · ${criterion.threshold}`, tone: neutral });
   if (criterion.grade === null || Object.keys(criterion.gaps ?? {}).length) {
     flags.push({
       label: missingReason(criterion),

@@ -113,7 +113,7 @@ function ScopeSection({
               }
               class="bg-warn-500/15 text-warn-800 dark:text-warn-200 px-2.5 py-0.5 hover:bg-warn-500/25"
             >
-              Areas and angles with non-A grades
+              Areas and angles without a confirmed A
             </button>
           )}
         </div>

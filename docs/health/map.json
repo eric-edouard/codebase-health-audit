@@ -20,7 +20,9 @@
       "command": "rg -n 'function groupBy' src",
       "why": "Check whether a custom grouping helper duplicates Map.groupBy.",
       "from": "https://github.com/eric-edouard/codebase-health-audit/pull/44"
-    }
+    },
+    {"command": "rg -n 'tone: \"muted\"' ui/src", "why": "Check whether status chips have both foreground and background styling.", "from": "https://github.com/eric-edouard/codebase-health-audit/pull/61"},
+    {"command": "rg -n 'grade !== \"A\"' src", "why": "Check that rerun suggestions and reports include stale or single-source A grades.", "from": "https://github.com/eric-edouard/codebase-health-audit/pull/61"}
   ],
   "areas": [
     {
