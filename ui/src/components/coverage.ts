@@ -15,7 +15,7 @@ function broadStatus({ scoreboard, events = [], broadMeta, broadRead }: RunDetai
   if (broadRead && !inherited) label = "available";
   if (failed) label = "failed";
   return {
-    broad: label + (inherited ? " · inherited report from " + inherited : ""),
+    broad: label + (inherited ? ` · inherited report from ${inherited}` : ""),
     missingBroad: !!requested && label !== "available",
   };
 }
@@ -44,7 +44,7 @@ export function coverage(detail: RunDetail) {
   const missing = scoreboard?.criteria.filter((c) => c.grade === null).length;
   const calls = events.filter(failedCall);
   const failures = calls.map(
-    (e) => (e.type === "broad.done" ? "Broad Read" : e.key) + " failed" + (e.error ? " · " + e.error : ""),
+    (e) => `${e.type === "broad.done" ? "Broad Read" : e.key} failed${e.error ? ` · ${e.error}` : ""}`,
   );
   const error = events.find((e) => e.type === "run.failed");
   if (error) failures.push(error.error);
@@ -75,6 +75,6 @@ export function missingReason(c: MergedCriterion) {
   return (
     "Unresolved checks: " +
     unanswered.join(", ") +
-    (disputed.length ? ". Scorers disagreed on " + disputed.join(", ") : ". Reason unknown.")
+    (disputed.length ? `. Scorers disagreed on ${disputed.join(", ")}` : ". Reason unknown.")
   );
 }

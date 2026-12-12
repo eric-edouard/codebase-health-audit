@@ -56,9 +56,9 @@ function setup() {
   const base = explicit ?? git("merge-base", "origin/main", "HEAD");
   const ref =
     !explicit && base === git("rev-parse", "HEAD") && !git("status", "--porcelain", "--", "ui", "src")
-      ? base + "^1"
+      ? `${base}^1`
       : base;
-  const previous = git("rev-parse", "--verify", ref + "^{commit}");
+  const previous = git("rev-parse", "--verify", `${ref}^{commit}`);
   console.log("Upgrade from", previous);
   run(process.cwd(), "git", "archive", previous, "-o", archive);
   run(root, "tar", "xf", archive);

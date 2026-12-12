@@ -70,7 +70,7 @@ function TokensCard({ usage, running }: { usage: LiveState["usage"]; running: bo
 
 export function duration(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
-  return seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
 export function LiveHeader({ repoSlug, runId, live, nowMs, connection }: LiveHeaderProps) {
@@ -103,9 +103,9 @@ export function LiveHeader({ repoSlug, runId, live, nowMs, connection }: LiveHea
         <div class="text-sm tabular-nums">
           {elapsed !== null && <>Elapsed {duration(elapsed)} · </>}
           {live.terminal && live.lastEventAt
-            ? "Ended " + new Date(live.lastEventAt).toLocaleString()
+            ? `Ended ${new Date(live.lastEventAt).toLocaleString()}`
             : p.activityAgeMs !== null
-              ? "Last event " + duration(p.activityAgeMs) + " ago"
+              ? `Last event ${duration(p.activityAgeMs)} ago`
               : "Awaiting first event"}
           {!!estimate && !live.terminal && <p class="muted">Estimated total {duration(estimate)}</p>}
         </div>

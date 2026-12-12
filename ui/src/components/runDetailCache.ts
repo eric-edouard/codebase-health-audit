@@ -9,7 +9,7 @@ function useResource<T>(path: string | null) {
     const controller = new AbortController();
     fetch(path, { signal: controller.signal })
       .then(async (r) => {
-        if (!r.ok) throw Error("HTTP " + r.status);
+        if (!r.ok) throw Error(`HTTP ${r.status}`);
         const data = (await r.json()) as T;
         if (!controller.signal.aborted) setResult({ path, data });
       })
@@ -22,10 +22,10 @@ function useResource<T>(path: string | null) {
 }
 
 export function useRunDetail(run: RunListEntry, base: string) {
-  const root = "/api/runs/" + encodeURIComponent(run.repo) + "/";
+  const root = `/api/runs/${encodeURIComponent(run.repo)}/`;
   const id = encodeURIComponent(run.runId);
   const report = useResource<RunDetail>(root + id);
-  const delta = useResource<RunComparison>(base ? root + encodeURIComponent(base) + "/compare/" + id : null);
+  const delta = useResource<RunComparison>(base ? `${root + encodeURIComponent(base)}/compare/${id}` : null);
   return {
     detail: report?.data,
     comparison: delta?.data,

@@ -242,7 +242,7 @@ function ActiveJobsSection({
               {running && j.startedAtMs && (
                 <p class="text-xs">
                   Elapsed {duration(nowMs - j.startedAtMs)}{" "}
-                  {j.expectedMs && " · Estimated " + duration(j.expectedMs)}
+                  {j.expectedMs && ` · Estimated ${duration(j.expectedMs)}`}
                 </p>
               )}
               {j.status === "done" && j.usage && (
@@ -342,16 +342,16 @@ function ProviderLimit({
       <div>
         <strong>{provider}</strong> · {state.active} active · {state.queued} queued
         <p aria-live="polite">
-          Effective limit {limit ?? "unlimited"} {state.reason && "(" + state.reason + ")"}
-          {backoffUntil && backoffUntil > nowMs ? " · Paused for " + duration(backoffUntil - nowMs) : ""}
+          Effective limit {limit ?? "unlimited"} {state.reason && `(${state.reason})`}
+          {backoffUntil && backoffUntil > nowMs ? ` · Paused for ${duration(backoffUntil - nowMs)}` : ""}
           {" · "}Applied setting {requested ?? "auto"}{" "}
-          {pending !== undefined && " · Requested " + (pending ?? "auto") + ", awaiting worker"}
+          {pending !== undefined && ` · Requested ${pending ?? "auto"}, awaiting worker`}
         </p>
         {error && <p role="alert">{error}</p>}
       </div>
       <fieldset disabled={disabled || sending} class="flex gap-2">
         <input
-          aria-label={provider + " maximum concurrent calls"}
+          aria-label={`${provider} maximum concurrent calls`}
           type="number"
           min="1"
           placeholder="Limit"

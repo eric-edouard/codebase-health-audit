@@ -413,7 +413,7 @@ function Workload({
   return (
     <div role="status">
       {form.staticOnly ? "Static" : form.isPartial ? "Targeted" : "Full"} audit ·{" "}
-      {count === undefined ? "Scope determined at launch" : count + " matching criteria"}
+      {count === undefined ? "Scope determined at launch" : `${count} matching criteria`}
       {excluded > 0 && <p>{excluded} fully excluded. Review the map before launching.</p>}
       {implicit > 0 && <p>Checks without an explicit mode · {implicit}</p>}
       {blocked && (

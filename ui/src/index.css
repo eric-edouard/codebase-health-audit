@@ -250,16 +250,6 @@
   gap: clamp(0.45rem, 2vw, 1.6rem);
   font-size: clamp(0.75rem, 3vw, 0.95rem);
 }
-.audit-nav button {
-  padding: 0.6rem 0;
-  color: var(--fg-muted);
-  border-bottom: 3px solid transparent;
-}
-.audit-nav [aria-current],
-.audit-nav button:hover {
-  color: var(--fg);
-  border-color: currentColor;
-}
 .audit-row {
   width: 100%;
   justify-content: space-between;
@@ -291,11 +281,8 @@
   font-size: 0.8rem;
   font-weight: 400;
 }
-summary,
-button:enabled {
-  cursor: pointer;
-}
 summary {
+  cursor: pointer;
   font-size: 0.9rem;
   font-weight: 500;
 }
@@ -305,10 +292,13 @@ summary:hover {
 details[open] > summary {
   margin-bottom: 0.65rem;
 }
-button.audit-row:hover,
-fieldset button:hover {
-  background: var(--surface-muted);
+progress {
+  accent-color: var(--fg);
 }
+.dark {
+  color-scheme: dark;
+}
+
 fieldset button,
 select,
 input[type="number"] {
@@ -319,12 +309,25 @@ input[type="number"] {
   max-width: 100%;
   font-size: 0.88rem;
 }
+button:enabled {
+  cursor: pointer;
+}
 button:disabled {
   opacity: 0.55;
 }
-progress {
-  accent-color: var(--fg);
+.audit-nav button {
+  padding: 0.6rem 0;
+  color: var(--fg-muted);
+  border-bottom: 3px solid transparent;
 }
-.dark {
-  color-scheme: dark;
+fieldset button:hover {
+  background: var(--surface-muted);
+}
+.audit-nav [aria-current],
+.audit-nav button:hover {
+  color: var(--fg);
+  border-color: currentColor;
+}
+button.audit-row:hover {
+  background: var(--surface-muted);
 }

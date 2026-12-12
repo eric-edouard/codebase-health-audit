@@ -221,7 +221,7 @@ function useIndex({ view, repo, run }: UrlNavState) {
     async function refresh() {
       try {
         const res = await fetch("/api/runs", { signal: abort.signal });
-        if (!res.ok) throw Error("HTTP " + res.status);
+        if (!res.ok) throw Error(`HTTP ${res.status}`);
         const list = (await res.json()) as RunIndex;
         if (!abort.signal.aborted) {
           setIndex(list);
@@ -308,7 +308,7 @@ export function App() {
       )}
       {view === "live" && repo && run && (
         <LiveRunView
-          key={repo + "/" + run}
+          key={`${repo}/${run}`}
           repoSlug={repo}
           runId={run}
           controls={!!index}
@@ -324,7 +324,7 @@ export function App() {
       {view === "run" &&
         (result ? (
           <ReaderView
-            key={result.repo + "/" + result.runId}
+            key={`${result.repo}/${result.runId}`}
             runs={runs.filter((r) => r.repo === result.repo)}
             selectedRun={result}
             selectedCellId={cell}
@@ -336,7 +336,7 @@ export function App() {
             {!index
               ? "Loading results…"
               : run
-                ? "Result unavailable for " + run + ". Checking again automatically."
+                ? `Result unavailable for ${run}. Checking again automatically.`
                 : "No completed audits."}
           </p>
         ))}
@@ -393,7 +393,7 @@ function History({
                 <button
                   type="button"
                   class="audit-row"
-                  key={r.repo + "/" + r.runId}
+                  key={`${r.repo}/${r.runId}`}
                   onClick={() => openResult(r)}
                 >
                   <strong>

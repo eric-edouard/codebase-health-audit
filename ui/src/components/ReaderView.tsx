@@ -324,7 +324,7 @@ function metadata(r: RunListEntry) {
   return (
     <p class="text-sm muted">
       {shortDate(r.at)} · {r.sha.slice(0, 9)} ·{" "}
-      {scope ? scope.areas.join(", ") + " / " + scope.angles.join(", ") : "Scope unavailable"} ·{" "}
+      {scope ? `${scope.areas.join(", ")} / ${scope.angles.join(", ")}` : "Scope unavailable"} ·{" "}
       {r.models ? Object.values(r.models).filter(Boolean).join(", ") || "No models" : "Models unavailable"}
     </p>
   );
@@ -504,7 +504,7 @@ function Checks({
               {c.area} / {c.angle}
             </strong>
             <span>
-              {delta ? delta.from + " → " : ""}
+              {delta ? `${delta.from} → ` : ""}
               {values[0]} · {values[2]} · {values[3]}
             </span>
             <span class="basis-full text-sm muted">
