@@ -102,7 +102,10 @@ export async function indexInputs(
     );
     for (const [scope, criteria] of groups) {
       const files = new Set(scope);
-      const tests = edges.filter((e) => files.has(e.to) && hashes.has(e.from) && testFile.test(e.from));
+      const tests =
+        map.linkedTests === false
+          ? []
+          : edges.filter((e) => files.has(e.to) && hashes.has(e.from) && testFile.test(e.from));
       for (const t of tests) files.add(t.from);
       const paths = [...files].sort();
       const workspace = area.key === WORKSPACE_AREA;

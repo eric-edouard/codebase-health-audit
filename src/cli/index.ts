@@ -82,21 +82,27 @@ program
   .command("plan <repo>")
   .description("Prepare local evidence and estimate prompt cost without model calls or publishing")
   .requiredOption("--out <dir>", "Private output directory outside audit history")
+  .option("--include-deferred", "Plan the entire rubric including parked criteria")
   .option("--tokens <count>", "Input budget per packet", "150000")
   .option("--trusted-probes", "Execute reviewed repository probes")
-  .action(async (repoArg: string, opts: { out: string; tokens: string; trustedProbes?: boolean }) => {
-    const repo = resolve(repoArg);
-    const map = await loadRepoMap(repo);
-    if (!map) throw new Error("Planning requires docs/health/map.json");
-    const result = await planEvidence({
-      repo,
-      map,
-      runsDir: resolve(opts.out),
-      maxTokensPerChunk: Number(opts.tokens),
-      trustedProbes: opts.trustedProbes,
-    });
-    console.log(JSON.stringify(result, null, 2));
-  });
+  .action(
+    async (
+      repoArg: string,
+      opts: { out: string; includeDeferred?: boolean; tokens: string; trustedProbes?: boolean },
+    ) => {
+      const repo = resolve(repoArg);
+      const map = await loadRepoMap(repo, opts.includeDeferred);
+      if (!map) throw new Error("Planning requires docs/health/map.json");
+      const result = await planEvidence({
+        repo,
+        map,
+        runsDir: resolve(opts.out),
+        maxTokensPerChunk: Number(opts.tokens),
+        trustedProbes: opts.trustedProbes,
+      });
+      console.log(JSON.stringify(result, null, 2));
+    },
+  );
 
 program
   .command("audit")

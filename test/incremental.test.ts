@@ -868,3 +868,48 @@ test("directory inventories count distinct tracked paths only", () => {
   expect(check(["x/a", "y/b"])).toBe(true);
   expect(GeneratedMapSchema.safeParse(m).success).toBe(false);
 });
+
+import { planningCoverage } from "../src/engine/pipeline";
+import { loadRepoMap } from "../src/engine/store";
+
+test("a supplied shortlist is reversible and invalid IDs never silently shrink the grid", () =>
+  fixture(async (dir) => {
+    await mkdir(join(dir, "docs/health"), { recursive: true });
+    const path = join(dir, "docs/health/map.json");
+    const full = {
+      ...map,
+      criteria: [criterion, { ...criterion, id: "core.other" }],
+      deferred: ["core.other"],
+      linkedTests: false,
+    };
+    await writeFile(path, JSON.stringify(full));
+    expect((await loadRepoMap(dir))?.criteria).toEqual([criterion]);
+    expect((await loadRepoMap(dir, true))?.criteria.length).toBe(2);
+    expect(GeneratedMapSchema.safeParse(full).success).toBe(false);
+    for (const deferred of [["typo"], ["core.other", "core.other"], ["core.other", criterion.id]]) {
+      await writeFile(path, JSON.stringify({ ...full, deferred }));
+      await expect(loadRepoMap(dir)).rejects.toThrow("Deferred");
+    }
+  }));
+test("declared scopes keep their own tests without bringing in external callers", () =>
+  fixture(async (dir) => {
+    const paths = ["a.ts", "a.test.ts", "external.test.ts"];
+    for (const f of paths) await writeFile(join(dir, f), "export {}");
+    const scoped = { ...map, linkedTests: false, criteria: [{ ...criterion, scope: ["a.ts", "a.test.ts"] }] };
+    const edges = paths.slice(1).map((from) => ({ from, to: "a.ts", test: true }));
+    const index = await indexInputs(dir, paths, edges, MapSchema.parse(scoped), dossier, "sha");
+    expect(index.scopes.get(c.id)).toEqual(["a.test.ts", "a.ts"]);
+  }));
+test("planning separates exact-letter gaps, decision blockers and unavailable measurements", () => {
+  const keys = new Set([c.id + "|reads", c.id + "|cursor"]);
+  expect(planningCoverage(map, {}, {}, keys).blockedOnlyAtA).toEqual([c.id]);
+  keys.delete(c.id + "|cursor");
+  expect(planningCoverage(map, { [c.id]: { cursor: null } }, {}, keys).blockedThroughB).toEqual([c.id]);
+  expect(planningCoverage(map, { [c.id]: { cursor: false, links: true } }, {}, keys).blockedThroughB).toEqual(
+    [],
+  );
+  expect(
+    planningCoverage({ ...map, criteria: [{ ...criterion, checks: undefined }] }, {}, {}, keys)
+      .blockedThroughB,
+  ).toEqual([c.id]);
+});

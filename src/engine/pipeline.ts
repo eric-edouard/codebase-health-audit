@@ -459,6 +459,10 @@ async function prepareRunArtifacts(
   };
 }
 
+function assignedChecks(criteria: HealthMap["criteria"]) {
+  return criteria.flatMap((c) => c.checks?.map((ch) => `${c.id}|${ch.id}`) ?? []);
+}
+
 async function saveEvidence(
   runDir: string,
   opts: RunOptions,
@@ -489,7 +493,7 @@ async function saveEvidence(
         tokens: t.tokens,
         files: t.files,
         criteria: t.criteria.map((c) => c.id),
-        checks: t.criteria.flatMap((c) => c.checks?.map((ch) => `${c.id}|${ch.id}`) ?? []),
+        checks: assignedChecks(t.criteria),
         dependencyHash: t.dependencyHash,
       })),
     }),
@@ -612,6 +616,29 @@ export async function runAuditPipeline(opts: RunOptions): Promise<RunOutcome> {
   });
 }
 
+// Count structural blockers before scoring. An assigned check still needs evidence.
+export function planningCoverage(
+  map: HealthMap,
+  answers: Record<string, Record<string, boolean | null>>,
+  measured: Record<string, MeasuredOutcome>,
+  assigned: Set<string>,
+) {
+  const blockedThroughB: string[] = [];
+  const blockedOnlyAtA: string[] = [];
+  for (const c of map.criteria) {
+    if (!c.checks) {
+      if (!measured[c.id]) blockedThroughB.push(c.id);
+      continue;
+    }
+    const missing = c.checks.filter(
+      (ch) => answers[c.id]?.[ch.id] == null && !assigned.has(c.id + "|" + ch.id),
+    );
+    if (missing.some((ch) => ch.grade !== "A")) blockedThroughB.push(c.id);
+    else if (missing.length) blockedOnlyAtA.push(c.id);
+  }
+  return { criteria: map.criteria.length, blockedThroughB, blockedOnlyAtA };
+}
+
 // Uses the production planner but never enters scoring, settlement, history or publishing.
 export async function planEvidence(input: {
   repo: string;
@@ -626,7 +653,16 @@ export async function planEvidence(input: {
   return withSnapshot(opts, async (ctx, runsDir) => {
     const prepared = await prepareRunArtifacts(opts, ctx, runsDir, true);
     await saveEvidence(ctx.runDir, opts, prepared);
+    const assignments = new Set(prepared.tasks.flatMap((t) => assignedChecks(t.criteria)));
     return {
+      ...planningCoverage(
+        prepared.activeMap ?? input.map,
+        prepared.staticByCriterion,
+        prepared.measuredOutcomes,
+        assignments,
+      ),
+      deferredCriteria:
+        input.map.deferred?.filter((id) => !input.map.criteria.some((c) => c.id === id)).length ?? 0,
       runDir: ctx.runDir,
       sha: prepared.sha,
       packets: prepared.tasks.length,
