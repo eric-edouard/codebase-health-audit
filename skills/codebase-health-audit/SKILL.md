@@ -23,7 +23,7 @@ curl -fsS http://127.0.0.1:4173/api/runs >/dev/null || health_job ui "$repo"
 
 2. Run **one** `health_job audit` example below with the requested flags. For a browser-started run use `health_job wait "$repo"` instead. In a separate call verify the UI responds, the worker survives (`tmux -L "health-$slug" list-sessions`) and `bun run "$cli" status "$repo" --json` shows a new matching run ID or terminal result. Investigate a missing worker before retrying.
 3. Open and link `http://127.0.0.1:4173/?view=live&repo=<slug>&run=<runId>` on desktop, then end the turn immediately. Headless runs skip opening the browser. Never block on the worker or poll with sleep. On wake check that exact run, rescheduling if still active.
-4. When the completion check finds the run finished, read `scoreboard.json` (`criteria`, `fixPackets`, `usage`) and `broad.json` (`systemicRisks`, `cleanCuts`, `needsOwnerDecision`) and present the score, token/cost summary, Broad Read priorities, and Fix Packets.
+4. A finished audit or wait exits 0 even when incomplete. Inspect coverage before reporting success. List ungraded criteria, unresolved claims, excluded scope, failed slots and missing requested Broad Read. Report unknown usage as unknown. Skip absent files and never rerun a full audit to fill gaps. On completion, read `scoreboard.json` (`criteria`, `fixPackets`, `usage`) and `broad.json` (`systemicRisks`, `cleanCuts`, `needsOwnerDecision`) and present the score, token/cost summary, Broad Read priorities, and Fix Packets.
 
 Never ask the user to manually run terminal commands or open the URL themselves.
 
@@ -85,6 +85,8 @@ When the user wants to iteratively improve a repo's health score:
 
 ## Exact-Match Model Routing & Telemetry
 
+- Set a mode on every map check. Use all for universal requirements, any for one witness and global for joint evidence. Legacy omissions default to all. Include implementations, generators and relevant tests in scope. Check test claims against production code before proposing fixes.
+- Broad Read accepts only Claude with tools disabled in an empty working directory. Allow up to two ten-minute attempts.
 - Override models explicitly with `--scorer-a`, `--scorer-b`, `--broad-model`, and `--effort low|medium|high`.
 - Model IDs must exactly match a locally discovered model (or a model declared in `$HEALTH_CONFIG` / `~/.config/codebase-health-audit/config.json`); mismatches exit immediately and print the discovered catalog.
 - Report token counts (`inputTokens`, `cachedInputTokens`, `cacheWriteTokens`, `outputTokens`) and USD cost (`scoreboard.json` → `usage.total` & `usage.byModel`, plus live `events.jsonl` and historical timing progress bars).

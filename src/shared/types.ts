@@ -33,7 +33,7 @@ export interface DiscoveryPayload {
   repo: string;
   repoSlug: string;
   hasMap: boolean;
-  criteria?: { area: string; angle: string }[];
+  criteria?: { area: string; angle: string; excluded?: boolean; implicitModes?: number }[];
   areas?: string[];
   angles?: string[];
   providers: DiscoveredProvider[];

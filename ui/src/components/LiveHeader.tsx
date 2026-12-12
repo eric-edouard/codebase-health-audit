@@ -37,6 +37,7 @@ interface LiveHeaderProps {
 }
 
 function TokensCard({ usage, running }: { usage: LiveState["usage"]; running: boolean }) {
+  if (usage?.incomplete) return <p>Usage incomplete. Some calls did not report totals.</p>;
   if (!usage) {
     return (
       <div class="glass px-4 py-3 flex items-center justify-between text-xs text-[var(--fg-muted)]">

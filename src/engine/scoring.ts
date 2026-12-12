@@ -3,12 +3,10 @@ import { join } from "node:path";
 import type { CutCandidate } from "../core/broad-schema";
 import { combineEvidence, type DisputedClaim, validateEvidence, verifyRuling } from "../core/evidence";
 import type { Rulings } from "../core/merge";
-import { findQuoteLine } from "../core/quotes";
 import {
   CheckerRulingsSchema,
   type Criterion,
   DEFAULT_MAX_CHUNK_TOKENS,
-  type Quote,
   type RawScore,
   RawScoreSchema,
 } from "../core/schemas";
@@ -17,6 +15,7 @@ import { emptyUsage } from "../core/usage";
 import type { SelectedModel } from "../discovery/tiers";
 import { invokeLlmJson } from "../llm/adapters";
 import { runPool } from "../static/exec";
+import { resolveQuoteLines } from "./checker-context";
 import type { EventLog } from "./events";
 import { evidenceKey } from "./inputs";
 import { emitProvisionalCellEvents } from "./pipeline-settle";
@@ -86,6 +85,7 @@ export function validateChunkPreflight(
 
 export interface ScoredSlotData {
   byCriterion: Map<string, RawScore["grades"][number]>;
+  chunks?: Map<string, { chunk: string; answers: Record<string, boolean | null> }[]>;
   defects: RawScore["defects"];
   cuts: CutCandidate[];
 }
@@ -109,17 +109,21 @@ async function priorScore(path: string) {
 function reduceJobs(jobs: ScorerJob[], slot: "a" | "b"): ScoredSlotData {
   const selected = jobs.filter((j) => j.slot === slot);
   const byCriterion: ScoredSlotData["byCriterion"] = new Map();
+  const chunks: NonNullable<ScoredSlotData["chunks"]> = new Map();
   const criteria = new Map(selected.flatMap((j) => j.task.criteria.map((c) => [c.id, c] as const)));
   for (const c of criteria.values()) {
     const relevant = selected.filter((j) => j.task.criteria.some((t) => t.id === c.id));
-    const grade = combineEvidence(
-      c,
-      relevant.map((j) => j.score?.grades.find((g) => g.id === c.id)),
+    const parts = relevant.map((j) => j.score?.grades.find((g) => g.id === c.id));
+    chunks.set(
+      c.id,
+      relevant.map((j, i) => ({ chunk: j.task.chunkId, answers: parts[i]?.checks ?? {} })),
     );
+    const grade = combineEvidence(c, parts);
     if (grade) byCriterion.set(c.id, grade);
   }
   return {
     byCriterion,
+    chunks,
     defects: selected.flatMap((j) => j.score?.defects ?? []),
     cuts: selected.flatMap((j) => j.score?.cuts ?? []),
   };
@@ -174,7 +178,6 @@ async function runSingleScorerJob(
         onStart: start,
         acquire: () => ctx.scheduler.acquire(job.selected.model.provider),
         prompt: job.task.prompt,
-        cwd: srcDir,
         schema: RawScoreSchema,
         onRetry: (attempt, error) => {
           events.emit({ type: "scorer.retry", at: new Date().toISOString(), key, attempt, error });
@@ -263,68 +266,8 @@ export async function runDualScorers(opts: {
   };
 }
 
-async function resolveQuoteLines(
-  claims: readonly DisputedClaim[],
-  srcDir: string,
-  tasks: readonly AreaChunkTask[],
-): Promise<DisputedClaim[]> {
-  const cache = new Map<string, string>();
-  async function context(claim: DisputedClaim) {
-    const quotes: Quote[] = [];
-    for (const q of claim.quotes) {
-      let content = cache.get(q.file);
-      if (content === undefined) {
-        content = await readFile(join(srcDir, q.file), "utf8").catch(() => "");
-        cache.set(q.file, content);
-      }
-      const line = q.line ?? (content ? (findQuoteLine(content, q.text) ?? undefined) : undefined);
-      if (line)
-        quotes.push({
-          ...q,
-          line,
-          text: content
-            .split("\n")
-            .slice(Math.max(0, line - 4), line + 3)
-            .join("\n")
-            .slice(0, 2000),
-        });
-    }
-    return quotes;
-  }
-  async function sample(files: string[], claim: DisputedClaim, quotes: Quote[]) {
-    const terms = claim.ask.toLowerCase().match(/[a-z]{5,}/g) ?? [];
-    const rank = (path: string) => terms.filter((term) => path.toLowerCase().includes(term)).length;
-    let complete = files.length <= 3;
-    for (const file of files.sort((a, b) => rank(b) - rank(a)).slice(0, 3)) {
-      const content = await readFile(join(srcDir, file), "utf8");
-      if (content.length > 2000) complete = false;
-      quotes.push({ file, text: content.slice(0, 2000) });
-    }
-    return complete;
-  }
-  const out: DisputedClaim[] = [];
-  for (const claim of claims) {
-    const quotes = await context(claim);
-    let complete = false;
-    if (claim.missing && claim.mode === "global") {
-      const chunks = tasks.filter((t) => t.criteria.some((c) => c.id === claim.criterionId));
-      complete = chunks.every((t) => quotes.some((q) => t.files.includes(q.file)));
-    }
-    if (claim.missing && !quotes.length) {
-      const files = tasks
-        .filter((t) => t.criteria.some((c) => c.id === claim.criterionId))
-        .flatMap((t) => t.files);
-      if (!files.length) continue;
-      complete = await sample(files, claim, quotes);
-    }
-    if (quotes.length) out.push({ ...claim, quotes, complete });
-  }
-  return out;
-}
-
 async function runCheckerBatch(
   job: { key: string; model: SelectedModel; batch: DisputedClaim[] },
-  srcDir: string,
   events: EventLog,
   scheduler: Scheduler,
   allRulings: Rulings,
@@ -340,10 +283,11 @@ async function runCheckerBatch(
     });
   const prompt = [
     "You are an independent cross-model checker verifying disputed architecture claims from another model.",
+    "Check implementation and tests separately. A test import does not prove a production dependency. Look for existing delegated work and complementary tests across files. Rule only on the stated check, not unrelated work.",
     "Review each claim's clause requirement, reasoning, and verbatim code quotes below.",
     "Use failure only with a proven violation. Use compliance only with affirmative proof. Missing evidence, incomplete scope, unsupported claims and uncertainty are insufficient. For missing checks combine all supplied observations, never infer global compliance from a sample. Do not use tools.",
-    'For missing checks provide a verbatim witness from supplied context. Return strict JSON: { "rulings": { "<key>": "failure" | "compliance" | "insufficient" }, "proof": {"<key>":{"file":"path","text":"exact source"}} }',
-    JSON.stringify(job.batch, null, 2),
+    'Every ruling requires exact proof from its own supplied files. For all, one counterexample suffices. For any, one positive witness suffices. For missing checks other conclusions including global require complete context. Complete means every unresolved file is supplied. Chunks already unanimously covered in the non-decisive direction are listed in observations. Never infer absence from excerpts. Return strict JSON: { "rulings": { "<key>": "failure" | "compliance" | "insufficient" }, "proof": {"<key>":{"file":"path","text":"exact source"}} }',
+    JSON.stringify(job.batch),
   ].join("\n\n");
 
   const res = await invokeLlmJson({
@@ -353,7 +297,6 @@ async function runCheckerBatch(
     onRetry: (attempt, error) =>
       events.emit({ type: "checker.retry", at: new Date().toISOString(), key: job.key, attempt, error }),
     prompt,
-    cwd: srcDir,
     schema: CheckerRulingsSchema,
     timeoutMs: 120_000,
   });
@@ -379,6 +322,18 @@ async function runCheckerBatch(
     confirmed,
     refuted,
     unruled: job.batch.length - confirmed - refuted,
+    unresolved: job.batch
+      .filter((c) => !Object.hasOwn(allRulings, c.key))
+      .map((c) => ({
+        key: c.key,
+        reason: !res.ok
+          ? "checker failed"
+          : !res.data.rulings[c.key]
+            ? "no decision"
+            : res.data.rulings[c.key] === "insufficient"
+              ? "insufficient evidence"
+              : "unverified proof or incomplete scope",
+      })),
     durationMs: res.durationMs,
     usage: res.usage,
   });
@@ -427,7 +382,7 @@ export async function runCrossCheckers(opts: {
   await opts.scheduler.stage(
     batches,
     (j) => j.model.model.provider,
-    (job) => runCheckerBatch(job, opts.srcDir, opts.events, opts.scheduler, job.rulings, opts.onUsage),
+    (job) => runCheckerBatch(job, opts.events, opts.scheduler, job.rulings, opts.onUsage),
   );
   return Object.assign({}, ...batches.map((b) => b.rulings));
 }

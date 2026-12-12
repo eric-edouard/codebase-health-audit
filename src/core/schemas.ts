@@ -25,12 +25,21 @@ const SafeClauseKeySchema = z
     message: "Invalid clause identifier",
   });
 
+const ModeSchema = z.enum(["all", "any", "global"]);
+export type CheckMode = z.infer<typeof ModeSchema>;
+export function implicitModeCount(checks: readonly { mode?: CheckMode }[] = []) {
+  return checks.filter((ch) => !ch.mode).length;
+}
+export function checkMode(ch: { mode?: CheckMode }): CheckMode {
+  return ch.mode ?? "all";
+}
+
 const ClauseCheckSchema = z
   .object({
     id: SafeClauseKeySchema,
     grade: TierSchema,
     ask: z.string().min(1),
-    mode: z.enum(["all", "any", "global"]).optional(),
+    mode: ModeSchema.optional(),
     measured: z.object({ command: z.string().min(1), slow: z.boolean().optional() }).optional(),
     probe: z
       .object({ command: z.string().min(1) })
@@ -105,6 +114,10 @@ export const MapSchema = z
     },
     { message: "Every criterion area must reference a declared area key" },
   );
+export const GeneratedMapSchema = MapSchema.refine(
+  (m) => m.criteria.every((c) => c.checks?.every((ch) => ch.mode)),
+  "Generated checks require explicit all, any or global modes",
+);
 export type HealthMap = z.infer<typeof MapSchema>;
 
 const StaticFindingSchema = z.object({

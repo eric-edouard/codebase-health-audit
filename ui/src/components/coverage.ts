@@ -1,3 +1,4 @@
+import { auditCoverage } from "../../../src/core/coverage";
 import type { MergedCriterion } from "../../../src/core/scoreboard-schema";
 import type { AuditEvent, RunDetail } from "../../../src/shared/types";
 
@@ -27,6 +28,10 @@ function checkerSummary(events: AuditEvent[]) {
     if (e.type !== "checker.done") continue;
     total += e.confirmed + e.refuted + e.unruled;
     unruled += e.unruled;
+    if (e.unresolved?.length) {
+      reasons.push(...e.unresolved.map((x) => `${x.key} · ${x.reason}`));
+      continue;
+    }
     if (e.unruled)
       reasons.push(
         e.key +
@@ -41,28 +46,34 @@ function checkerSummary(events: AuditEvent[]) {
 
 export function coverage(detail: RunDetail) {
   const { scoreboard, events = [] } = detail;
-  const missing = scoreboard?.criteria.filter((c) => c.grade === null).length;
+  const done = events.find((e) => e.type === "run.done");
+  const checker = checkerSummary(events);
+  const { broad, missingBroad } = broadStatus(detail);
+  const summary =
+    scoreboard?.coverage ??
+    done?.coverage ??
+    auditCoverage(scoreboard?.criteria ?? [], events, done?.unruled ?? checker.unruled, [], 0, missingBroad);
   const calls = events.filter(failedCall);
   const failures = calls.map(
     (e) => `${e.type === "broad.done" ? "Broad Read" : e.key} failed${e.error ? ` · ${e.error}` : ""}`,
   );
   const error = events.find((e) => e.type === "run.failed");
   if (error) failures.push(error.error);
-  const unknownUsage = calls.some(
-    ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
-  );
-  const { broad, missingBroad } = broadStatus(detail);
-  const checker = checkerSummary(events);
-  const unresolved = events.find((e) => e.type === "run.done")?.unruled;
+  const unknownUsage =
+    summary.unknownUsage ||
+    !!scoreboard?.usage?.total.incomplete ||
+    calls.some(
+      ({ usage: u }) => !u || !(u.inputTokens + u.cachedInputTokens + u.cacheWriteTokens + u.outputTokens),
+    );
   return {
-    missing,
+    missing: summary.ungraded,
+    excluded: summary.excluded,
     failures,
     unknownUsage,
     broad,
     checker,
-    unresolved,
-    incomplete:
-      !scoreboard || !!missing || !!failures.length || missingBroad || !!checker.unruled || !!unresolved,
+    unresolved: summary.unruled,
+    incomplete: summary.incomplete || !!error || missingBroad || !scoreboard,
   };
 }
 

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { auditCoverage } from "../src/core/coverage";
 import { initialLiveState } from "../src/shared/live-progress";
 import type { RunDetail } from "../src/shared/types";
 import { coverage, missingReason } from "../ui/src/components/coverage";
@@ -10,13 +11,14 @@ test("scope counts intersections without blocking auto-map", () => {
   const map = {
     hasMap: true,
     criteria: [
-      { area: "app", angle: "ui" },
+      { area: "app", angle: "ui", implicitModes: 2 },
+      { area: "app", angle: "ui", excluded: true },
       { area: "db", angle: "data" },
     ],
   };
-  expect(scopeSummary(map, ["app"], ["ui"])).toBe(1);
-  expect(scopeSummary(map, ["app"], ["data"])).toBe(0);
-  expect(scopeSummary(map, [], ["ui"])).toBe(0);
+  expect(scopeSummary(map, ["app"], ["ui"])).toEqual({ count: 1, implicit: 2, excluded: 1 });
+  expect(scopeSummary(map, ["app"], ["data"])?.count).toBe(0);
+  expect(scopeSummary(map, [], ["ui"])?.count).toBe(0);
   expect(scopeSummary({ hasMap: false }, [], [])).toBeUndefined();
 });
 
@@ -61,6 +63,10 @@ test("completion with missing assessments, unruled claims and failed slots remai
   expect(coverage(detail).broad).toBe("off");
   detail.broadMeta = { carriedFromRunId: "earlier", freshCount: 1, totalCount: 2 };
   expect(coverage(detail).broad).toContain("inherited report from earlier");
+  detail.scoreboard.criteria = [];
+  expect(coverage(detail).incomplete).toBe(true);
+  detail.scoreboard.coverage = auditCoverage([{ grade: "A" }], [], 4, [], 0, false);
+  expect(coverage(detail)).toMatchObject({ missing: 0, unresolved: 4, incomplete: true });
 });
 
 test("replay starts from zero, pins latest, ignores bad lines and stale callbacks", async () => {

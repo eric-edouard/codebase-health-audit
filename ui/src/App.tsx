@@ -403,6 +403,7 @@ function History({
                     {r.runId} · {r.sha.slice(0, 9)}
                   </span>
                   <span>
+                    {r.coverage?.incomplete ? "Incomplete · " : ""}
                     {r.passing}/{r.counted} passing · {r.scoredScope?.areas.join(", ") || "Scope unavailable"}
                   </span>
                 </button>

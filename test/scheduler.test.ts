@@ -61,6 +61,7 @@ test(
         writeFileSync(
           cli,
           `#!/bin/sh
+cd "$(dirname "$0")" || exit 1
 read key
 echo "$key" >> ${id}.calls
 if [ "${id}" = a ] && [ "$key" = one ] && mkdir first 2>/dev/null; then
@@ -134,6 +135,7 @@ echo '{"area":"core","grades":[{"id":"x","checks":{"a":true,"b":true,"c":true},"
       writeFileSync(join(dir, "sample"), "example");
       await runCrossCheckers({
         ...opts,
+        tasks: tasks.map((task) => ({ ...task, files: ["sample"] })),
         scheduler,
         claims: [
           {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { shouldIncludeBroadByDefault, suitabilityWarnings } from "../../../src/shared/policy";
+import { shouldIncludeBroadByDefault, suitabilityWarnings, supportsBroad } from "../../../src/shared/policy";
 import type { DiscoveryPayload, RunListEntry } from "../../../src/shared/types";
 import { ModelPicker } from "./ModelPicker";
 import { scopeSummary } from "./scope";
@@ -138,7 +138,10 @@ function computePrefill(discovery: DiscoveryPayload, run: RunListEntry) {
       ? {
           a: prev.scorerA && ids.has(prev.scorerA) ? prev.scorerA : null,
           b: prev.scorerB && ids.has(prev.scorerB) ? prev.scorerB : null,
-          broad: prev.broad && ids.has(prev.broad) ? prev.broad : null,
+          broad:
+            prev.broad && discovery.models.some((m) => m.id === prev.broad && supportsBroad(m))
+              ? prev.broad
+              : null,
         }
       : null;
   const sc = run.scoredScope;
@@ -295,7 +298,7 @@ function ModelSection({
           label="Broad Read (Top Tier)"
           value={broadModel}
           purpose="broad"
-          providers={discovery.providers}
+          providers={discovery.providers.map((p) => ({ ...p, models: p.models.filter(supportsBroad) }))}
           recommendedId={discovery.recommended?.broad?.model.id ?? null}
           onChange={onBroad}
         />
@@ -402,17 +405,20 @@ function useConfigureForm(discovery: DiscoveryPayload, latestRepoRun: RunListEnt
 
 function Workload({
   form,
-  count,
+  scope,
   blocked,
 }: {
   form: ReturnType<typeof useConfigureForm>;
-  count: ReturnType<typeof scopeSummary>;
+  scope: ReturnType<typeof scopeSummary>;
   blocked: boolean;
 }) {
+  const count = scope?.count;
   return (
     <div role="status">
       {form.staticOnly ? "Static" : form.isPartial ? "Targeted" : "Full"} audit ·{" "}
       {count === undefined ? "Scope determined at launch" : `${count} matching criteria`}
+      {!!scope?.excluded && <p>{scope.excluded} criteria have no in-scope files and won’t count.</p>}
+      {!!scope?.implicit && <p>{scope.implicit} checks omit a mode and default to all files.</p>}
       {blocked && (
         <p>
           {count === 0
@@ -436,9 +442,9 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
         f.includeBroad ? discovery.models.find((m) => m.id === f.broadModel) : null,
       );
 
-  const count = scopeSummary(discovery, f.selectedAreas, f.selectedAngles);
+  const scope = scopeSummary(discovery, f.selectedAreas, f.selectedAngles);
   const blocked =
-    count === 0 || (!f.staticOnly && (!f.scorerA || !f.scorerB || (f.includeBroad && !f.broadModel)));
+    scope?.count === 0 || (!f.staticOnly && (!f.scorerA || !f.scorerB || (f.includeBroad && !f.broadModel)));
   const startAudit = async () => {
     if (blocked || launching) return;
     setLaunching(true);
@@ -475,7 +481,6 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             type="checkbox"
             checked={f.staticOnly}
             onChange={(e) => f.setStaticOnly((e.target as HTMLInputElement).checked)}
-            class=""
           />
           <span>Static only (linters and import graph)</span>
         </label>
@@ -483,15 +488,15 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
           <label class="flex items-center gap-3 text-sm cursor-pointer">
             <input
               type="checkbox"
+              disabled={!discovery.models.some(supportsBroad)}
               checked={f.includeBroad}
               onChange={(e) => {
                 f.setBroadTouched(true);
                 f.setIncludeBroad((e.target as HTMLInputElement).checked);
               }}
-              class=""
             />
             <span>
-              Include Global Broad Read{" "}
+              Include Broad Read (requires Claude){" "}
               <span class="text-xs text-[var(--fg-muted)]">
                 ({f.isPartial ? "recommended off for targeted runs" : "recommended for full runs"})
               </span>
@@ -534,7 +539,7 @@ export function ConfigureView({ discovery, latestRepoRun, onLaunched }: Configur
             f.setSelectedAngles((p) => toggleItem(p, g));
           }}
         />
-        <Workload form={f} count={count} blocked={blocked} />
+        <Workload form={f} scope={scope} blocked={blocked} />
         {error && <div class="bg-bad-500/10 text-bad-700 dark:text-bad-300 p-4 text-xs">{error}</div>}
       </div>
       <button

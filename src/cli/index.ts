@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
+
 import { existsSync, mkdirSync, readdirSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { Command } from "commander";
 import { renderReadmeBadgesBlock } from "../core/badges";
+import { formatCoverage } from "../core/coverage";
 import type { AuditEvent } from "../core/events-schema";
 import { PublishConfigSchema } from "../core/publish-schema";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
@@ -153,6 +155,7 @@ program
         return;
       }
       console.log(`Run ${outcome.runId} @ ${outcome.sha.slice(0, 9)}`);
+      console.log(formatCoverage(outcome.coverage));
       if (outcome.commitUrl) console.log(`Commit: ${outcome.commitUrl}`);
       console.log(
         `Score: ${outcome.passing}/${outcome.counted} passing · ${outcome.fixPacketCount} fix packet(s)`,
@@ -179,7 +182,9 @@ program
       return;
     }
     for (const r of runs) {
-      console.log(`${r.repo.padEnd(22)} ${r.runId}  ${r.sha.slice(0, 9)}  ${r.passing}/${r.counted} passing`);
+      console.log(
+        `${r.repo.padEnd(22)} ${r.runId}  ${r.sha.slice(0, 9)}  ${r.passing}/${r.counted} passing ${r.coverage ? formatCoverage(r.coverage) : "coverage unknown"}`,
+      );
     }
   });
 
@@ -250,17 +255,25 @@ async function readTerminalEvent(eventsPath: string): Promise<TerminalEvent | nu
   return null;
 }
 
+function usageLabel(summary: ReturnType<typeof summarizeRunEvents>) {
+  return summary.usage?.incomplete
+    ? "Usage incomplete"
+    : summary.usage
+      ? `${formatTokens(summary.usage.inputTokens + summary.usage.cachedInputTokens + summary.usage.cacheWriteTokens)} in · ${formatTokens(summary.usage.outputTokens)} out · ${formatCostUsd(summary.usage.costUsd, summary.usage.estimated)}`
+      : null;
+}
 function formatWaitSummary(repoSlug: string, slugDir: string, runId: string, ev: TerminalEvent): string {
   const runDir = join(slugDir, runId);
   const done = ev.type === "run.done";
   return JSON.stringify(
     {
       status: done ? "done" : "failed",
+      coverage: done ? ev.coverage : undefined,
       repoSlug,
       runId,
       runDir,
       scoreboardPath: join(runDir, "scoreboard.json"),
-      broadPath: join(runDir, "broad.json"),
+      broadPath: existsSync(join(runDir, "broad.json")) ? join(runDir, "broad.json") : null,
       batchesDir: join(runDir, "batches"),
       passing: done ? ev.passing : null,
       counted: done ? ev.counted : null,
@@ -352,14 +365,13 @@ program
     const calls = summary.scorerCalls;
     const parts = [
       `${summary.repo} · ${summary.runId} · ${summary.state} (${summary.phase})`,
+      summary.coverage ? formatCoverage(summary.coverage) : null,
       summary.areasTotal > 0 ? `${summary.areasDone}/${summary.areasTotal} areas` : null,
       calls.expected > 0
         ? `${calls.ok}/${calls.expected} scorer calls${calls.failed > 0 ? ` (${calls.failed} failed)` : ""}`
         : null,
       summary.reused ? `${summary.reused} scorer responses reused` : null,
-      summary.usage
-        ? `${formatTokens(summary.usage.inputTokens + summary.usage.cachedInputTokens + summary.usage.cacheWriteTokens)} in · ${formatTokens(summary.usage.outputTokens)} out · ${formatCostUsd(summary.usage.costUsd, summary.usage.estimated)}`
-        : null,
+      usageLabel(summary),
       summary.passing !== null && summary.counted !== null
         ? `${summary.passing}/${summary.counted} passing`
         : null,

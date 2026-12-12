@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CoverageSchema } from "./coverage";
 import { AngleSchema, GradeSchema, TierSchema } from "./schemas";
 import { ModelsSummarySchema } from "./scoreboard-schema";
 import { RunUsageSummarySchema, TokenUsageSchema } from "./usage";
@@ -177,6 +178,7 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("checker.done"),
+    unresolved: z.array(z.object({ key: z.string(), reason: z.string() })).optional(),
     ok: z.boolean().optional(),
     error: z.string().optional(),
     at: z.string().min(1),
@@ -202,6 +204,7 @@ export const AuditEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("run.done"),
+    coverage: CoverageSchema.optional(),
     at: z.string().min(1),
     passing: z.number().int().nonnegative(),
     counted: z.number().int().nonnegative(),

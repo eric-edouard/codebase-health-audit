@@ -6,6 +6,11 @@ export function scopeSummary(
   angles: string[],
 ) {
   if (!d.hasMap) return undefined;
-  if (!areas.length || !angles.length) return 0;
-  return d.criteria?.filter((c) => areas.includes(c.area) && angles.includes(c.angle)).length;
+  const selected = d.criteria?.filter((c) => areas.includes(c.area) && angles.includes(c.angle));
+  const included = selected?.filter((c) => !c.excluded);
+  return {
+    count: !areas.length || !angles.length ? 0 : included?.length,
+    excluded: selected?.filter((c) => c.excluded).length ?? 0,
+    implicit: included?.reduce((n, c) => n + (c.implicitModes ?? 0), 0) ?? 0,
+  };
 }

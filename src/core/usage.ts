@@ -6,6 +6,7 @@ export const TokenUsageSchema = z.object({
   cacheWriteTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative(),
+  incomplete: z.literal(true).optional(),
   estimated: z.boolean().default(false),
 });
 export type TokenUsage = z.infer<typeof TokenUsageSchema>;
@@ -81,6 +82,7 @@ export function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
     cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
     outputTokens: a.outputTokens + b.outputTokens,
     costUsd: Math.round((a.costUsd + b.costUsd) * 100_000) / 100_000,
+    ...(a.incomplete || b.incomplete ? { incomplete: true as const } : {}),
     estimated: a.estimated || b.estimated,
   };
 }

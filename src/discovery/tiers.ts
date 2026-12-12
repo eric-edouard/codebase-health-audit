@@ -1,4 +1,4 @@
-import { shouldIncludeBroadByDefault } from "../shared/policy";
+import { shouldIncludeBroadByDefault, supportsBroad } from "../shared/policy";
 import type { EffortLevel as ThinkingEffort } from "../shared/types";
 import { type DiscoveredModel, discoverLocalProviders, flattenDiscoveredModels } from "./providers";
 
@@ -39,11 +39,11 @@ export function recommendModels(discovered: readonly DiscoveredModel[]): AuditMo
   const second = pool.find((m) => m.cli !== first.cli) ?? pool[1];
   if (!second) return null;
 
-  const top = discovered.find((m) => m.tier === "top") ?? first;
+  const top = discovered.find((m) => m.tier === "top" && supportsBroad(m)) ?? discovered.find(supportsBroad);
   return {
     scorerA: { model: first, effort: first.defaultEffort },
     scorerB: { model: second, effort: second.defaultEffort },
-    broad: { model: top, effort: top.defaultEffort },
+    broad: top ? { model: top, effort: top.defaultEffort } : null,
   };
 }
 

@@ -78,7 +78,7 @@ function setup() {
       `#!/bin/sh
 [ "$1" = --version ] && exit 0
 cat >/dev/null
-exec /usr/bin/curl -fsS "http://127.0.0.1:${fake.port}/$(basename "$(dirname "$PWD")")/${cli}"
+exec /usr/bin/curl -fsS "http://127.0.0.1:${fake.port}/$PPID/${cli}"
 `,
       { mode: 0o755 },
     );
@@ -138,10 +138,19 @@ function audit() {
     { cwd: root, env, stderr: "inherit", stdout: "pipe" },
   );
 }
+// Associate fake CLI calls by their worker, independent of its isolated prompt directory.
+function bindCalls(pid: number, id: string) {
+  const jobs = calls.get(String(pid));
+  assert(jobs);
+  calls.delete(String(pid));
+  calls.set(id, jobs);
+}
 async function control() {
   const proc = audit();
   assert.equal(await proc.exited, 0);
-  return JSON.parse(await new Response(proc.stdout).text()).runId as string;
+  const id = JSON.parse(await new Response(proc.stdout).text()).runId as string;
+  bindCalls(proc.pid, id);
+  return id;
 }
 async function result(id: string) {
   assert.deepEqual(calls.get(id)?.sort(), ["claude", "codex"]);
@@ -226,8 +235,11 @@ async function upgrade() {
         throw Error("Fake scorers did not start");
       }),
     ]);
+    const pending = readdirSync(runs).filter((id) => !calls.has(id) && id !== ui.runId);
+    assert.equal(pending.length, 1);
+    bindCalls(server.pid, ui.runId);
+    bindCalls(cli.pid, String(pending[0]));
     const ids = [...calls.keys()].slice(-2);
-    assert(ids.includes(ui.runId));
     const urls = ids.map((id) => `${url}/?view=live&repo=fixture&run=${id}`);
     const old = await Promise.all(urls.map(page));
     const previous = readdirSync(join(root, "ui/dist/assets"));

@@ -11,9 +11,11 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
+import { implicitModeCount } from "../core/schemas";
 import { discoverLocalProviders, flattenDiscoveredModels } from "../discovery/providers";
 import { recommendModels, resolveRunModels } from "../discovery/tiers";
 import { EventLog } from "../engine/events";
+import { selectScope } from "../engine/inputs";
 import { runAuditPipeline } from "../engine/pipeline";
 import { filterMapScope } from "../engine/pipeline-chunks";
 import { LimitSchema, requestLimit } from "../engine/scheduler";
@@ -28,6 +30,7 @@ import {
   resolveRepoSlug,
 } from "../engine/store";
 import { ensureWorkspaceArea } from "../engine/workspace-area";
+import { filterSourceFiles, listTrackedFiles } from "../git/snapshot";
 import { runStreamUrl, suitabilityWarnings } from "../shared/policy";
 import { buildGraphifyHtml, graphifyHtmlPath, isGraphifyInstalled } from "./graphify";
 
@@ -104,6 +107,9 @@ function streamDiscovery(repo: string): Response {
             )
           : [];
         const effective = map ? ensureWorkspaceArea(map) : undefined;
+        const scope = effective
+          ? selectScope(effective, filterSourceFiles(await listTrackedFiles(repo, "HEAD")))
+          : undefined;
         const mapAreas = effective?.areas.map((a) => a.key) ?? [];
         const mapAngles = [...new Set((effective?.criteria ?? []).map((c) => c.angle))];
         send("discover.done", {
@@ -114,7 +120,12 @@ function streamDiscovery(repo: string): Response {
           repo,
           repoSlug,
           hasMap: Boolean(map),
-          criteria: effective?.criteria.map(({ area, angle }) => ({ area, angle })),
+          criteria: effective?.criteria.map(({ id, area, angle, checks }) => ({
+            area,
+            angle,
+            excluded: !scope?.scopes.get(id)?.length,
+            implicitModes: implicitModeCount(checks),
+          })),
           areas: mapAreas,
           angles: mapAngles,
         });

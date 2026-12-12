@@ -1,5 +1,5 @@
 import { findQuoteLine } from "./quotes";
-import type { Criterion, Quote, RawScore } from "./schemas";
+import { type CheckMode, type Criterion, checkMode, type Quote, type RawScore } from "./schemas";
 
 type Grade = RawScore["grades"][number];
 
@@ -20,7 +20,7 @@ export function validateEvidence(
     const checks: Grade["checks"] = Object.create(null);
     for (const ch of c.checks ?? []) {
       const v = g.checks[ch.id] ?? null;
-      const needsWitness = v === false || ch.mode === "any" || ch.mode === "global";
+      const needsWitness = v === false || checkMode(ch) === "any" || checkMode(ch) === "global";
       checks[ch.id] =
         !needsWitness || rows.some((r) => r.clause === ch.id && r.verdict === (v ? "fine" : "problem"))
           ? v
@@ -43,9 +43,9 @@ export function combineEvidence(c: Criterion, parts: (Grade | undefined)[]): Gra
   const checks: Grade["checks"] = Object.create(null);
   for (const ch of c.checks ?? []) {
     const values = parts.map((p) => p?.checks[ch.id] ?? null);
-    const decisive = ch.mode === "any";
+    const decisive = checkMode(ch) === "any";
     checks[ch.id] =
-      ch.mode === "global" && parts.length > 1
+      checkMode(ch) === "global" && parts.length > 1
         ? null
         : values.includes(decisive)
           ? decisive
@@ -69,18 +69,24 @@ export interface DisputedClaim {
   ask: string;
   slot: "a" | "b";
   why: string;
-  quotes: (Quote & { verdict?: string })[];
+  quotes: (Quote & { verdict?: string; testFile?: boolean })[];
   missing: boolean;
   positive: boolean;
-  mode: string;
+  mode: CheckMode;
+  observations?: { chunk: string; a: boolean | null; b: boolean | null }[];
   complete?: boolean;
 }
 
 export function verifyRuling(claim: DisputedClaim, decision: string | undefined, quote?: Quote) {
   if (decision !== "failure" && decision !== "compliance") return;
   const failure = decision === "failure";
-  if (!claim.missing) return failure || claim.positive ? failure : undefined;
+
   if (!quote || !claim.quotes.some((q) => q.file === quote.file && findQuoteLine(q.text, quote.text))) return;
   const decisive = (claim.mode === "all" && failure) || (claim.mode === "any" && !failure);
+  if (!claim.missing) {
+    if (!failure && !claim.positive) return;
+    if (failure && claim.mode !== "all" && !claim.complete) return;
+    return failure;
+  }
   if (claim.complete || decisive) return { failure, quote: { file: quote.file, text: quote.text } };
 }
