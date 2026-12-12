@@ -80,3 +80,10 @@ Map file `docs/health/map.json`:
 - Use `inventory: {directories, minimum}` only to count named directories with tracked files, including excluded paths. This says nothing about behavior or placement.
 - For a stored counter add `measured.verify` with the live gate. A nonzero exit or 60-second timeout withholds the grade. Composite probes use `probe: {commands: [{command, slow: true}, {command}]}`. Reserve `slow` for expensive native work (600 seconds). Components run independently and must not depend on shell sequencing.
 - Criterion-level measurement uses numeric output and the grade limits above. Only use CLI `--trusted-probes` after reviewing repository commands. Probe status and up to ten path and line hints aid inspection and never grade a clause. Supplied setup runs before static analysis (120 seconds). Probes share a four-command pool with measurements (60 seconds per probe, longest shared timeout wins). Commands run inside the snapshot, so review repo-authored commands before auditing unfamiliar projects.
+
+## Lean maps
+
+Use `deferred` to park existing criterion IDs, preserving definitions for offline comparison.
+The CLI and dashboard omit them from new scoring. Use `plan --include-deferred` to check restoration.
+`linkedTests: false` limits test evidence to declared sources. Include relevant external tests explicitly.
+Retest witness coverage before changing this setting. A missing test is never evidence of compliance.

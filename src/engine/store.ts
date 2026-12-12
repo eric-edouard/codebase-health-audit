@@ -21,9 +21,20 @@ export function resolveRepoSlug(repoPath: string, map?: { repo?: string }): stri
   return map?.repo ?? repoPath.split("/").filter(Boolean).pop() ?? "repo";
 }
 
-export async function loadRepoMap(repoDir: string): Promise<HealthMap | undefined> {
+export async function loadRepoMap(repoDir: string, includeDeferred = false): Promise<HealthMap | undefined> {
   const mapFile = Bun.file(join(repoDir, "docs/health/map.json"));
-  return (await mapFile.exists()) ? MapSchema.parse(await mapFile.json()) : undefined;
+  if (!(await mapFile.exists())) return;
+  const map = MapSchema.parse(await mapFile.json());
+  if (!map.deferred?.length) return map;
+  const parked = new Set(map.deferred);
+  const active = map.criteria.filter((c) => !parked.has(c.id));
+  if (
+    !active.length ||
+    parked.size !== map.deferred.length ||
+    active.length + parked.size !== map.criteria.length
+  )
+    throw new Error("Deferred criteria must be distinct, known IDs and leave at least one active criterion");
+  return includeDeferred ? map : { ...map, criteria: active };
 }
 
 export async function loadPublishConfig(repoDir: string): Promise<PublishConfig | null> {

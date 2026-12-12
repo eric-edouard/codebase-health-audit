@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { criterionHash } from "../core/ladder";
+import type { MeasuredOutcome } from "../core/merge";
 import { testFile } from "../core/quotes";
 import type { HealthMap, StaticDossier } from "../core/schemas";
 import { matchesAnyGlob } from "../core/scope";
@@ -102,13 +103,17 @@ export async function indexInputs(
     );
     for (const [scope, criteria] of groups) {
       const files = new Set(scope);
-      const tests = edges.filter((e) => files.has(e.to) && hashes.has(e.from) && testFile.test(e.from));
+      const tests =
+        map.linkedTests === false
+          ? []
+          : edges.filter((e) => files.has(e.to) && hashes.has(e.from) && testFile.test(e.from));
       for (const t of tests) files.add(t.from);
       const paths = [...files].sort();
       const workspace = area.key === WORKSPACE_AREA;
       const findings = dossier.findings.filter((f) => workspace || files.has(f.file));
       const common = digest([
         "evidence-v4",
+        ...(map.linkedTests === false ? ["declared-tests-only"] : []),
         map.setup,
         area.scope,
         map.exclude,
@@ -164,4 +169,35 @@ export function evidenceKey(
     task.criteria,
     task.prompt,
   ]);
+}
+
+// Count structural blockers before scoring. An assigned check still needs evidence.
+export function planningCoverage(
+  map: HealthMap,
+  answers: Record<string, Record<string, boolean | null>>,
+  measured: Record<string, MeasuredOutcome>,
+  assignments: Iterable<HealthMap["criteria"][number]>,
+) {
+  const assigned = new Map<string, Set<string>>();
+  for (const c of assignments) {
+    const ids = assigned.get(c.id) ?? new Set<string>();
+    for (const ch of c.checks ?? []) ids.add(ch.id);
+    assigned.set(c.id, ids);
+  }
+  const blockedThroughB: string[] = [];
+  const blockedOnlyAtA: string[] = [];
+  for (const c of map.criteria) {
+    if (!c.checks) {
+      if (!measured[c.id]) blockedThroughB.push(c.id);
+      continue;
+    }
+    const missing = c.checks.filter(
+      (ch) =>
+        answers[c.id]?.[ch.id] === null ||
+        (answers[c.id]?.[ch.id] === undefined && !assigned.get(c.id)?.has(ch.id)),
+    );
+    if (missing.some((ch) => ch.grade !== "A")) blockedThroughB.push(c.id);
+    else if (missing.length) blockedOnlyAtA.push(c.id);
+  }
+  return { criteria: map.criteria.length, blockedThroughB, blockedOnlyAtA };
 }

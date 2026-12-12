@@ -114,6 +114,8 @@ export const MapSchema = z
     repo: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
     exclude: z.array(z.string().min(1)).default([]),
     hubs: z.array(z.string().min(1)).default([]),
+    linkedTests: z.boolean().optional(),
+    deferred: z.array(z.string().min(1)).optional(),
     setup: z.string().min(1).optional(),
     inbox: z
       .array(z.object({ command: z.string().min(1), why: z.string().min(1), from: z.string().min(1) }))
@@ -137,6 +139,8 @@ export const MapSchema = z
   );
 export const GeneratedMapSchema = MapSchema.refine(
   (m) =>
+    m.linkedTests === undefined &&
+    !m.deferred &&
     !m.setup &&
     !m.inbox.length &&
     m.criteria.every(

@@ -18,7 +18,7 @@ import {
 } from "../git/snapshot";
 import { requireBroadSupport, runBroadRead } from "./broad";
 import { EventLog } from "./events";
-import { indexInputs, selectScope } from "./inputs";
+import { indexInputs, planningCoverage, selectScope } from "./inputs";
 import { generateAutoMap } from "./mapper";
 import { filterMapScope, prepareAreaChunks, runStaticAndGraph } from "./pipeline-chunks";
 import {
@@ -459,6 +459,10 @@ async function prepareRunArtifacts(
   };
 }
 
+function assignedChecks(criteria: HealthMap["criteria"]) {
+  return criteria.flatMap((c) => c.checks?.map((ch) => `${c.id}|${ch.id}`) ?? []);
+}
+
 async function saveEvidence(
   runDir: string,
   opts: RunOptions,
@@ -489,7 +493,7 @@ async function saveEvidence(
         tokens: t.tokens,
         files: t.files,
         criteria: t.criteria.map((c) => c.id),
-        checks: t.criteria.flatMap((c) => c.checks?.map((ch) => `${c.id}|${ch.id}`) ?? []),
+        checks: assignedChecks(t.criteria),
         dependencyHash: t.dependencyHash,
       })),
     }),
@@ -626,13 +630,20 @@ export async function planEvidence(input: {
   return withSnapshot(opts, async (ctx, runsDir) => {
     const prepared = await prepareRunArtifacts(opts, ctx, runsDir, true);
     await saveEvidence(ctx.runDir, opts, prepared);
+    const assignments = prepared.tasks.flatMap((t) => t.criteria);
     return {
+      ...planningCoverage(
+        prepared.activeMap ?? input.map,
+        prepared.staticByCriterion,
+        prepared.measuredOutcomes,
+        assignments,
+      ),
+      deferredCriteria:
+        input.map.deferred?.filter((id) => !input.map.criteria.some((c) => c.id === id)).length ?? 0,
       runDir: ctx.runDir,
       sha: prepared.sha,
       packets: prepared.tasks.length,
-      overBudgetPackets: prepared.tasks
-        .filter((t) => t.tokens > input.maxTokensPerChunk)
-        .map((t) => t.chunkId),
+      overBudgetPackets: prepared.tasks.filter((t) => t.tokens > t.budget).map((t) => t.chunkId),
       estimatedInputPerScorer: prepared.tasks.reduce((n, t) => n + t.tokens, 0),
       blockedChecks: Object.values(prepared.gaps).reduce((n, row) => n + Object.keys(row).length, 0),
       excludedCriteria: prepared.excluded.length,

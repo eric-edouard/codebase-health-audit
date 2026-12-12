@@ -40,7 +40,7 @@ export function evaluateStaticClauses(
     const checks = criterion.checks ?? [];
     const scope = scopeByArea.get(criterion.area) ?? [];
     const areaFindings =
-      scope.length === 0 || criterion.area === WORKSPACE_AREA
+      !checks.some((check) => check.staticRule) || scope.length === 0 || criterion.area === WORKSPACE_AREA
         ? staticDossier.findings
         : staticDossier.findings.filter((f) => matchesAnyGlob(f.file, scope));
 
