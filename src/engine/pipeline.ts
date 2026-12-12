@@ -630,7 +630,7 @@ export async function planEvidence(input: {
   return withSnapshot(opts, async (ctx, runsDir) => {
     const prepared = await prepareRunArtifacts(opts, ctx, runsDir, true);
     await saveEvidence(ctx.runDir, opts, prepared);
-    const assignments = new Set(prepared.tasks.flatMap((t) => assignedChecks(t.criteria)));
+    const assignments = prepared.tasks.flatMap((t) => t.criteria);
     return {
       ...planningCoverage(
         prepared.activeMap ?? input.map,
@@ -643,9 +643,7 @@ export async function planEvidence(input: {
       runDir: ctx.runDir,
       sha: prepared.sha,
       packets: prepared.tasks.length,
-      overBudgetPackets: prepared.tasks
-        .filter((t) => t.tokens > input.maxTokensPerChunk)
-        .map((t) => t.chunkId),
+      overBudgetPackets: prepared.tasks.filter((t) => t.tokens > t.budget).map((t) => t.chunkId),
       estimatedInputPerScorer: prepared.tasks.reduce((n, t) => n + t.tokens, 0),
       blockedChecks: Object.values(prepared.gaps).reduce((n, row) => n + Object.keys(row).length, 0),
       excludedCriteria: prepared.excluded.length,

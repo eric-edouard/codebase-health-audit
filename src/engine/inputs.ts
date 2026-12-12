@@ -113,6 +113,7 @@ export async function indexInputs(
       const findings = dossier.findings.filter((f) => workspace || files.has(f.file));
       const common = digest([
         "evidence-v4",
+        ...(map.linkedTests === false ? ["declared-tests-only"] : []),
         map.setup,
         area.scope,
         map.exclude,
@@ -175,8 +176,14 @@ export function planningCoverage(
   map: HealthMap,
   answers: Record<string, Record<string, boolean | null>>,
   measured: Record<string, MeasuredOutcome>,
-  assigned: Set<string>,
+  assignments: Iterable<HealthMap["criteria"][number]>,
 ) {
+  const assigned = new Map<string, Set<string>>();
+  for (const c of assignments) {
+    const ids = assigned.get(c.id) ?? new Set<string>();
+    for (const ch of c.checks ?? []) ids.add(ch.id);
+    assigned.set(c.id, ids);
+  }
   const blockedThroughB: string[] = [];
   const blockedOnlyAtA: string[] = [];
   for (const c of map.criteria) {
@@ -185,7 +192,9 @@ export function planningCoverage(
       continue;
     }
     const missing = c.checks.filter(
-      (ch) => answers[c.id]?.[ch.id] == null && !assigned.has(`${c.id}|${ch.id}`),
+      (ch) =>
+        answers[c.id]?.[ch.id] === null ||
+        (answers[c.id]?.[ch.id] === undefined && !assigned.get(c.id)?.has(ch.id)),
     );
     if (missing.some((ch) => ch.grade !== "A")) blockedThroughB.push(c.id);
     else if (missing.length) blockedOnlyAtA.push(c.id);

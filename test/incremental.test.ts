@@ -978,9 +978,9 @@ test("declared scopes keep their own tests without bringing in external callers"
     expect(index.scopes.get(c.id)).toEqual(["a.test.ts", "a.ts"]);
   }));
 test("planning separates exact-letter gaps, decision blockers and unavailable measurements", () => {
-  const keys = new Set([`${c.id}|reads`, `${c.id}|cursor`]);
+  const keys = [local];
   expect(planningCoverage(map, {}, {}, keys).blockedOnlyAtA).toEqual([c.id]);
-  keys.delete(`${c.id}|cursor`);
+
   expect(planningCoverage(map, { [c.id]: { cursor: null } }, {}, keys).blockedThroughB).toEqual([c.id]);
   expect(planningCoverage(map, { [c.id]: { cursor: false, links: true } }, {}, keys).blockedThroughB).toEqual(
     [],
@@ -990,3 +990,55 @@ test("planning separates exact-letter gaps, decision blockers and unavailable me
       .blockedThroughB,
   ).toEqual([c.id]);
 });
+
+test("declared-only policy invalidates a grade even when a cycle preserves dependency closure", () =>
+  fixture(async (dir) => {
+    const files = ["a.test.ts", "b.test.ts"];
+    for (const file of files) await writeFile(join(dir, file), "export {}");
+    const edges = [
+      { from: "a.test.ts", to: "b.test.ts", test: true },
+      { from: "b.test.ts", to: "a.test.ts", test: true },
+    ];
+    const index = (linkedTests: boolean) =>
+      indexInputs(
+        dir,
+        files,
+        edges,
+        MapSchema.parse({ ...map, linkedTests, criteria: [{ ...criterion, scope: ["a.test.ts"] }] }),
+        dossier,
+        "sha",
+      );
+    const linked = await index(true);
+    const declared = await index(false);
+    expect(linked.closure(files)).toBe(declared.closure(["a.test.ts"]));
+    expect(linked.inputs[c.id]).not.toBe(declared.inputs[c.id]);
+  }));
+
+test("an oversized sibling blocks each local check once even with a fitting piece", () =>
+  fixture(async (dir) => {
+    const paths = ["a.ts", "b.ts"];
+    await writeFile(join(dir, "a.ts"), "export {}");
+    await writeFile(join(dir, "b.ts"), "x".repeat(120000));
+    const grid = MapSchema.parse({ ...map, criteria: [{ ...criterion, scope: paths }] });
+    const index = await indexInputs(dir, paths, [], grid, dossier, "sha");
+    const { tasks, gaps } = await prepareAreaChunks(
+      dir,
+      dir,
+      paths,
+      [],
+      grid,
+      dossier,
+      new EventLog(join(dir, "events.jsonl")),
+      { maxTokensPerChunk: 20000, index, answers: {} },
+    );
+    expect(tasks.map((t) => t.tokens > t.budget).sort()).toEqual([false, true]);
+    expect(gaps[c.id]).toEqual({ reads: null, cursor: null, links: null });
+    expect(
+      planningCoverage(
+        grid,
+        gaps,
+        {},
+        tasks.flatMap((t) => t.criteria),
+      ).blockedThroughB,
+    ).toEqual([c.id]);
+  }));
