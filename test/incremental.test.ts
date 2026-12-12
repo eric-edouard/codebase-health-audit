@@ -523,7 +523,7 @@ import { symlink } from "node:fs/promises";
 import { prepareDependencies } from "../src/engine/static-clauses";
 import { snapshotSources } from "../src/git/snapshot";
 import { extractImportEdges } from "../src/graph/edges";
-import { validateToolJsonSchema } from "../src/static/parsers-extra";
+import { validateToolJsonSchema, validToolExit } from "../src/static/parsers-extra";
 
 test("malformed, wrapped and partial reports cannot certify clean runs", () => {
   for (const tool of ["fallow", "fallow-dupes", "biome", "oxlint"]) {
@@ -642,8 +642,6 @@ test("whole scoped evidence beats splitting, otherwise suppress only impossible 
       expect(gaps[c.id]?.links).toBe(budget === 1800 ? null : undefined);
     }
   }));
-
-import { validToolExit } from "../src/static/tools";
 
 test("tool finding exits differ from failures", () => {
   expect(validToolExit("fallow", 1, 0)).toBe(true);

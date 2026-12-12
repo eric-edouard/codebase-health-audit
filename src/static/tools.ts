@@ -15,6 +15,7 @@ import {
   parseRuffFindings,
   parseSwiftLintFindings,
   validateToolJsonSchema,
+  validToolExit,
 } from "./parsers-extra";
 import { runWorkspaceStaticChecks } from "./workspace";
 
@@ -105,12 +106,6 @@ async function scanPonytailMarkers(
   return markers;
 }
 
-// Call only after report validation. Fallow also counts categories outside our four rules.
-export function validToolExit(tool: string, code: number | null, findings: number) {
-  if (code === 0) return true;
-  if (tool === "swiftlint") return code === 2 && findings > 0;
-  return code === 1 && (tool === "fallow" || findings > 0);
-}
 function parseToolJson(
   spec: ToolSpec,
   stdout: string,
