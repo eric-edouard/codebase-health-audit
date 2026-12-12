@@ -255,7 +255,7 @@ test("setup and measurements report timing without exposing commands", () =>
         },
       ],
     });
-    await evaluateMeasuredCriteria(map, dir, {}, events, {}, await prepareDependencies(map, dir, events));
+    await evaluateMeasuredCriteria(map, dir, events, await prepareDependencies(map, dir, events));
     const log = await events.readAll();
     expect(JSON.stringify(log)).not.toContain("echo");
     const live = log.reduce(applyLiveEvent, initialLiveState());

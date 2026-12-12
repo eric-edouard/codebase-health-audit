@@ -109,11 +109,9 @@ test("measure once, distinguish crash from violation", () =>
       grade: i === 0 ? "A" : "B",
       measured: { command: cmd },
     }));
-    const answers: Record<string, Record<string, boolean | null>> = {};
-    await evaluateMeasuredCriteria(
+    const { answers } = await evaluateMeasuredCriteria(
       MapSchema.parse({ ...map, criteria: [{ ...criterion, checks }] }),
       dir,
-      answers,
     );
     expect(answers[c.id]).toEqual({ 0: true, 1: true, 2: false, 3: null });
     expect(await readFile(join(dir, "count"), "utf8")).toBe("run\n");
@@ -521,7 +519,7 @@ test("incomplete is a finished state, with known failures and omitted Broad dist
 });
 
 import { symlink } from "node:fs/promises";
-import type { ProbeEvidence } from "../src/core/schemas";
+
 import { prepareDependencies } from "../src/engine/static-clauses";
 import { snapshotSources } from "../src/git/snapshot";
 import { extractImportEdges } from "../src/graph/edges";
@@ -590,27 +588,20 @@ test("supplied setup precedes shared command and probe hints never become gate a
       { ...map, criteria: [{ ...c, checks: c.checks.map((ch) => ({ ...ch, probe: { command } })) }] },
     ])
       expect(GeneratedMapSchema.safeParse(unsafe).success).toBe(false);
-    const answers = {},
-      probes: ProbeEvidence = {};
-    await evaluateMeasuredCriteria(
+    const { answers, probes } = await evaluateMeasuredCriteria(
       m,
       dir,
-      answers,
       undefined,
-      probes,
       await prepareDependencies(m, dir),
       true,
     );
     expect(await readFile(join(dir, "calls"), "utf8")).toBe("once\n");
     expect(answers).toEqual({ [c.id]: { reads: true } });
     expect(probes[`${c.id}|cursor`]).toEqual({ status: "exited zero", locations: ["a.ts:2"] });
-    const failed = {};
-    await evaluateMeasuredCriteria(
+    const { answers: failed } = await evaluateMeasuredCriteria(
       m,
       dir,
-      failed,
       undefined,
-      {},
       await prepareDependencies({ ...m, setup: "exit 1" }, dir),
     );
     expect(failed).toEqual({ [c.id]: { reads: null } });
@@ -625,7 +616,7 @@ test("whole scoped evidence beats splitting, otherwise suppress only impossible 
     const index = await indexInputs(dir, files, [], m, dossier, "sha");
     for (const budget of [1800, 5000]) {
       const answers: Record<string, Record<string, boolean | null>> = {};
-      const { tasks } = await prepareAreaChunks(
+      const { tasks, gaps } = await prepareAreaChunks(
         dir,
         dir,
         files,
@@ -647,6 +638,17 @@ test("whole scoped evidence beats splitting, otherwise suppress only impossible 
         expect(task.prompt).toContain("a.ts:2");
         expect(task.prompt).not.toContain('"grade": "A"');
       }
-      expect(answers[c.id]?.links).toBe(budget === 1800 ? null : undefined);
+      expect(answers).toEqual({});
+      expect(gaps[c.id]?.links).toBe(budget === 1800 ? null : undefined);
     }
   }));
+
+import { validToolExit } from "../src/static/tools";
+
+test("tool finding exits differ from failures", () => {
+  expect(validToolExit("fallow", 1, 0)).toBe(true);
+  expect(validToolExit("biome", 1, 0)).toBe(false);
+  expect(validToolExit("swiftlint", 2, 1)).toBe(true);
+  expect(validToolExit("swiftlint", 2, 0)).toBe(false);
+  expect(validToolExit("biome", 2, 1)).toBe(false);
+});

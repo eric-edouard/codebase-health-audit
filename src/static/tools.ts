@@ -105,6 +105,12 @@ async function scanPonytailMarkers(
   return markers;
 }
 
+// Call only after report validation. Fallow also counts categories outside our four rules.
+export function validToolExit(tool: string, code: number | null, findings: number) {
+  if (code === 0) return true;
+  if (tool === "swiftlint") return code === 2 && findings > 0;
+  return code === 1 && (tool === "fallow" || findings > 0);
+}
 function parseToolJson(
   spec: ToolSpec,
   stdout: string,
@@ -172,8 +178,7 @@ export async function runStaticEngine(
     const { parsed: raw, parseError } = parseToolJson(spec, res.stdout, repoDir);
     const parsed = scopeFindings(raw, repoDir, exclude);
 
-    const failed =
-      res.timedOut || parseError !== null || (res.exitCode !== 0 && !(res.exitCode === 1 && raw.length > 0));
+    const failed = res.timedOut || parseError !== null || !validToolExit(spec.name, res.exitCode, raw.length);
     if (!failed) findings.push(...parsed);
     const reason = parseError ?? (res.stderr.trim().slice(0, 2_000) || `exit ${res.exitCode}`);
     const summary: StaticToolRun = {

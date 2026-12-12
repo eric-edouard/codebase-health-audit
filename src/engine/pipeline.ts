@@ -4,7 +4,7 @@ import type { CutCandidate } from "../core/broad-schema";
 import { auditCoverage, type Coverage, formatCoverage } from "../core/coverage";
 import { applyCriterionLineage } from "../core/lineage";
 import type { MeasuredOutcome, Rulings } from "../core/merge";
-import type { ProbeEvidence } from "../core/schemas";
+
 import { type HealthMap, implicitModeCount, type PonytailMarker, type StaticDossier } from "../core/schemas";
 import type { MergedCriterion, StoredScoreboard } from "../core/scoreboard-schema";
 import { summarizeRunUsage, type TokenUsage } from "../core/usage";
@@ -344,7 +344,7 @@ async function collectEvidence(
   opts: RunOptions,
 ) {
   const ready = await prepareDependencies(ctx.fullMap ? activeMap : undefined, ctx.srcDir, ctx.events);
-  const probes: ProbeEvidence = Object.create(null);
+
   const { staticDossier, edges, graphSummary } = await runStaticAndGraph(
     ctx.srcDir,
     ctx.runDir,
@@ -355,18 +355,14 @@ async function collectEvidence(
   const staticByCriterion = activeMap
     ? evaluateStaticClauses(activeMap, ready ? staticDossier : { ...staticDossier, tools: [] })
     : {};
-  const measuredOutcomes =
+  const measured =
     activeMap && ctx.fullMap
-      ? await evaluateMeasuredCriteria(
-          activeMap,
-          ctx.srcDir,
-          staticByCriterion,
-          ctx.events,
-          probes,
-          ready,
-          opts.trustedProbes,
-        )
-      : {};
+      ? await evaluateMeasuredCriteria(activeMap, ctx.srcDir, ctx.events, ready, opts.trustedProbes)
+      : undefined;
+  const probes = measured?.probes ?? {};
+  const measuredOutcomes = measured?.outcomes ?? {};
+  for (const [id, row] of Object.entries(measured?.answers ?? {}))
+    staticByCriterion[id] = { ...staticByCriterion[id], ...row };
   return { ready, probes, staticDossier, edges, graphSummary, staticByCriterion, measuredOutcomes };
 }
 async function prepareRunArtifacts(
@@ -411,7 +407,7 @@ async function prepareRunArtifacts(
   const index = whole
     ? await indexInputs(ctx.srcDir, scopedTracked, edges, whole, staticDossier, sha, selection?.scopes)
     : undefined;
-  const { chunksByArea, tasks } = await prepareAreaChunks(
+  const { chunksByArea, tasks, gaps } = await prepareAreaChunks(
     ctx.srcDir,
     ctx.runDir,
     scopedTracked,
@@ -427,6 +423,7 @@ async function prepareRunArtifacts(
       probes,
     },
   );
+  for (const [id, row] of Object.entries(gaps)) staticByCriterion[id] = { ...staticByCriterion[id], ...row };
   return {
     sha,
     commitUrl,

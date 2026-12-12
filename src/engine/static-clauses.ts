@@ -99,16 +99,18 @@ export async function prepareDependencies(map: HealthMap | undefined, srcDir: st
 export async function evaluateMeasuredCriteria(
   map: HealthMap,
   srcDir: string,
-  answers: Record<string, Record<string, boolean | null>> = {},
   events?: EventLog,
-  probes: ProbeEvidence = {},
   ready = true,
   trustedProbes = false,
-): Promise<Record<string, MeasuredOutcome>> {
+) {
+  const answers: Record<string, Answers> = Object.create(null);
+  const probes: ProbeEvidence = Object.create(null);
+  const outcomes: Record<string, MeasuredOutcome> = Object.create(null);
+  const evidence = { answers, probes, outcomes };
   reserveGates(map, answers, probes);
-  if (!ready) return {};
+  if (!ready) return evidence;
   const commands = measurementCommands(map, trustedProbes);
-  if (!commands.size) return {};
+  if (!commands.size) return evidence;
   events?.emit({
     type: "phase.changed",
     at: new Date().toISOString(),
@@ -123,7 +125,7 @@ export async function evaluateMeasuredCriteria(
         [cmd, await run(srcDir, events, cmd, ms, `${i + 1}. ${name}`)] as const,
     ),
   );
-  const outcomes: Record<string, MeasuredOutcome> = {};
+
   for (const c of map.criteria) {
     applyGates(c, results, answers[c.id]);
     if (trustedProbes) recordProbes(c, results, probes);
@@ -137,7 +139,7 @@ export async function evaluateMeasuredCriteria(
       outcomes[c.id] = { grade: gradeFromMeasuredMax(value, m.max), measured: { value, ...m } };
     }
   }
-  return outcomes;
+  return evidence;
 }
 
 function recordProbes(

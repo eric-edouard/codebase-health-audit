@@ -4,13 +4,13 @@ Updated: 2026-12-12
 Branch: audit/evidence-routing
 Thread: mcp:launch:a75aa2180cc3c817f2f4eb83bc6fd50c8d4708619e931475a8290bbab52226d4
 Worktree: codebase-health-audit
-PRs: pending
+PRs: #59
 
 ## Objective
 Improve evidence reliability, coverage and speed without weakening verification.
 
 ## Current state
-Plan review incorporated. First implementation ready for review. Sixteen incremental tests passed and private workspace alias replay recovered 84/84.
+Plan review incorporated. PR 1 reviewed, correcting F1-F3. Sixteen incremental tests passed and private workspace alias replay recovered 84/84.
 
 ## Decisions
 - D01 · 2026-12-12 · Owner. Batch closely related work and defer the full audit.
@@ -21,6 +21,8 @@ Plan review incorporated. First implementation ready for review. Sixteen increme
 - D05 · 2026-12-12 · Agent. Snapshot import replay matched the reference pair count (7,320) and recovered all 84 workspace references. Preserve 28 unresolved references as gaps.
 
 - D06 · 2026-12-12 · Agent. Pre-push reproduced a pre-existing Biome failure on the three saved HTML mock-ups. Reuse only the three exact snapshot exclusions from #58. Keep production lint unchanged.
+
+- D07 · 2026-12-12 · Agent, Opus review. Preserve valid tool-specific finding exits. Return measurements and split gaps as values (#45), correct split guidance. Remove redundant global fallback in PR 2 (#60).
 
 ## Open questions
 None for this change.

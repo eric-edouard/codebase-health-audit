@@ -35,22 +35,16 @@ export function filterMapScope(
 
 // A partial source view has no admissible global verdict. Reserve the gap rather than
 // paying per chunk for observations the reducer must discard.
-function localQuestions(
-  group: HealthMap["criteria"],
-  answers: Record<string, Record<string, boolean | null>>,
-) {
-  return group.flatMap((c) => {
-    const checks = c.checks?.filter((ch) => {
-      if (ch.mode !== "global") return true;
-      const row = answers[c.id] ?? {};
-      row[ch.id] = null;
-      answers[c.id] = row;
-      return false;
-    });
+function localQuestions(group: HealthMap["criteria"]) {
+  const blocked: Record<string, Record<string, null>> = Object.create(null);
+  const assigned = group.flatMap((c) => {
+    const checks = c.checks?.filter((ch) => ch.mode !== "global");
+    const skipped = c.checks?.filter((ch) => ch.mode === "global");
+    if (skipped?.length) blocked[c.id] = Object.fromEntries(skipped.map((ch) => [ch.id, null]));
     return checks?.length ? [{ ...c, checks }] : [];
   });
+  return { blocked, assigned };
 }
-
 function unanswered(group: HealthMap["criteria"], answers: Record<string, Record<string, boolean | null>>) {
   return group.map((c) => ({
     ...c,
@@ -76,15 +70,17 @@ export async function prepareAreaChunks(
 ): Promise<{
   chunksByArea: Record<string, { id: string; fileCount: number; tokens: number }[]>;
   tasks: AreaChunkTask[];
+  gaps: Record<string, Record<string, null>>;
 }> {
   const chunksByArea: Record<string, { id: string; fileCount: number; tokens: number }[]> = {};
   const tasks: AreaChunkTask[] = [];
-  if (!map || opts.staticOnly) return { chunksByArea, tasks };
+  const gaps: Record<string, Record<string, null>> = Object.create(null);
+  if (!map || opts.staticOnly) return { chunksByArea, tasks, gaps };
 
   const promptsDir = join(runDir, "prompts");
   await mkdir(promptsDir, { recursive: true });
   const index = opts.index;
-  if (!index) return { chunksByArea, tasks };
+  if (!index) return { chunksByArea, tasks, gaps };
   const budget = opts.maxTokensPerChunk ?? DEFAULT_MAX_CHUNK_TOKENS;
   const splitBudget = Math.max(1, budget - Math.min(15000, Math.floor(budget * 0.12)));
   for (const area of map.areas) {
@@ -137,7 +133,8 @@ export async function prepareAreaChunks(
         await record(wholeId, paths, whole, questions);
         return;
       }
-      const assigned = localQuestions(questions, opts.answers);
+      const { blocked, assigned } = localQuestions(questions);
+      Object.assign(gaps, blocked);
       if (!assigned.length) return;
       const sized = await Promise.all(
         paths.map(async (path) => ({ path, tokens: Math.ceil((await stat(join(srcDir, path))).size / 4) })),
@@ -163,7 +160,7 @@ export async function prepareAreaChunks(
         chunks,
       });
   }
-  return { chunksByArea, tasks };
+  return { chunksByArea, tasks, gaps };
 }
 
 export async function runStaticAndGraph(

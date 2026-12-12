@@ -782,7 +782,7 @@ describe("Resilient grades and measured criteria", () => {
         },
       ],
     });
-    const outcomes = await evaluateMeasuredCriteria(map, process.cwd());
+    const { outcomes } = await evaluateMeasuredCriteria(map, process.cwd());
     expect(outcomes["core.size-cap"]).toEqual({
       grade: "B",
       measured: { value: 2, command: "echo 2", max: { A: 0, B: 2, C: 5, D: 10, E: 20 } },
